@@ -5,6 +5,7 @@ import type { IterationRecord, LoopFileKey } from '@shared/loop';
 import {
   DEFAULT_DOCS,
   DEFAULT_LOOP_SETTINGS,
+  DEFAULT_MEMORY,
   DEFAULT_MODELS,
   DEFAULT_TAG_RULES,
   TASK_FOCUS_KINDS,
@@ -132,6 +133,7 @@ export class LegacyImportService {
       tagRules: DEFAULT_TAG_RULES,
       subagents: [],
       protectedPaths: [],
+      memory: DEFAULT_MEMORY,
       docs: DEFAULT_DOCS,
       focus: [...TASK_FOCUS_KINDS],
       variables: {},

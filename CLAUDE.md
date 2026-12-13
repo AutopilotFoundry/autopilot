@@ -80,7 +80,8 @@ bin/autopilot.mjs      # CLI: list, status, start, stop [--now|--revert], note [
   поправкам и задачам (в бэклоге — ссылками `![имя](.autopilot/attachments/…)`). Папка скрыта от git через
   `.git/info/exclude`.
 - История итераций в окне — пагинация (`iterations.page`, `components/pagination.tsx`): фильтр по итогу, поиск
-  и подсчёт выполняет база. Списки без страниц рисуются порциями (`components/infinite-list.tsx`); границы панелей тянутся и сворачиваются (`components/resizable.tsx`).
+  и подсчёт выполняет база. Списки без страниц рисуются порциями (`components/infinite-list.tsx`); границы панелей тянутся и сворачиваются (`components/resizable.tsx`). Журнал цикла — нижняя панель проекта
+  (`components/journal-dock.tsx`, ⌘J).
 - Конфигурация и промпты перечитываются перед каждой итерацией. Их меняет только человек: правку агента сессия
   откатывает (`ProtectedFilesSnapshot`), правку через приложение принимает. Так же защищён `notes.json` — очередь
   указаний человека: `next` расходуется следующей итерацией, `plan` — сессией планирования, `always` действует до
@@ -109,6 +110,8 @@ bin/autopilot.mjs      # CLI: list, status, start, stop [--now|--revert], note [
 - Пуш и слияние агентом (`loop.agentPush`, `loop.agentMerge`, по умолчанию выключены): `GitGuardPolicy` даёт шаблоны,
   по которым `AgentSessionService` обрывает команду у любого агента, и правила `Bash(git push:*)` для Claude.
   Отправку ветки после запуска делает сам цикл (`loop.pushBranch`).
+- Память цикла (`config.memory.compactTokens`, по умолчанию 12 000, 0 — выключено): `MemoryCompactor` (модуль
+  report) после законченной итерации сжимает разросшиеся decisions/analysis через `InsightsService.compact`.
 - Документация (`config.docs`: `scope` auto или listed, `files`, `optimize`, `everyIterations`, по умолчанию 10):
   раз в N итераций промпт получает `docsUpkeepAddendum`. Смена агента добавляет его файл (`withAgentDocs`).
 

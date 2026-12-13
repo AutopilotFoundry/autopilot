@@ -82,7 +82,9 @@ export async function createApp(openProject: (projectId: string) => void) {
     iterations,
     completions: loop.completions,
     clock,
+    bus,
   });
+  report.compactor.start();
   const legacy = createLegacyImportModule(projects, iterations);
 
   return {

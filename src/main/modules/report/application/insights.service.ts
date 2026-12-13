@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 
 import type { ProjectAnalytics, PromptStats } from '@shared/api';
+import { DEFAULT_MEMORY } from '@shared/project-config';
 
 import { writeFileAtomic } from '../../../platform/files/atomic-write';
 import type { Clock } from '../../../shared/clock';
@@ -19,9 +20,14 @@ const HEAVY_TOKENS: Record<string, number> = {
   prompt: 6000,
   backlog: 4000,
   failures: 3000,
-  decisions: 15000,
-  analysis: 15000,
 };
+
+export const MEMORY_KEYS = ['decisions', 'analysis'] as const;
+
+// Оценка токенов по числу символов текста
+export function estimateTokens(chars: number): number {
+  return Math.round(chars / CHARS_PER_TOKEN);
+}
 
 // Аналитика и гигиена памяти цикла: размер того, что агент читает, и сжатие раздувшихся файлов дешёвой моделью
 export class InsightsService {
@@ -46,11 +52,23 @@ export class InsightsService {
 
   public async promptStats(projectId: string): Promise<PromptStats> {
     const keys = ['prompt', 'backlog', 'failures', 'decisions', 'analysis'] as const;
-    const contents = await Promise.all(keys.map(key => this.projects.readFile(projectId, key)));
+    const [project, ...contents] = await Promise.all([
+      this.projects.get(projectId),
+      ...keys.map(key => this.projects.readFile(projectId, key)),
+    ]);
+    // Порог памяти цикла — из настроек проекта, тот же, по которому она сжимается сама
+    // 0 — автосжатие выключено, подсветка всё равно предупреждает с обычного порога
+    const memoryLimit = project.maybeConfig?.memory.compactTokens || DEFAULT_MEMORY.compactTokens;
     const files = keys.map((key, index) => {
-      const chars = contents[index]?.content.length ?? 0;
-      const tokens = Math.round(chars / CHARS_PER_TOKEN);
-      return { key, chars, tokens, heavy: tokens > (HEAVY_TOKENS[key] ?? Number.MAX_SAFE_INTEGER) };
+      const text = contents[index]?.content ?? '';
+      const tokens = estimateTokens(text.length);
+      const limit = key === 'decisions' || key === 'analysis' ? memoryLimit : HEAVY_TOKENS[key];
+      return {
+        key,
+        chars: text.length,
+        tokens,
+        heavy: tokens > (limit ?? Number.MAX_SAFE_INTEGER),
+      };
     });
     return { promptTokens: files.find(file => file.key === 'prompt')?.tokens ?? 0, files };
   }

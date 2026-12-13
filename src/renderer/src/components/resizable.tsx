@@ -11,6 +11,8 @@ export interface PaneOptions {
   max: number;
   // Утянутая к краю дальше половины минимума панель сворачивается
   collapsible?: boolean;
+  // Свёрнута, пока человек её не развернул: так начинают панели, которые не должны мешать
+  startCollapsed?: boolean;
 }
 
 export interface Pane {
@@ -31,7 +33,7 @@ interface Stored {
 function read(key: string, options: PaneOptions): Stored {
   try {
     const raw = localStorage.getItem(STORAGE_PREFIX + key);
-    if (!raw) return { size: options.initial, collapsed: false };
+    if (!raw) return { size: options.initial, collapsed: options.startCollapsed === true };
     const parsed: unknown = JSON.parse(raw);
     if (
       typeof parsed !== 'object' ||

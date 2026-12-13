@@ -17,6 +17,7 @@ import type { LoopStatus, SteerMode } from '@shared/loop';
 
 import { AttachBar, AttachDropZone, useAttachments } from '../components/attachments';
 import { ConfirmDialog } from '../components/confirm';
+import { JournalDock } from '../components/journal-dock';
 import { OutcomeMark, PhaseDot } from '../components/marks';
 import { Banner, Button, IconButton, Textarea } from '../components/ui';
 import { ApiError, call, errorText } from '../lib/api';
@@ -95,6 +96,7 @@ export function ProjectLayout() {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <Outlet />
       </div>
+      <JournalDock projectId={projectId} />
     </div>
   );
 }

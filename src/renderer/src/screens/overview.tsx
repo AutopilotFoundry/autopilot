@@ -29,7 +29,6 @@ import {
   useIterationCounts,
   useIterationPage,
   useIterations,
-  useLoopLog,
   useNotes,
   useProject,
   useStats,
@@ -156,8 +155,6 @@ export function OverviewScreen() {
           {selected ? <IterationDetail record={selected} now={now} /> : null}
         </section>
       </SplitView>
-
-      <LoopJournal projectId={projectId} />
     </div>
   );
 }
@@ -663,48 +660,6 @@ function IterationFiles({ iterationId }: { iterationId: string }) {
         ))}
       </ul>
     </>
-  );
-}
-
-function LoopJournal({ projectId }: { projectId: string }) {
-  const log = useLoopLog(projectId);
-  const [open, setOpen] = useState(false);
-  const lines = log.data ?? [];
-  const shown = open ? lines : lines.slice(-8);
-  return (
-    <section aria-labelledby="journal-title" className="pb-6">
-      <SectionTitle
-        aside={
-          lines.length > 8 ? (
-            <button
-              type="button"
-              onClick={() => setOpen(value => !value)}
-              className="text-[12.5px] text-text-2 hover:text-text">
-              {open ? 'Свернуть' : `Весь журнал (${lines.length})`}
-            </button>
-          ) : null
-        }>
-        <span id="journal-title">Журнал цикла</span>
-      </SectionTitle>
-      <ol className="rounded-lg border border-line bg-sunken px-4 py-3 font-mono text-[12px] leading-[1.7]">
-        {shown.length === 0 ? <li className="text-text-3">Записей пока нет</li> : null}
-        {shown.map((line, index) => (
-          <li key={`${line.at}-${index}`} className="flex gap-3">
-            <span className="shrink-0 text-text-3 tabular">{time(line.at)}</span>
-            <span
-              className={
-                line.level === 'error'
-                  ? 'text-fail'
-                  : line.level === 'warn'
-                    ? 'text-warn'
-                    : 'text-text-2'
-              }>
-              {line.text}
-            </span>
-          </li>
-        ))}
-      </ol>
-    </section>
   );
 }
 
