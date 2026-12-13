@@ -251,3 +251,15 @@
   font-family: var(--font-mono) !important;
   line-height: 1.6 !important;
 }
+
+/* Пока тянут границу панели: курсор держится по всему окну, текст под мышью не выделяется */
+body[data-resizing='x'],
+body[data-resizing='x'] * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+body[data-resizing='y'],
+body[data-resizing='y'] * {
+  cursor: row-resize !important;
+  user-select: none;
+}
