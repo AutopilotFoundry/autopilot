@@ -1,0 +1,50 @@
+import { access, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { projectConfigSchema } from '@shared/project-config';
+import type { ProjectConfig } from '@shared/project-config';
+
+import { writeFileAtomic } from '../../../../platform/files/atomic-write';
+import type { ConfigReadResult, ConfigStorePort } from '../../application/ports/config-store.port';
+import { LOOP_DIR_NAME } from '../../domain/project.entity';
+
+export const CONFIG_FILE_NAME = 'config.json';
+
+// config.json читается со схемой: битый файл не роняет приложение, а показывается как ошибка проекта
+export class ConfigStore implements ConfigStorePort {
+  public async read(rootDir: string): Promise<ConfigReadResult> {
+    let raw: string;
+    try {
+      raw = await readFile(this.path(rootDir), 'utf8');
+    } catch {
+      return { config: null, error: `нет файла ${LOOP_DIR_NAME}/${CONFIG_FILE_NAME}` };
+    }
+    let json: unknown;
+    try {
+      json = JSON.parse(raw);
+    } catch (error) {
+      return { config: null, error: `${CONFIG_FILE_NAME} не является JSON: ${error instanceof Error ? error.message : ''}` };
+    }
+    const parsed = projectConfigSchema.safeParse(json);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return { config: null, error: `${issue?.path.join('.') ?? ''}: ${issue?.message ?? 'неверная схема'}` };
+    }
+    return { config: parsed.data, error: null };
+  }
+
+  public async exists(rootDir: string): Promise<boolean> {
+    return access(this.path(rootDir)).then(
+      () => true,
+      () => false,
+    );
+  }
+
+  public async write(rootDir: string, config: ProjectConfig): Promise<void> {
+    await writeFileAtomic(this.path(rootDir), `${JSON.stringify(config, null, 2)}\n`);
+  }
+
+  private path(rootDir: string): string {
+    return join(rootDir, LOOP_DIR_NAME, CONFIG_FILE_NAME);
+  }
+}
