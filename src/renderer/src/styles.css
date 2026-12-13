@@ -151,7 +151,8 @@
     line-height: 1.45;
     -webkit-font-smoothing: antialiased;
     font-feature-settings: 'tnum' 0;
-    overflow: hidden;
+    /* clip, а не hidden: hidden-контейнер всё равно прокручивается из scrollIntoView и уводит оболочку вверх */
+    overflow: clip;
   }
 
   ::selection {
