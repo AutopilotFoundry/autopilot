@@ -1,12 +1,15 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import type { ApiChannel, ApiInput, ApiOutput } from '@shared/api';
-import type { LoopFileKey } from '@shared/loop';
+import type { IterationOutcome, IterationRecord, LoopFileKey } from '@shared/loop';
 import { call } from './api';
 
 export const keys = {
   projects: ['projects'] as const,
   project: (id: string) => ['project', id] as const,
   iterations: (id: string) => ['iterations', id] as const,
+  iterationPages: (id: string) => ['iterations', id, 'pages'] as const,
+  iterationCounts: (id: string) => ['iterations', id, 'counts'] as const,
   events: (iterationId: string) => ['events', iterationId] as const,
   stats: (id: string, hours: number | null) => ['stats', id, hours] as const,
   file: (id: string, key: LoopFileKey) => ['file', id, key] as const,
@@ -32,6 +35,40 @@ export function useIterations(projectId: string) {
     queryKey: keys.iterations(projectId),
     queryFn: () => call('iterations.list', { projectId, limit: 400, before: null }),
   });
+}
+
+const ITERATION_PAGE = 50;
+// Первая страница истории начинается с самой новой итерации
+const FIRST_PAGE: number | null = null;
+
+// История итераций страницами: фильтр и поиск выполняет база, следующая страница грузится при прокрутке
+export function useIterationPages(projectId: string, outcome: IterationOutcome | null, query: string) {
+  return useInfiniteQuery({
+    queryKey: [...keys.iterationPages(projectId), outcome, query] as const,
+    queryFn: ({ pageParam }) => call('iterations.page', { projectId, limit: ITERATION_PAGE, before: pageParam, outcome, query }),
+    initialPageParam: FIRST_PAGE,
+    getNextPageParam: (last) => (last.length < ITERATION_PAGE ? undefined : (last.at(-1)?.number ?? undefined)),
+  });
+}
+
+export function useIterationCounts(projectId: string) {
+  return useQuery({ queryKey: keys.iterationCounts(projectId), queryFn: () => call('iterations.counts', { projectId }) });
+}
+
+// Живое обновление итерации в загруженных страницах истории, без перезагрузки всех страниц:
+// известная заменяется на месте, новая встаёт в начало первой страницы списков без фильтра и поиска
+export function upsertIterationPages(client: QueryClient, record: IterationRecord): void {
+  for (const [key, data] of client.getQueriesData<InfiniteData<IterationRecord[], number | null>>({ queryKey: keys.iterationPages(record.projectId) })) {
+    if (!data) continue;
+    const known = data.pages.some((page) => page.some((item) => item.id === record.id));
+    const unfiltered = key[3] === null && key[4] === '';
+    if (!known && !unfiltered) continue;
+    const pages = known
+      ? data.pages.map((page) => page.map((item) => (item.id === record.id ? record : item)))
+      : data.pages.map((page, index) => (index === 0 ? [record, ...page] : page));
+    client.setQueryData(key, { ...data, pages });
+  }
+  void client.invalidateQueries({ queryKey: keys.iterationCounts(record.projectId) });
 }
 
 export function useStats(projectId: string, sinceHours: number | null) {

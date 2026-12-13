@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { ProjectDetails, ProjectSummary } from '@shared/api';
 import type { IterationRecord, LoopLogLine, LoopStatus } from '@shared/loop';
 import { liveAgent } from './live';
-import { keys } from './queries';
+import { keys, upsertIterationPages } from './queries';
 
 const MAX_LOG = 400;
 
@@ -38,6 +38,7 @@ export function connectLiveEvents(client: QueryClient, navigate: (projectId: str
           const rest = list.filter((entry) => entry.id !== iteration.id);
           return [iteration, ...rest].sort((a, b) => b.number - a.number);
         });
+        upsertIterationPages(client, iteration);
         refreshSummaries(iteration.projectId);
         break;
       }

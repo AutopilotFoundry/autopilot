@@ -5,6 +5,7 @@ import { GitBranch, GitCommitHorizontal, X } from 'lucide-react';
 import { NOTE_SCOPES, noteScopeSchema } from '@shared/loop';
 import type { IterationOutcome, IterationRecord, NoteScope } from '@shared/loop';
 import { AgentFeed } from '../components/agent-feed';
+import { LoadMore } from '../components/infinite-list';
 import { SplitView, usePane } from '../components/resizable';
 import type { PaneOptions } from '../components/resizable';
 import { CommitPatchDialog, IterationReviewBar } from '../components/iteration-review';
@@ -14,7 +15,8 @@ import { Button, IconButton, SectionTitle, Select, Textarea } from '../component
 import { call, errorText } from '../lib/api';
 import { between, dateTime, plural, time, usd } from '../lib/format';
 import { useLiveAgentEvents } from '../lib/live';
-import { keys, useAction, useIterations, useLoopLog, useNotes, useProject, useStats } from '../lib/queries';
+import { keys, useAction, useIterationCounts, useIterationPages, useIterations, useLoopLog, useNotes, useProject, useStats } from '../lib/queries';
+import { useDebounced } from '../lib/use-debounced';
 import { iterationTitle } from '../lib/vocabulary';
 import { useNow } from '../lib/use-now';
 
@@ -33,7 +35,13 @@ export function OverviewScreen() {
   const stats = useStats(projectId, hours);
   const list = iterations.data ?? [];
   const running = list.find((record) => record.outcome === 'running') ?? null;
-  const selected = list.find((record) => record.id === search.iteration) ?? running ?? list[0] ?? null;
+  // Поиск и фильтр истории живут здесь: выбранная итерация может быть старой, из догруженной страницы
+  const [filter, setFilter] = useState<IterationOutcome | null>(null);
+  const [query, setQuery] = useState('');
+  const needle = useDebounced(query.trim(), 250);
+  const pages = useIterationPages(projectId, filter, needle);
+  const paged = useMemo(() => pages.data?.pages.flat() ?? [], [pages.data]);
+  const selected = list.find((record) => record.id === search.iteration) ?? paged.find((record) => record.id === search.iteration) ?? running ?? list[0] ?? null;
   const select = (id: string): void => void navigate({ search: { iteration: id }, replace: true });
   const historyPane = usePane('overview.history', HISTORY_PANE);
 
@@ -80,7 +88,18 @@ export function OverviewScreen() {
             <SectionTitle>
               <span id="history-title">Итерации</span>
             </SectionTitle>
-            <IterationList records={list} selectedId={selected?.id ?? null} onSelect={select} now={now} />
+            <IterationList
+              projectId={projectId}
+              records={paged}
+              pages={pages}
+              filter={filter}
+              onFilter={setFilter}
+              query={query}
+              onQuery={setQuery}
+              selectedId={selected?.id ?? null}
+              onSelect={select}
+              now={now}
+            />
           </section>
         }
       >
@@ -195,26 +214,38 @@ const FILTERS: { outcome: IterationOutcome | null; label: string }[] = [
   { outcome: 'interrupted', label: 'оборваны' },
 ];
 
-function IterationList({ records, selectedId, onSelect, now }: { records: IterationRecord[]; selectedId: string | null; onSelect: (id: string) => void; now: number }) {
-  const [limit, setLimit] = useState(60);
-  const [filter, setFilter] = useState<IterationOutcome | null>(null);
-  const [query, setQuery] = useState('');
-  const needle = query.trim().toLowerCase();
-  const shown = records.filter(
-    (record) =>
-      (filter === null || record.outcome === filter) &&
-      (needle === '' ||
-        String(record.number) === needle.replace('№', '') ||
-        (record.task ?? '').toLowerCase().includes(needle) ||
-        record.commits.some((commit) => commit.subject.toLowerCase().includes(needle))),
-  );
+function IterationList({
+  projectId,
+  records,
+  pages,
+  filter,
+  onFilter,
+  query,
+  onQuery,
+  selectedId,
+  onSelect,
+  now,
+}: {
+  projectId: string;
+  records: IterationRecord[];
+  pages: ReturnType<typeof useIterationPages>;
+  filter: IterationOutcome | null;
+  onFilter: (outcome: IterationOutcome | null) => void;
+  query: string;
+  onQuery: (query: string) => void;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  now: number;
+}) {
+  // Счётчики по всей истории, а не по загруженным страницам
+  const counts = useIterationCounts(projectId);
   return (
     <div className="overflow-hidden rounded-lg border border-line bg-raised shadow-card">
       <div className="border-b border-line px-2.5 pt-2.5">
         <input
           type="search"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => onQuery(event.target.value)}
           placeholder="Поиск: задача, коммит или №"
           aria-label="Поиск итераций"
           className="h-8 w-full rounded-md border border-line bg-sunken px-2.5 text-[13px] placeholder:text-text-3 focus:border-ink focus:outline-none"
@@ -222,26 +253,26 @@ function IterationList({ records, selectedId, onSelect, now }: { records: Iterat
       </div>
       <div className="scrollbar-none flex gap-1 overflow-x-auto border-b border-line px-2.5 py-2 whitespace-nowrap" role="group" aria-label="Фильтр по итогу">
         {FILTERS.map((option) => {
-          const count = option.outcome === null ? records.length : records.filter((record) => record.outcome === option.outcome).length;
+          const count = counts.data ? (option.outcome === null ? counts.data.total : counts.data[option.outcome]) : null;
           if (option.outcome !== null && count === 0) return null;
           return (
             <button
               key={option.label}
               type="button"
               aria-pressed={filter === option.outcome}
-              onClick={() => setFilter(option.outcome)}
+              onClick={() => onFilter(option.outcome)}
               className="flex items-center gap-1.5 rounded px-2 py-1 text-[12px] text-text-2 transition-colors hover:bg-surface hover:text-text aria-pressed:bg-sunken aria-pressed:font-medium aria-pressed:text-text"
             >
               {option.outcome ? <OutcomeMark outcome={option.outcome} size={9} /> : null}
               {option.label}
-              <span className="font-mono text-[11px] text-text-3 tabular">{count}</span>
+              {count !== null ? <span className="font-mono text-[11px] text-text-3 tabular">{count}</span> : null}
             </button>
           );
         })}
       </div>
-      {shown.length === 0 ? <p className="px-4 py-6 text-center text-[13px] text-text-3">Таких итераций нет</p> : null}
+      {pages.isSuccess && records.length === 0 ? <p className="px-4 py-6 text-center text-[13px] text-text-3">Таких итераций нет</p> : null}
       <ol className="divide-y divide-line">
-        {shown.slice(0, limit).map((record) => {
+        {records.map((record) => {
           const active = record.id === selectedId;
           return (
             <li key={record.id}>
@@ -271,11 +302,7 @@ function IterationList({ records, selectedId, onSelect, now }: { records: Iterat
           );
         })}
       </ol>
-      {shown.length > limit ? (
-        <button type="button" onClick={() => setLimit((value) => value + 100)} className="w-full border-t border-line py-2.5 text-[13px] text-text-2 hover:bg-surface hover:text-text">
-          Показать ещё {Math.min(100, shown.length - limit)}
-        </button>
-      ) : null}
+      <LoadMore hasMore={pages.hasNextPage} loading={pages.isFetchingNextPage || pages.isPending} onMore={() => void pages.fetchNextPage()} className="border-t border-line" />
     </div>
   );
 }

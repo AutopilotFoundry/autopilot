@@ -7,7 +7,7 @@ import type { IterationRecord, ReviewDecision } from '@shared/loop';
 
 import { call, errorText } from '../lib/api';
 import { dateTime } from '../lib/format';
-import { keys } from '../lib/queries';
+import { keys, upsertIterationPages } from '../lib/queries';
 import { ConfirmDialog } from './confirm';
 import { Button, Textarea } from './ui';
 
@@ -31,6 +31,7 @@ export function IterationReviewBar({ record }: { record: IterationRecord }) {
     mutationFn: (action: Action) => call('iterations.review', { iterationId: record.id, decision: action, comment: comment.trim() || null }),
     onSuccess: (result) => {
       client.setQueryData<IterationRecord[]>(keys.iterations(record.projectId), (list) => list?.map((item) => (item.id === record.id ? result.record : item)));
+      upsertIterationPages(client, result.record);
       void client.invalidateQueries({ queryKey: keys.file(record.projectId, 'backlog') });
       setMode(null);
       setComment('');
