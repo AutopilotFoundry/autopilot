@@ -1,0 +1,22 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import type { IpcRendererEvent } from 'electron';
+import type { AppPlatform, RendererBridge } from '../shared/api';
+import type { LoopEvent } from '../shared/loop';
+import { API_INVOKE_CHANNEL, LOOP_EVENT_CHANNEL } from '../shared/ipc';
+
+// Мост открывает интерфейсу ровно два действия: вызов API по имени и подписку на события цикла
+const platform: AppPlatform = process.platform === 'darwin' || process.platform === 'win32' ? process.platform : 'linux';
+
+const bridge: RendererBridge = {
+  platform,
+  invoke: (channel, input) => ipcRenderer.invoke(API_INVOKE_CHANNEL, channel, input),
+  subscribe(listener) {
+    const handler = (_event: IpcRendererEvent, payload: LoopEvent): void => listener(payload);
+    ipcRenderer.on(LOOP_EVENT_CHANNEL, handler);
+    return () => {
+      ipcRenderer.removeListener(LOOP_EVENT_CHANNEL, handler);
+    };
+  },
+};
+
+contextBridge.exposeInMainWorld('loop', bridge);
