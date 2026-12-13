@@ -34,8 +34,18 @@ export class SettingsRepository {
     return withSecrets(this.current, this.sealedToken !== null);
   }
 
+  // Привязанный чат Telegram меняют только привязка кодом и отвязка: сохранение формы настроек его не трогает,
+  // иначе окно, открытое до привязки, затёрло бы чат своим старым черновиком
   public async save(input: unknown): Promise<AppSettings> {
-    const settings = appSettingsSchema.parse(input);
+    const parsed = appSettingsSchema.parse(input);
+    return this.write({ ...parsed, telegram: { ...parsed.telegram, chatId: this.current.telegram.chatId } });
+  }
+
+  public async setTelegramChat(chatId: string | null): Promise<AppSettings> {
+    return this.write({ ...this.current, telegram: { ...this.current.telegram, chatId } });
+  }
+
+  private async write(settings: StoredAppSettings): Promise<AppSettings> {
     await this.repository.save({ key: APP_KEY, value: JSON.stringify(settings) });
     this.current = settings;
     return this.get();

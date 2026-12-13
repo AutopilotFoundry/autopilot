@@ -28,7 +28,7 @@ export class DigestScheduler {
   // Отправка по кнопке «Отправить сейчас»: тот же текст, день отправки не меняется
   public async sendNow(): Promise<number> {
     const text = await this.digest.compose(this.settings.get().digest.withSummary);
-    return this.delivery.send(text ?? 'AutopIlot: за сутки итераций не было', this.target());
+    return this.delivery.send(text ?? 'Autopilot: за сутки итераций не было', this.target());
   }
 
   private async tick(): Promise<void> {
@@ -52,10 +52,10 @@ export class DigestScheduler {
   }
 
   private target() {
-    const { digest } = this.settings.get();
+    const { digest, telegram } = this.settings.get();
     const token = this.settings.telegramToken();
     return {
-      telegram: token && digest.telegramChatId ? { token, chatId: digest.telegramChatId } : null,
+      telegram: token && telegram.chatId ? { token, chatId: telegram.chatId } : null,
       webhookUrl: digest.webhookUrl,
     };
   }

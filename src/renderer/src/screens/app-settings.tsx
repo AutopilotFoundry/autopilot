@@ -7,6 +7,7 @@ import { ScreenHeader } from '../components/shell';
 import { Banner, Button, Field, Input, Kbd, Switch } from '../components/ui';
 import { call, errorText } from '../lib/api';
 import { AGENT_TEXT } from '../components/config-editors';
+import { TelegramSection } from '../components/telegram-settings';
 import { keys, useAction, useEnvironment, useSettings } from '../lib/queries';
 
 const THEMES: { theme: AppSettings['theme']; label: string }[] = [
@@ -105,7 +106,7 @@ export function AppSettingsScreen() {
             <h2 id="data-title" className="text-[15px] font-semibold">
               Данные приложения
             </h2>
-            <p className="text-[13px] text-text-2">База истории, сокет командной строки и настройки лежат в папке данных. Файлы проектов — в их папках .ai-loop.</p>
+            <p className="text-[13px] text-text-2">База истории, сокет командной строки и настройки лежат в папке данных. Файлы проектов — в их папках .autopilot.</p>
             <div className="flex flex-wrap gap-2">
               <Button onClick={() => void call('app.openDataFolder', null)}>Открыть папку данных</Button>
               <Button variant="ghost" disabled={!draft.onboarded && draft.dismissedHints.length === 0} onClick={() => save.mutate({ ...draft, onboarded: false, dismissedHints: [] })}>
@@ -180,6 +181,7 @@ export function AppSettingsScreen() {
               description="Короткая сводка в уведомлении: итерации, откаты, расход. Без модели и без токенов"
             />
           </section>
+          <TelegramSection draft={draft} setDraft={setDraft} />
           <DigestSection draft={draft} setDraft={setDraft} />
           <button
             type="button"
@@ -215,15 +217,6 @@ export function AppSettingsScreen() {
 }
 
 function DigestSection({ draft, setDraft }: { draft: AppSettings; setDraft: (settings: AppSettings) => void }) {
-  const client = useQueryClient();
-  const [token, setToken] = useState('');
-  const saveToken = useMutation({
-    mutationFn: (value: string | null) => call('app.setTelegramToken', { token: value }),
-    onSuccess: async () => {
-      setToken('');
-      await client.invalidateQueries({ queryKey: keys.settings });
-    },
-  });
   const sendNow = useMutation({ mutationFn: () => call('app.sendDigestNow', null) });
   const digest = draft.digest;
   const set = (patch: Partial<AppSettings['digest']>): void => setDraft({ ...draft, digest: { ...digest, ...patch } });
@@ -237,7 +230,7 @@ function DigestSection({ draft, setDraft }: { draft: AppSettings; setDraft: (set
         checked={digest.enabled}
         onChange={(value) => set({ enabled: value })}
         label="Присылать сводку за сутки"
-        description="По всем проектам, где были итерации. Если компьютер спал, уйдёт при первой возможности после времени"
+        description="По всем проектам, где были итерации: в подключённый чат Telegram и на вебхук. Если компьютер спал, уйдёт при первой возможности после времени"
       />
       <div className="flex flex-wrap items-center gap-4">
         <label className="flex items-center gap-2 text-[13px] text-text-2">
@@ -249,27 +242,6 @@ function DigestSection({ draft, setDraft }: { draft: AppSettings; setDraft: (set
           с пересказом модели (центы за проект)
         </label>
       </div>
-      <Field label="Telegram: id чата" htmlFor="digest-chat" hint="Напиши боту /start, id чата подскажет @userinfobot">
-        <Input id="digest-chat" className="font-mono text-[13px]" value={digest.telegramChatId ?? ''} onChange={(event) => set({ telegramChatId: event.target.value.trim() || null })} />
-      </Field>
-      <Field
-        label="Telegram: токен бота"
-        htmlFor="digest-token"
-        hint={draft.telegramTokenSet ? 'Токен сохранён в системном хранилище секретов' : 'Токен от @BotFather; хранится зашифрованным системой'}
-        error={saveToken.error ? errorText(saveToken.error) : null}
-      >
-        <div className="flex gap-2">
-          <Input id="digest-token" type="password" autoComplete="off" className="font-mono text-[13px]" placeholder={draft.telegramTokenSet ? '••••••••' : ''} value={token} onChange={(event) => setToken(event.target.value)} />
-          <Button disabled={!token.trim()} busy={saveToken.isPending} onClick={() => saveToken.mutate(token)}>
-            Сохранить
-          </Button>
-          {draft.telegramTokenSet ? (
-            <Button variant="ghost" busy={saveToken.isPending} onClick={() => saveToken.mutate(null)}>
-              Удалить
-            </Button>
-          ) : null}
-        </div>
-      </Field>
       <Field label="Вебхук" htmlFor="digest-webhook" hint="https адрес: сводка уйдёт JSON-ом с полями text и content (Slack, Discord, свой сервер)">
         <Input id="digest-webhook" className="font-mono text-[13px]" placeholder="https://" value={digest.webhookUrl ?? ''} onChange={(event) => set({ webhookUrl: event.target.value.trim() || null })} />
       </Field>
