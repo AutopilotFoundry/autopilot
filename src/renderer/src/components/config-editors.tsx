@@ -13,6 +13,7 @@ import {
   primaryAgent,
   TASK_FOCUS_KINDS,
   TASK_FOCUS_LABELS,
+  withAgentDocs,
 } from '@shared/project-config';
 import type {
   AgentProvider,
@@ -234,7 +235,7 @@ function swapWithPrimary(config: ProjectConfig, index: number): ProjectConfig {
   return {
     ...config,
     models: fallback.models,
-    docs: { ...config.docs, file: docsFileFor(fallback.provider, config.docs.file) },
+    docs: { ...config.docs, files: withAgentDocs(config.docs.files, fallback.provider) },
     agent: {
       ...config.agent,
       provider: fallback.provider,
@@ -424,13 +425,6 @@ function FallbackQueue({ config, patch }: { config: ProjectConfig; patch: Patch 
   );
 }
 
-// Файл документа, который агент читает сам: CLAUDE.md у Claude Code, AGENTS.md у Codex. Свой файл человека не трогаем
-const AGENT_DOCS_FILES = ['CLAUDE.md', 'AGENTS.md'];
-function docsFileFor(provider: AgentProvider, current: string): string {
-  if (!AGENT_DOCS_FILES.includes(current) || provider === 'custom') return current;
-  return provider === 'claude' ? 'CLAUDE.md' : 'AGENTS.md';
-}
-
 export function AgentPicker({ config, patch }: { config: ProjectConfig; patch: Patch }) {
   const found = useAgentFound();
   // Агент, уже стоящий в очереди запасных, меняется местами с основным и уносит свои модели
@@ -445,7 +439,7 @@ export function AgentPicker({ config, patch }: { config: ProjectConfig; patch: P
       return {
         ...current,
         models: defaultModelsFor(provider, current.models),
-        docs: { ...current.docs, file: docsFileFor(provider, current.docs.file) },
+        docs: { ...current.docs, files: withAgentDocs(current.docs.files, provider) },
         agent: {
           ...current.agent,
           provider,
@@ -1366,45 +1360,117 @@ export function LimitsEditor({ config, patch }: { config: ProjectConfig; patch: 
   );
 }
 
-const DOCS_FILE_SUGGESTIONS = ['CLAUDE.md', 'AGENTS.md', 'docs/ARCHITECTURE.md'];
+const DOCS_FILE_SUGGESTIONS = ['CLAUDE.md', 'AGENTS.md', 'README.md', 'docs/*.md', 'GEMINI.md'];
 
-// Документ проекта: какой файл агент поддерживает в актуальном состоянии и как часто сверяет его с кодом
+// Документация проекта: агент сам находит её или ведёт только список; раз в N итераций сверяет с кодом и сжимает
 export function DocsEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
   const id = useId();
+  const [draft, setDraft] = useState('');
   const set = (docs: Partial<ProjectConfig['docs']>): void =>
     patch(current => ({ ...current, docs: { ...current.docs, ...docs } }));
-  const every = config.docs.everyIterations;
+  const docs = config.docs;
+  const every = docs.everyIterations;
+  const addFile = (file: string): void => {
+    const clean = file.trim();
+    if (!clean || docs.files.includes(clean) || !/^[\w./*-]+$/.test(clean)) return;
+    set({ files: [...docs.files, clean] });
+    setDraft('');
+  };
   return (
     <div className="flex flex-col gap-5">
+      <div
+        className="grid grid-cols-2 gap-2"
+        role="radiogroup"
+        aria-label="Какую документацию вести">
+        {(
+          [
+            {
+              scope: 'auto',
+              title: 'Агент находит сам',
+              about:
+                'Файлы агентов в корне и подпапках, README, docs/ и подобное. Файлы ниже — обязательные',
+            },
+            {
+              scope: 'listed',
+              title: 'Только список',
+              about: 'Агент трогает только файлы ниже, остальную документацию не меняет',
+            },
+          ] as const
+        ).map(option => (
+          <button
+            key={option.scope}
+            type="button"
+            role="radio"
+            aria-checked={docs.scope === option.scope}
+            onClick={() => set({ scope: option.scope })}
+            className="flex flex-col gap-1 rounded-lg border border-line bg-raised px-4 py-3 text-left transition-colors hover:border-line-strong aria-checked:border-ink aria-checked:bg-ink-soft">
+            <span className="text-[13.5px] font-semibold">{option.title}</span>
+            <span className="text-[12px] leading-snug text-text-3">{option.about}</span>
+          </button>
+        ))}
+      </div>
       <Field
-        label="Файл"
-        hint="В корне каждого репозитория. CLAUDE.md читает Claude Code, AGENTS.md — Codex и большинство других агентов"
+        label={docs.scope === 'auto' ? 'Обязательные файлы' : 'Файлы'}
+        hint="Пути от корня каждого репозитория, можно шаблоны: docs/*.md. CLAUDE.md читает Claude Code, AGENTS.md — Codex и большинство агентов"
         htmlFor={`${id}-file`}>
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            id={`${id}-file`}
-            className="max-w-[240px] font-mono"
-            value={config.docs.file}
-            onChange={event => set({ file: event.target.value.trim() })}
-          />
-          {DOCS_FILE_SUGGESTIONS.filter(option => option !== config.docs.file).map(option => (
-            <button
-              key={option}
-              type="button"
-              onClick={() => set({ file: option })}
-              className="rounded border border-line px-2 py-0.5 font-mono text-[12px] text-text-2 hover:border-line-strong hover:text-text">
-              {option}
-            </button>
-          ))}
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap gap-1.5">
+            {docs.files.map(file => (
+              <span
+                key={file}
+                className="inline-flex items-center gap-1 rounded border border-line bg-sunken py-0.5 pr-1 pl-2 font-mono text-[12px]">
+                {file}
+                <button
+                  type="button"
+                  aria-label={`Убрать ${file}`}
+                  disabled={docs.files.length === 1}
+                  onClick={() => set({ files: docs.files.filter(item => item !== file) })}
+                  className="rounded p-0.5 text-text-3 hover:text-fail disabled:opacity-30">
+                  <Trash2 className="size-3" aria-hidden />
+                </button>
+              </span>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              id={`${id}-file`}
+              className="max-w-[240px] font-mono"
+              placeholder="docs/ARCHITECTURE.md"
+              value={draft}
+              onChange={event => setDraft(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  addFile(draft);
+                }
+              }}
+            />
+            {DOCS_FILE_SUGGESTIONS.filter(option => !docs.files.includes(option)).map(option => (
+              <button
+                key={option}
+                type="button"
+                onClick={() => addFile(option)}
+                className="rounded border border-line px-2 py-0.5 font-mono text-[12px] text-text-2 hover:border-line-strong hover:text-text">
+                + {option}
+              </button>
+            ))}
+          </div>
         </div>
       </Field>
+      <Switch
+        id={`${id}-optimize`}
+        checked={docs.optimize}
+        onChange={optimize => set({ optimize })}
+        label="Оптимизировать"
+        description="Убирать повторы между файлами и устаревшее, держать коротко: документацию читает каждая сессия, лишнее стоит токенов"
+      />
       <Field
         label="Сверять с кодом"
         htmlFor={`${id}-every`}
         hint={
           every > 0
             ? `Каждая ${every}-я итерация с задачей: агент правит устаревшее и дописывает новое отдельным коммитом docs`
-            : 'Не напоминать: агент правит документ только сам по себе'
+            : 'Не напоминать: агент правит документацию только сам по себе'
         }>
         <div className="flex items-center gap-2">
           <span className="text-[13px] text-text-2">раз в</span>
