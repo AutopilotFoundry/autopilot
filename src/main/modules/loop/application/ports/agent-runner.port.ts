@@ -1,5 +1,5 @@
 import type { AgentEvent } from '@shared/loop';
-import type { AgentSetup, ProjectConfig } from '@shared/project-config';
+import type { AgentSetup, ProjectConfig, SessionSubagent } from '@shared/project-config';
 
 export interface AgentSessionRequest {
   cwd: string;
@@ -8,6 +8,8 @@ export interface AgentSessionRequest {
   effort: string;
   // Браузер и MCP серверы только задачам, которым они нужны (Claude); другие агенты метку игнорируют
   chrome: boolean;
+  // Субагенты проекта с моделями этого агента; агент без них получает роли в промпте
+  subagents: SessionSubagent[];
   addDirs: string[];
   env: Record<string, string>;
   extraArgs: string[];
@@ -40,6 +42,8 @@ export interface AgentSessionResult {
 // Один агент: сессия над задачей, короткий запрос для проверки лимита, версия CLI
 export interface AgentRunnerPort {
   readonly label: string;
+  // Умеет ли CLI своих субагентов (Claude Code — флагом --agents)
+  readonly nativeSubagents: boolean;
   run(request: AgentSessionRequest): Promise<AgentSessionResult>;
   probe(model: string, cwd: string): Promise<string>;
   // Короткий ответ на вопрос без инструментов и без доступа к файлам: пересказ отчёта

@@ -1,7 +1,7 @@
 import { relative } from 'node:path';
 
 import { TASK_FOCUS_KINDS, TASK_FOCUS_LABELS } from '@shared/project-config';
-import type { Check, ProjectConfig, TaskFocusKind } from '@shared/project-config';
+import type { Check, ProjectConfig, SessionSubagent, TaskFocusKind } from '@shared/project-config';
 
 import type { Project } from '../../project';
 
@@ -103,6 +103,22 @@ export function steerResumePrompt(text: string): string {
 ${text.trim()}
 
 Продолжи задачу с учётом указания. Незаконченную команду, на которой тебя остановили, не повторяй, если указание её не требует.`;
+}
+
+// Роли субагентов для агента без своих субагентов: он выполняет их сам, когда задача доходит до такой работы
+export function subagentRolesAddendum(subagents: SessionSubagent[]): string {
+  if (subagents.length === 0) return '';
+  const roles = subagents.map(
+    subagent => `### ${subagent.name}\nКогда: ${subagent.description}\n\n${subagent.prompt}`,
+  );
+  return `
+
+## Роли помощников
+
+Своих субагентов у тебя нет: когда задача доходит до работы одной из ролей, выполни её сам по инструкции роли.
+
+${roles.join('\n\n')}
+`;
 }
 
 // Поправка с откатом: правки прошлой попытки убраны, задача делается заново с учётом указания

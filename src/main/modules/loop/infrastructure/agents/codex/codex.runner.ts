@@ -23,6 +23,7 @@ const REASONING_EFFORT: Record<string, string> = {
 // цикл сам проверяет и откатывает работу
 export class CodexRunner implements AgentRunnerPort {
   public readonly label = 'Codex';
+  public readonly nativeSubagents = false;
 
   public constructor(
     private readonly processes: ProcessRunner,

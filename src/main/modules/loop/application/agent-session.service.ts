@@ -1,5 +1,5 @@
 import type { AgentEvent, LoopEvent } from '@shared/loop';
-import { agentChain, sessionModel } from '@shared/project-config';
+import { agentChain, sessionModel, sessionSubagents } from '@shared/project-config';
 import type { AgentSetup } from '@shared/project-config';
 
 import type { Notifier } from '../../../platform/desktop/desktop';
@@ -11,7 +11,12 @@ import type { CommandBanPolicy } from '../domain/polices/command-ban.policy';
 import type { LimitPolicy } from '../domain/polices/limit.policy';
 
 import type { AgentRegistryPort, AgentRunnerPort } from './ports/agent-runner.port';
-import { steerRestartAddendum, steerResumePrompt, steerRevertAddendum } from './prompt-renderer';
+import {
+  steerRestartAddendum,
+  steerResumePrompt,
+  steerRevertAddendum,
+  subagentRolesAddendum,
+} from './prompt-renderer';
 import { ProtectedFilesSnapshot } from './protected-files.snapshot';
 import type { RollbackService } from './rollback.service';
 import type { RunContext } from './run-context';
@@ -130,7 +135,10 @@ export class AgentSessionService {
     const snapshot = await ProtectedFilesSnapshot.take(project);
     const stopAccepting = this.acceptHumanEdits(context, snapshot);
     const silence = this.watchSilence(context);
-    let input = prompt;
+    const subagents = sessionSubagents(setup, config.subagents);
+    // Агент без своих субагентов получает их роли в промпте и выполняет их сам
+    const base = runner.nativeSubagents ? prompt : prompt + subagentRolesAddendum(subagents);
+    let input = base;
     let resumeSessionId: string | null = null;
     let transcript = '';
     let steerReverts = 0;
@@ -145,6 +153,7 @@ export class AgentSessionService {
           model,
           effort,
           chrome: profile.chrome,
+          subagents,
           addDirs: config.repos
             .map(repo => project.repoDir(repo))
             .filter(dir => dir !== project.workDir),
@@ -188,7 +197,7 @@ export class AgentSessionService {
           );
           for (const note of report.notes) await context.log('info', note);
           resumeSessionId = null;
-          input = prompt + steerRevertAddendum(steer.text);
+          input = base + steerRevertAddendum(steer.text);
           await context.log('info', 'Правки итерации откатены, задача начата заново с поправкой');
           continue;
         }
@@ -196,7 +205,7 @@ export class AgentSessionService {
           resumeSessionId = result.sessionId;
           input = resumeSessionId
             ? steerResumePrompt(steer.text)
-            : prompt + steerRestartAddendum(steer.text);
+            : base + steerRestartAddendum(steer.text);
           await context.log(
             'info',
             resumeSessionId

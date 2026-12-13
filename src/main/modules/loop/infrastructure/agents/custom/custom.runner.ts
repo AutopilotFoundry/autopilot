@@ -16,6 +16,7 @@ import { clip, LineBuffer, runCliSession } from '../cli-session';
 // Промпт приходит на stdin, каждая строка stdout становится сообщением в ленте сессии
 export class CustomRunner implements AgentRunnerPort {
   public readonly label: string;
+  public readonly nativeSubagents = false;
 
   public constructor(
     private readonly processes: ProcessRunner,

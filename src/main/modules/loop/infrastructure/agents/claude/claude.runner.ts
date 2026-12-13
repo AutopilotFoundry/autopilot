@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import type { SessionSubagent } from '@shared/project-config';
+
 import type { ProcessRunner } from '../../../../../platform/process/process-runner';
 import type {
   AgentRunnerPort,
@@ -15,6 +17,7 @@ import { ClaudeStreamParser } from './claude-stream.parser';
 // Claude Code: `claude -p` с потоком stream-json, промпт на stdin
 export class ClaudeRunner implements AgentRunnerPort {
   public readonly label = 'Claude Code';
+  public readonly nativeSubagents = true;
 
   public constructor(
     private readonly processes: ProcessRunner,
@@ -41,6 +44,7 @@ export class ClaudeRunner implements AgentRunnerPort {
       ...(request.maxBudgetUsd ? ['--max-budget-usd', String(request.maxBudgetUsd)] : []),
       ...tools,
       ...request.addDirs.flatMap(dir => ['--add-dir', dir]),
+      ...(request.subagents.length > 0 ? ['--agents', agentsJson(request.subagents)] : []),
       ...request.extraArgs,
     ];
     return runCliSession(
@@ -117,4 +121,21 @@ function parseJson(text: string): unknown {
   } catch {
     return null;
   }
+}
+
+// Субагенты в формате --agents: имя → описание, инструкция, инструменты и модель (inherit — модель сессии)
+function agentsJson(subagents: SessionSubagent[]): string {
+  return JSON.stringify(
+    Object.fromEntries(
+      subagents.map(subagent => [
+        subagent.name,
+        {
+          description: subagent.description,
+          prompt: subagent.prompt,
+          ...(subagent.tools.length > 0 ? { tools: subagent.tools } : {}),
+          model: subagent.model ?? 'inherit',
+        },
+      ]),
+    ),
+  );
 }
