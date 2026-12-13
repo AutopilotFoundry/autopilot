@@ -1,5 +1,6 @@
 import core from '@saintleroyalle/core/eslint';
 import reactHooks from 'eslint-plugin-react-hooks';
+import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 // База — @saintleroyalle/core (проверки по типам и prettier). Поверх неё — строгость проекта:
@@ -27,5 +28,11 @@ export default tseslint.config(
       // Мапперы — классы со статическими методами, как в Royalis
       '@typescript-eslint/no-extraneous-class': ['error', { allowStaticOnly: true }],
     },
+  },
+  // Скрипты вне tsconfig (CLI и генерация иконок) — обычный JS без типов: только правила без проверки по типам
+  {
+    files: ['bin/**/*.mjs', 'scripts/**/*.mjs'],
+    extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: { globals: globals.node },
   },
 );
