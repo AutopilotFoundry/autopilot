@@ -129,6 +129,7 @@ export class LegacyImportService {
         summary: DEFAULT_MODELS.summary,
       },
       tagRules: DEFAULT_TAG_RULES,
+      subagents: [],
       docs: { file: 'CLAUDE.md', everyIterations: 5 },
       focus: [...TASK_FOCUS_KINDS],
       variables: {},

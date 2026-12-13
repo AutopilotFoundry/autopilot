@@ -60,6 +60,46 @@ export const tagModelSchema = z.object({
 });
 export type TagModel = z.infer<typeof tagModelSchema>;
 
+// Субагент: помощник, которому агент поручает часть задачи (ревью, тесты, поиск). Описание решает, когда его звать.
+// Модель задаётся отдельно для каждого агента очереди; без записи субагент работает моделью сессии
+export const subagentSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .regex(/^[a-z][a-z0-9-]{1,40}$/, 'Имя субагента — латиница в нижнем регистре, цифры и дефис'),
+  description: z.string().trim().min(1, 'Опиши, когда звать субагента').max(500),
+  prompt: z.string().trim().min(1, 'У субагента должна быть инструкция'),
+  // Инструменты субагента (Read, Grep, Bash…); пусто — все инструменты агента
+  tools: z.array(z.string().trim().min(1)).default([]),
+  models: z
+    .array(z.object({ agent: z.string().trim().min(1), model: z.string().trim().min(1) }))
+    .default([]),
+});
+export type Subagent = z.infer<typeof subagentSchema>;
+
+// Субагент для одного агента очереди: модель уже выбрана; null — модель сессии
+export interface SessionSubagent {
+  name: string;
+  description: string;
+  prompt: string;
+  tools: string[];
+  model: string | null;
+}
+
+export function sessionSubagents(
+  agent: Pick<AgentSetup, 'provider' | 'custom'>,
+  subagents: Subagent[],
+): SessionSubagent[] {
+  const key = agentKey(agent);
+  return subagents.map(subagent => ({
+    name: subagent.name,
+    description: subagent.description,
+    prompt: subagent.prompt,
+    tools: subagent.tools,
+    model: subagent.models.find(item => item.agent === key)?.model ?? null,
+  }));
+}
+
 export const tagRuleSchema = z.object({
   tag: z
     .string()
@@ -308,6 +348,7 @@ export const projectConfigSchema = z.object({
   repos: z.array(repoConfigSchema).min(1),
   models: modelProfilesSchema,
   tagRules: z.array(tagRuleSchema),
+  subagents: z.array(subagentSchema).default([]),
   // Свои подстановки для промптов: {{имя}} заменяется значением. Встроенные имена ({{repos}} и др.) не перекрываются
   // Документ проекта, который агент время от времени сверяет с кодом: архитектура, команды, правила.
   // Агентов может быть несколько, поэтому файл общий для всех; 0 итераций — не напоминать

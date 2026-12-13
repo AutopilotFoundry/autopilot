@@ -45,6 +45,12 @@ export class ProjectConfigPolicy {
         throw new DomainError('tag-duplicate', `Метка [${rule.tag}] описана дважды`);
       tags.add(rule.tag);
     }
+    const subagents = new Set<string>();
+    for (const subagent of config.subagents) {
+      if (subagents.has(subagent.name))
+        throw new DomainError('subagent-duplicate', `Субагент ${subagent.name} описан дважды`);
+      subagents.add(subagent.name);
+    }
   }
 
   private assertPattern(pattern: string, where: string): void {
