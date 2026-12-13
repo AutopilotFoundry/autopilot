@@ -26,7 +26,7 @@ export interface SessionRequest {
 }
 
 // Одна сессия агента. Лимит подписки обрывает её посреди работы: правки остаются, сессия ждёт сброса
-// и повторяется в тот же лог. 'stopped' — человек остановил цикл, пока ждали лимит
+// и повторяется в тот же лог. 'stopped' — цикл остановлен на лимите: человеком во время ожидания или сам по stopOnLimit
 export class AgentSessionService {
   public constructor(
     private readonly agents: AgentRegistryPort,
@@ -38,7 +38,8 @@ export class AgentSessionService {
   ) {}
 
   // Лимит основного агента: если задан запасной, сессия сразу повторяется им, и следующие сессии идут на него,
-  // пока не пройдёт интервал проверки лимита. Без запасного или при лимите у обоих — ожидание сброса
+  // пока не пройдёт интервал проверки лимита. Без запасного или при лимите у обоих — ожидание сброса,
+  // а с включённым stopOnLimit — остановка цикла: правки итерации остаются в рабочих папках
   public async run(context: RunContext, request: SessionRequest): Promise<SessionOutcome> {
     for (;;) {
       const config = context.project.config;
@@ -55,6 +56,11 @@ export class AgentSessionService {
         context.markPrimaryLimited(config.loop.limitProbeMin * 60_000);
         await context.log('warn', `Лимит ${runner.label}: ${limit}. Сессия продолжится запасным агентом (${fallback.provider}, ${fallback.model})`);
         continue;
+      }
+      if (config.loop.stopOnLimit) {
+        context.run.requestStop(`Лимит подписки ${runner.label}: ${limit}`);
+        await context.log('warn', `Лимит подписки ${runner.label}: ${limit}. Цикл останавливается`);
+        return 'stopped';
       }
       await context.log('warn', `Лимит подписки ${runner.label}: ${limit}. Жду сброса`);
       if (!(await this.waitForLimitReset(context, request.profile.model))) return 'stopped';

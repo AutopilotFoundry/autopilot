@@ -372,7 +372,8 @@ export class IterationRunner {
   }
 
   private async interruptWhileWaiting(context: RunContext, iteration: Iteration): Promise<{ decision: null; costUsd: number }> {
-    iteration.finish('interrupted', context.now(), { reason: 'Цикл остановлен во время ожидания лимита' });
+    const cause = context.run.stopReason ?? 'Цикл остановлен во время ожидания лимита';
+    iteration.finish('interrupted', context.now(), { reason: `${cause}. Незакоммиченные правки оставлены в рабочих папках` });
     await context.saveIteration(iteration);
     return { decision: null, costUsd: iteration.costUsd };
   }

@@ -98,6 +98,8 @@ export const loopSettingsSchema = z.object({
   // Значения по умолчанию держат совместимость с config.json, записанными до появления лимитов
   maxIterationsPerRun: z.number().int().min(0).max(10_000).default(0),
   maxCostPerRunUsd: z.number().min(0).max(100_000).default(0),
+  // Лимит подписки без запасного агента (или у обоих): true — завершить запуск, false — ждать сброса
+  stopOnLimit: z.boolean().default(false),
   // Потолок расхода одной сессии агента (Claude Code останавливает сессию сам); 0 — без потолка
   maxSessionCostUsd: z.number().min(0).max(10_000).default(0),
   // Задача, откатившаяся столько раз подряд, помечается заблокированной, и цикл берёт следующую: не жжём токены
@@ -222,6 +224,7 @@ export const DEFAULT_LOOP_SETTINGS: LoopSettings = {
   autoCompactTokens: 200_000,
   maxIterationsPerRun: 0,
   maxCostPerRunUsd: 0,
+  stopOnLimit: false,
   maxSessionCostUsd: 0,
   maxTaskRollbacks: 2,
   schedule: { enabled: false, from: '23:00', to: '08:00', days: [0, 1, 2, 3, 4, 5, 6] },
