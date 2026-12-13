@@ -149,8 +149,8 @@ export interface EnvironmentInfo {
 export interface IterationPageQuery {
   projectId: string;
   limit: number;
-  // Номер итерации, с которого продолжить к более старым; null — с самой новой
-  before: number | null;
+  // Сколько самых новых пропустить: страница истории
+  offset: number;
   outcome: IterationOutcome | null;
   query: string;
 }
@@ -213,7 +213,10 @@ export interface ApiContract {
     output: IterationRecord[];
   };
   // Страница истории с фильтром по итогу и поиском по задаче, коммитам и номеру — по всей истории, а не по загруженному
-  'iterations.page': { input: IterationPageQuery; output: IterationRecord[] };
+  'iterations.page': {
+    input: IterationPageQuery;
+    output: { items: IterationRecord[]; total: number };
+  };
   // Число итераций по итогам: счётчики фильтров истории
   'iterations.counts': { input: { projectId: string }; output: IterationCounts };
   'iterations.events': { input: { iterationId: string }; output: AgentEvent[] };

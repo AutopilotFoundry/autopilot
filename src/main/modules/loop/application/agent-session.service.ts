@@ -1,5 +1,5 @@
 import type { AgentEvent, LoopEvent } from '@shared/loop';
-import { agentChain, sessionModel, sessionSubagents } from '@shared/project-config';
+import { agentChain, protectedGlob, sessionModel, sessionSubagents } from '@shared/project-config';
 import type { AgentSetup } from '@shared/project-config';
 
 import type { Notifier } from '../../../platform/desktop/desktop';
@@ -18,6 +18,7 @@ import {
   subagentRolesAddendum,
 } from './prompt-renderer';
 import { ProtectedFilesSnapshot } from './protected-files.snapshot';
+import type { ProtectedPathsGuard } from './protected-paths.guard';
 import type { RollbackService } from './rollback.service';
 import type { RunContext } from './run-context';
 import type { RepoHead } from './verification.service';
@@ -47,6 +48,7 @@ export class AgentSessionService {
     private readonly notifier: Notifier,
     private readonly openProject: (projectId: string) => void,
     private readonly rollback: RollbackService,
+    private readonly paths: ProtectedPathsGuard,
   ) {}
 
   // Сессию ведёт первый агент очереди без лимита: основной, затем запасные по порядку. Лимит агента обрывает сессию,
@@ -133,6 +135,7 @@ export class AgentSessionService {
     const project = context.project;
     const config = project.config;
     const snapshot = await ProtectedFilesSnapshot.take(project);
+    const guarded = await this.paths.capture(project);
     const stopAccepting = this.acceptHumanEdits(context, snapshot);
     const silence = this.watchSilence(context);
     const subagents = sessionSubagents(setup, config.subagents);
@@ -154,6 +157,12 @@ export class AgentSessionService {
           effort,
           chrome: profile.chrome,
           subagents,
+          deniedPaths: config.protectedPaths.flatMap(item =>
+            config.repos.map(repo => ({
+              glob: `${project.repoDir(repo)}/${protectedGlob(item.pattern)}`,
+              read: item.access === 'all',
+            })),
+          ),
           addDirs: config.repos
             .map(repo => project.repoDir(repo))
             .filter(dir => dir !== project.workDir),
@@ -230,6 +239,19 @@ export class AgentSessionService {
     } finally {
       silence.stop();
       stopAccepting();
+      const report = await guarded?.restore();
+      if (report && report.restored.length > 0) {
+        const text = `Сессия меняла защищённые файлы: ${report.restored.join(', ')}. Правка отменена`;
+        await context.log('warn', text);
+        this.notifier.notify(`${project.name}: защищённые файлы`, text, () =>
+          this.openProject(project.id),
+        );
+      }
+      if (report && report.unguarded.length > 0)
+        await context.log(
+          'warn',
+          `Не защищены, слишком большие для снимка: ${report.unguarded.join(', ')}`,
+        );
       const restored = await snapshot.restore();
       if (restored.length > 0) {
         await context.log(

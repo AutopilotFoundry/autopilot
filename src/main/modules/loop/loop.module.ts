@@ -14,6 +14,7 @@ import { AgentSessionService } from './application/agent-session.service';
 import { IterationRunner } from './application/iteration-runner.service';
 import { LoopSupervisor } from './application/loop-supervisor';
 import { PromptRenderer } from './application/prompt-renderer';
+import { ProtectedPathsGuard } from './application/protected-paths.guard';
 import { ReviewService } from './application/review.service';
 import { RollbackService } from './application/rollback.service';
 import { VerificationService } from './application/verification.service';
@@ -71,6 +72,7 @@ export function createLoopModule(deps: LoopModuleDeps) {
       deps.notifier,
       deps.openProject,
       rollback,
+      new ProtectedPathsGuard(deps.git),
     ),
     verification,
     rollback,

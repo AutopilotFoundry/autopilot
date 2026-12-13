@@ -1,7 +1,14 @@
 import { relative } from 'node:path';
 
 import { TASK_FOCUS_KINDS, TASK_FOCUS_LABELS } from '@shared/project-config';
-import type { Check, ProjectConfig, SessionSubagent, TaskFocusKind } from '@shared/project-config';
+import type {
+  Check,
+  DocsSettings,
+  ProjectConfig,
+  ProtectedPath,
+  SessionSubagent,
+  TaskFocusKind,
+} from '@shared/project-config';
 
 import type { Project } from '../../project';
 
@@ -17,7 +24,7 @@ export class PromptRenderer {
       checks: this.checks(config),
       idea: config.idea.trim() || '(идея не описана)',
       goals: config.goals.trim() || '(цели не описаны)',
-      docs: config.docs.file,
+      docs: config.docs.files.join(', '),
     };
     // Встроенные подстановки важнее своих: {{repos}} всегда означает список репозиториев проекта
     const all: Record<string, string> = { ...config.variables, ...values };
@@ -61,19 +68,41 @@ export const PLAN_ONLY_ADDENDUM = `
 
 // Раз в несколько задач: агент сверяет общий документ проекта с кодом, чтобы следующие сессии и другие агенты
 // начинали с верной картины. В репозиториях, где документ в .gitignore, он локальный: правится без коммита
-export function docsUpkeepAddendum(file: string, localRepos: string[]): string {
-  const local = localRepos.length
-    ? ` В репозиториях ${localRepos.join(', ')} ${file} в .gitignore: там правь файл, но не коммить его и не добавляй
-через git add -f.`
+// localFiles — файлы в .gitignore по репозиториям: их правят на месте, но не коммитят
+export function docsUpkeepAddendum(
+  docs: DocsSettings,
+  localFiles: { repo: string; file: string }[],
+): string {
+  const [primary = 'CLAUDE.md'] = docs.files;
+  const list = docs.files.map(file => `\`${file}\``).join(', ');
+  const local = localFiles.length
+    ? `\nВ .gitignore (правь на месте, не коммить и не добавляй через git add -f): ${localFiles.map(item => `${item.repo}/${item.file}`).join(', ')}.`
+    : '';
+  const scope =
+    docs.scope === 'auto'
+      ? `документацию каждого репозитория, который менял. Найди её сам: файлы инструкций агентов (CLAUDE.md и
+AGENTS.md в корне и в подпапках, GEMINI.md, .cursor/rules, .github/copilot-instructions.md и подобные), README,
+папку docs и другие описания устройства проекта. Обязательно поддерживай: ${list}.`
+      : `документацию в корне каждого репозитория, который менял, — только эти файлы: ${list} (шаблоны с * — все
+подходящие файлы).`;
+  const agents = docs.files.filter(file => file === 'CLAUDE.md' || file === 'AGENTS.md');
+  const sync =
+    agents.length > 1
+      ? `\n${agents.join(' и ')} читают разные агенты: держи в них одну картину проекта. Общее можно вынести в один файл и сослаться на него из другого, но каждый должен сам по себе давать агенту верный старт.`
+      : '';
+  const optimize = docs.optimize
+    ? `\nОптимизируй документацию: её читает каждая сессия, и лишнее стоит токенов. Убирай повторы между файлами и устаревшее,
+сворачивай историю изменений в правила, оставляй то, без чего агент ошибётся: устройство, команды, конвенции,
+неочевидные решения и их причины. Длинные справочные разделы выноси в docs/ и ссылайся на них.`
     : '';
   return `
 
-## Документ проекта
+## Документация проекта
 
-После задачи сверь ${file} в корне каждого репозитория, который менял, с текущим кодом: назначение, архитектура,
-команды, конвенции, важные решения. Исправь устаревшее, допиши новое, убери неверное. Пиши коротко, как справочник,
-а не журнал изменений. Если файла нет — создай. Если всё актуально — ничего не меняй. Правку закоммить отдельным
-коммитом docs.${local}`;
+После задачи сверь с текущим кодом ${scope} Назначение, архитектура, команды, конвенции, важные решения: исправь
+устаревшее, допиши новое, убери неверное. Пиши как справочник, а не журнал изменений. Если ${primary} нет — создай
+его; остальные файлы не заводи без нужды. Если всё актуально — ничего не меняй.${sync}${optimize}${local}
+Правку закоммить отдельным коммитом docs.`;
 }
 
 // Фокус проекта: какие задачи агент заводит сам. Все виды включены — ограничения нет и приписки тоже
@@ -113,6 +142,23 @@ export function attachmentsAddendum(rootDir: string): string {
 
 Ссылки вида \`.autopilot/attachments/…\` в задачах бэклога считаются от корня проекта: ${rootDir}.
 Открой вложения своей задачи и учти их; картинки смотри инструментом чтения файлов.
+`;
+}
+
+// Запретные пути: что агенту нельзя менять или трогать вовсе. Сторож вернёт любую их правку после сессии
+export function protectedPathsAddendum(paths: ProtectedPath[]): string {
+  if (paths.length === 0) return '';
+  const lines = paths.map(
+    item => `- \`${item.pattern}\` — ${item.access === 'all' ? 'не читай и не меняй' : 'не меняй'}`,
+  );
+  return `
+
+## Запретные файлы
+
+Решение человека, в каждом репозитории (шаблон без слэша — в любой папке):
+${lines.join('\n')}
+Не обходи запрет ни инструментами, ни командами оболочки. Если задача требует такой правки — не делай её,
+опиши в analysis.md, что и почему нужно поменять, и продолжай остальное. Любая правка этих файлов будет отменена.
 `;
 }
 

@@ -17,6 +17,7 @@ import {
   LimitsEditor,
   LoopTuningEditor,
   ModelsEditor,
+  ProtectedPathsEditor,
   ReposEditor,
   SubagentsEditor,
   TagRulesEditor,
@@ -82,6 +83,13 @@ const BASIC: Section[] = [
       'Метка в начале задачи, например [ui], меняет профиль, модель у любого агента очереди или включает браузер.',
     reset: config => ({ ...config, tagRules: DEFAULT_TAG_RULES }),
     render: ({ config, patch }) => <TagRulesEditor config={config} patch={patch} />,
+  },
+  {
+    id: 'protected',
+    title: 'Запретные файлы',
+    about: 'Пути, которые агенты не меняют или не трогают вовсе. По умолчанию запретов нет.',
+    reset: config => ({ ...config, protectedPaths: [] }),
+    render: ({ config, patch }) => <ProtectedPathsEditor config={config} patch={patch} />,
   },
   {
     id: 'subagents',

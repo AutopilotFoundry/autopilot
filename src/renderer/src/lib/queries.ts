@@ -1,5 +1,5 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { InfiniteData, QueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
 
 import type { ApiChannel, ApiInput, ApiOutput } from '@shared/api';
 import type { IterationOutcome, IterationRecord, LoopFileKey } from '@shared/loop';
@@ -42,29 +42,19 @@ export function useIterations(projectId: string) {
   });
 }
 
-const ITERATION_PAGE = 50;
-// Первая страница истории начинается с самой новой итерации
-const FIRST_PAGE: number | null = null;
-
-// История итераций страницами: фильтр и поиск выполняет база, следующая страница грузится при прокрутке
-export function useIterationPages(
+// История итераций страницами: фильтр, поиск и подсчёт выполняет база
+export function useIterationPage(
   projectId: string,
   outcome: IterationOutcome | null,
   query: string,
+  page: number,
+  size: number,
 ) {
-  return useInfiniteQuery({
-    queryKey: [...keys.iterationPages(projectId), outcome, query] as const,
-    queryFn: ({ pageParam }) =>
-      call('iterations.page', {
-        projectId,
-        limit: ITERATION_PAGE,
-        before: pageParam,
-        outcome,
-        query,
-      }),
-    initialPageParam: FIRST_PAGE,
-    getNextPageParam: last =>
-      last.length < ITERATION_PAGE ? undefined : (last.at(-1)?.number ?? undefined),
+  return useQuery({
+    queryKey: [...keys.iterationPages(projectId), outcome, query, page, size] as const,
+    queryFn: () =>
+      call('iterations.page', { projectId, limit: size, offset: page * size, outcome, query }),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -75,20 +65,27 @@ export function useIterationCounts(projectId: string) {
   });
 }
 
-// Живое обновление итерации в загруженных страницах истории, без перезагрузки всех страниц:
-// известная заменяется на месте, новая встаёт в начало первой страницы списков без фильтра и поиска
+// Живое обновление итерации на загруженных страницах истории без перезапроса: известная заменяется на месте,
+// новая встаёт в начало первой страницы без фильтра и поиска
 export function upsertIterationPages(client: QueryClient, record: IterationRecord): void {
-  for (const [key, data] of client.getQueriesData<InfiniteData<IterationRecord[], number | null>>({
+  for (const [key, data] of client.getQueriesData<{ items: IterationRecord[]; total: number }>({
     queryKey: keys.iterationPages(record.projectId),
   })) {
     if (!data) continue;
-    const known = data.pages.some(page => page.some(item => item.id === record.id));
-    const unfiltered = key[3] === null && key[4] === '';
-    if (!known && !unfiltered) continue;
-    const pages = known
-      ? data.pages.map(page => page.map(item => (item.id === record.id ? record : item)))
-      : data.pages.map((page, index) => (index === 0 ? [record, ...page] : page));
-    client.setQueryData(key, { ...data, pages });
+    const known = data.items.some(item => item.id === record.id);
+    const firstUnfiltered = key[3] === null && key[4] === '' && key[5] === 0;
+    const size = typeof key[6] === 'number' ? key[6] : data.items.length;
+    if (known) {
+      client.setQueryData(key, {
+        ...data,
+        items: data.items.map(item => (item.id === record.id ? record : item)),
+      });
+    } else if (firstUnfiltered) {
+      client.setQueryData(key, {
+        items: [record, ...data.items].slice(0, size),
+        total: data.total + 1,
+      });
+    }
   }
   void client.invalidateQueries({ queryKey: keys.iterationCounts(record.projectId) });
 }

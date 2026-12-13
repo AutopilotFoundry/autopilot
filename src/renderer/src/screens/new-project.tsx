@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 
 import type { FolderInspection } from '@shared/api';
 import {
+  DEFAULT_DOCS,
   DEFAULT_LOOP_SETTINGS,
   DEFAULT_MODELS,
   DEFAULT_TAG_RULES,
@@ -46,7 +47,8 @@ function configFor(inspection: FolderInspection): ProjectConfig {
     models: DEFAULT_MODELS,
     tagRules: DEFAULT_TAG_RULES,
     subagents: [],
-    docs: { file: 'CLAUDE.md', everyIterations: 5 },
+    protectedPaths: [],
+    docs: DEFAULT_DOCS,
     focus: [...TASK_FOCUS_KINDS],
     variables: {},
     loop: DEFAULT_LOOP_SETTINGS,

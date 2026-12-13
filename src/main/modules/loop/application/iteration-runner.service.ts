@@ -30,6 +30,7 @@ import {
   focusAddendum,
   notesAddendum,
   PLAN_ONLY_ADDENDUM,
+  protectedPathsAddendum,
 } from './prompt-renderer';
 import type { PromptRenderer } from './prompt-renderer';
 import type { RollbackService } from './rollback.service';
@@ -116,20 +117,16 @@ export class IterationRunner {
         this.deps.prompts.render(template, project) +
         (requested === 'plan' ? PLAN_ONLY_ADDENDUM : '') +
         focusAddendum(project.config.focus) +
+        protectedPathsAddendum(project.config.protectedPaths) +
         notesAddendum(notes.texts) +
         (backlogBefore.includes(`${ATTACHMENTS_DIR}/`)
           ? attachmentsAddendum(project.rootDir)
           : '') +
-        (upkeep
-          ? docsUpkeepAddendum(
-              project.config.docs.file,
-              await this.reposIgnoring(project, project.config.docs.file),
-            )
-          : '');
+        (upkeep ? docsUpkeepAddendum(project.config.docs, await this.ignoredDocs(project)) : '');
       if (upkeep)
         await context.log(
           'info',
-          `В этой итерации агент сверит ${project.config.docs.file} с кодом`,
+          `В этой итерации агент сверит с кодом документацию: ${project.config.docs.files.join(', ')}`,
         );
       const logPath = this.deps.files.iterationLogPath(project, number, '');
       if (
@@ -155,7 +152,7 @@ export class IterationRunner {
           `Проверка красная, починка ${attempt}: ${firstLine(result.reason)}`,
         );
         const fixTemplate = (await this.deps.files.read(project, 'fixPrompt')).content;
-        const fixPrompt = `${this.deps.prompts.render(fixTemplate, project)}\n\`\`\`\n${result.reason}\n\`\`\`\n`;
+        const fixPrompt = `${this.deps.prompts.render(fixTemplate, project)}\n\`\`\`\n${result.reason}\n\`\`\`\n${protectedPathsAddendum(project.config.protectedPaths)}`;
         const fixProfile = this.deps.profiles.select(project.config, backlogBefore, 'fix');
         const fixLog = this.deps.files.iterationLogPath(project, number, `-fix${attempt}`);
         if (
@@ -512,13 +509,19 @@ export class IterationRunner {
   }
 
   // Репозитории, где документ проекта в .gitignore: агенту нельзя его коммитить
-  private async reposIgnoring(project: Project, file: string): Promise<string[]> {
-    const ignored = await Promise.all(
-      project.config.repos.map(async repo =>
-        (await this.deps.git.isIgnored(project.repoDir(repo), file)) ? repo.name : null,
+  // Файлы документации, скрытые .gitignore, по репозиториям; шаблоны с * проверить нельзя, они пропускаются
+  private async ignoredDocs(project: Project): Promise<{ repo: string; file: string }[]> {
+    const pairs = project.config.repos.flatMap(repo =>
+      project.config.docs.files.filter(file => !file.includes('*')).map(file => ({ repo, file })),
+    );
+    const checked = await Promise.all(
+      pairs.map(async ({ repo, file }) =>
+        (await this.deps.git.isIgnored(project.repoDir(repo), file))
+          ? [{ repo: repo.name, file }]
+          : [],
       ),
     );
-    return ignored.filter((name): name is string => name !== null);
+    return checked.flat();
   }
 
   private async captureHeads(project: Project): Promise<RepoHead[]> {
