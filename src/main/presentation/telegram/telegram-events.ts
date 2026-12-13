@@ -48,7 +48,7 @@ export class TelegramEvents {
       if (!events.limits) return;
       const name = escapeHtml(await this.projectName(event.projectId));
       const next = event.next ? `→ продолжает <b>${escapeHtml(event.next)}</b>` : 'Запасных без лимита нет: цикл ждёт сброса или останавливается по настройке';
-      await this.deliver({ text: `⏳ <b>${name}</b> · лимит ${escapeHtml(event.agent)}\n${next}\n<i>${escapeHtml(event.limit)}</i>`, buttons: [[{ text: 'Проект', data: `card:${event.projectId}` }]] });
+      await this.deliver({ text: `⏳ <b>${name}</b> · лимит ${escapeHtml(event.agent)}\n${next}\n<i>${escapeHtml(event.limit)}</i>`, buttons: [[{ text: '📋 Открыть проект', data: `open:${event.projectId}` }]] });
       return;
     }
     if (event.type === 'status') {
@@ -61,7 +61,7 @@ export class TelegramEvents {
       const lines = [`⏹ <b>${escapeHtml(name)}</b> · цикл остановлен`];
       if (message) lines.push(`<i>${escapeHtml(message)}</i>`);
       if (report && report.iterations > 0) lines.push('', reportText(name, report));
-      await this.deliver({ text: lines.join('\n'), buttons: [[{ text: '▶️ Запустить снова', data: `run:${projectId}` }, { text: 'Проект', data: `card:${projectId}` }]] });
+      await this.deliver({ text: lines.join('\n'), buttons: [[{ text: '▶️ Запустить снова', data: `run:${projectId}` }, { text: '📋 Проект', data: `open:${projectId}` }]] });
     }
   }
 
