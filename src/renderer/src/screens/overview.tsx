@@ -5,6 +5,8 @@ import { GitBranch, GitCommitHorizontal, X } from 'lucide-react';
 import { NOTE_SCOPES, noteScopeSchema } from '@shared/loop';
 import type { IterationOutcome, IterationRecord, NoteScope } from '@shared/loop';
 import { AgentFeed } from '../components/agent-feed';
+import { SplitView, usePane } from '../components/resizable';
+import type { PaneOptions } from '../components/resizable';
 import { CommitPatchDialog, IterationReviewBar } from '../components/iteration-review';
 import { OutcomeBadge, OutcomeMark } from '../components/marks';
 import { CHART_WINDOWS, fittingWindow, StripChart } from '../components/strip-chart';
@@ -15,6 +17,8 @@ import { useLiveAgentEvents } from '../lib/live';
 import { keys, useAction, useIterations, useLoopLog, useNotes, useProject, useStats } from '../lib/queries';
 import { iterationTitle } from '../lib/vocabulary';
 import { useNow } from '../lib/use-now';
+
+const HISTORY_PANE: PaneOptions = { initial: 380, min: 260, max: 720, collapsible: true };
 
 export function OverviewScreen() {
   const { projectId } = useParams({ from: '/_app/projects/$projectId' });
@@ -31,6 +35,7 @@ export function OverviewScreen() {
   const running = list.find((record) => record.outcome === 'running') ?? null;
   const selected = list.find((record) => record.id === search.iteration) ?? running ?? list[0] ?? null;
   const select = (id: string): void => void navigate({ search: { iteration: id }, replace: true });
+  const historyPane = usePane('overview.history', HISTORY_PANE);
 
   if (iterations.isSuccess && list.length === 0) {
     return <FirstRun hasConfig={project.data?.config != null} openTasks={project.data?.openTasks ?? 0} />;
@@ -66,17 +71,23 @@ export function OverviewScreen() {
 
       <NotesBox projectId={projectId} />
 
-      <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)] xl:grid-cols-[minmax(340px,420px)_minmax(0,1fr)] xl:gap-8">
-        <section aria-labelledby="history-title" className="min-w-0">
-          <SectionTitle>
-            <span id="history-title">Итерации</span>
-          </SectionTitle>
-          <IterationList records={list} selectedId={selected?.id ?? null} onSelect={select} now={now} />
-        </section>
+      <SplitView
+        pane={historyPane}
+        label="Ширина списка итераций"
+        restoreLabel="Итерации"
+        side={
+          <section aria-labelledby="history-title" className="min-w-0">
+            <SectionTitle>
+              <span id="history-title">Итерации</span>
+            </SectionTitle>
+            <IterationList records={list} selectedId={selected?.id ?? null} onSelect={select} now={now} />
+          </section>
+        }
+      >
         <section aria-label="Итерация" className="min-w-0">
           {selected ? <IterationDetail record={selected} now={now} /> : null}
         </section>
-      </div>
+      </SplitView>
 
       <LoopJournal projectId={projectId} />
     </div>

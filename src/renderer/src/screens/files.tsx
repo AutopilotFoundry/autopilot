@@ -1,6 +1,8 @@
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import type { LoopFileKey } from '@shared/loop';
 import { MarkdownEditor } from '../components/markdown-editor';
+import { SplitView, usePane } from '../components/resizable';
+import type { PaneOptions } from '../components/resizable';
 import { Banner, Button, Kbd } from '../components/ui';
 import { call, errorText } from '../lib/api';
 import { keys } from '../lib/queries';
@@ -19,14 +21,22 @@ const FILES: { key: Exclude<LoopFileKey, 'backlog'>; name: string; about: string
 
 const PLACEHOLDERS = ['{{name}}', '{{workDir}}', '{{loopDir}}', '{{repos}}', '{{checks}}', '{{idea}}', '{{goals}}'];
 
+const FILES_PANE: PaneOptions = { initial: 240, min: 180, max: 480, collapsible: true };
+
 export function FilesScreen() {
   const { projectId } = useParams({ from: '/_app/projects/$projectId' });
   const search = useSearch({ from: '/_app/projects/$projectId/files' });
   const navigate = useNavigate({ from: '/projects/$projectId/files' });
+  const pane = usePane('files.nav', FILES_PANE);
   const current = FILES.find((file) => file.key === search.file) ?? FILES[0];
   if (!current) return null;
   return (
-    <div className="mx-auto grid max-w-[1400px] grid-cols-[240px_minmax(0,1fr)] gap-8 px-8 py-6">
+    <SplitView
+      className="mx-auto max-w-[1400px] px-8 py-6"
+      pane={pane}
+      label="Ширина списка файлов"
+      restoreLabel="Файлы"
+      side={
       <nav aria-label="Файлы цикла" className="flex flex-col gap-4">
         {(['Промпты', 'Память цикла'] as const).map((group) => (
           <div key={group}>
@@ -48,11 +58,13 @@ export function FilesScreen() {
           </div>
         ))}
       </nav>
+      }
+    >
       <div className="flex min-w-0 flex-col gap-5">
         <MemoryStats projectId={projectId} onOpen={(key) => void navigate({ search: { file: key }, replace: true })} />
         <FileEditor key={current.key} projectId={projectId} file={current} />
       </div>
-    </div>
+    </SplitView>
   );
 }
 
