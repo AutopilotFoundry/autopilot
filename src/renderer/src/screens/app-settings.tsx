@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { ArrowLeft, ArrowRight } from 'lucide-react';
-import type { AppSettings } from '@shared/api';
+import { ArrowLeft, ArrowRight, Plus, Trash2 } from 'lucide-react';
+import type { AppSettings, CustomAgentPreset } from '@shared/api';
 import { ScreenHeader } from '../components/shell';
-import { Banner, Button, Field, Input, Kbd, Switch } from '../components/ui';
+import { Banner, Button, Field, IconButton, Input, Kbd, Switch } from '../components/ui';
 import { call, errorText } from '../lib/api';
-import { AGENT_TEXT } from '../components/config-editors';
+import { AGENT_TEXT, probeText, useCommandProbe } from '../components/config-editors';
 import { TelegramSection } from '../components/telegram-settings';
 import { keys, useAction, useEnvironment, useSettings } from '../lib/queries';
 
@@ -147,6 +147,7 @@ export function AppSettingsScreen() {
                 </Field>
               );
             })}
+            <CustomAgentsLibrary agents={draft.customAgents} onChange={(customAgents) => setDraft({ ...draft, customAgents })} />
           </section>
           <section className="flex flex-col gap-3" aria-labelledby="theme-title">
             <h2 id="theme-title" className="text-[15px] font-semibold">
@@ -254,5 +255,56 @@ function DigestSection({ draft, setDraft }: { draft: AppSettings; setDraft: (set
       </div>
       <p className="text-[12.5px] text-text-3">Отправка сейчас берёт сохранённые настройки: сначала сохрани изменения.</p>
     </section>
+  );
+}
+
+// Библиотека своих CLI: заводится один раз здесь, а в проектах выбирается списком основным или запасным агентом
+function CustomAgentsLibrary({ agents, onChange }: { agents: CustomAgentPreset[]; onChange: (agents: CustomAgentPreset[]) => void }) {
+  const update = (id: string, change: Partial<CustomAgentPreset>): void => onChange(agents.map((agent) => (agent.id === id ? { ...agent, ...change } : agent)));
+  return (
+    <div className="flex flex-col gap-3">
+      <div>
+        <p className="text-[13.5px] font-medium">Свои агенты</p>
+        <p className="text-[12.5px] text-text-3">Любой CLI, который принимает промпт на stdin и пишет ответ в stdout. Сохранённый здесь агент выбирается в проекте основным или запасным.</p>
+      </div>
+      {agents.map((agent) => (
+        <CustomAgentRow key={agent.id} agent={agent} onChange={(change) => update(agent.id, change)} onRemove={() => onChange(agents.filter((item) => item.id !== agent.id))} />
+      ))}
+      <Button
+        size="sm"
+        variant="ghost"
+        icon={Plus}
+        className="self-start"
+        disabled={agents.length >= 20}
+        onClick={() => onChange([...agents, { id: crypto.randomUUID(), name: `Агент ${agents.length + 1}`, command: '', args: ['{model}'] }])}
+      >
+        Добавить агента
+      </Button>
+    </div>
+  );
+}
+
+function CustomAgentRow({ agent, onChange, onRemove }: { agent: CustomAgentPreset; onChange: (change: Partial<CustomAgentPreset>) => void; onRemove: () => void }) {
+  const found = useCommandProbe(agent.command);
+  const failed = found === false && agent.command.trim().length > 0;
+  return (
+    <div className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1.4fr)_auto] items-start gap-3 rounded-lg border border-line bg-raised p-4">
+      <Field label="Имя" htmlFor={`preset-${agent.id}-name`}>
+        <Input id={`preset-${agent.id}-name`} value={agent.name} onChange={(event) => onChange({ name: event.target.value })} />
+      </Field>
+      <Field label="Команда" htmlFor={`preset-${agent.id}-command`} hint={failed ? undefined : probeText(found)} error={failed ? probeText(false) : null}>
+        <Input id={`preset-${agent.id}-command`} className="font-mono text-[13px]" value={agent.command} placeholder="aider" onChange={(event) => onChange({ command: event.target.value })} />
+      </Field>
+      <Field label="Аргументы" htmlFor={`preset-${agent.id}-args`} hint="Подстановки {model}, {effort}, {cwd}">
+        <Input
+          id={`preset-${agent.id}-args`}
+          className="font-mono text-[13px]"
+          value={agent.args.join(' ')}
+          placeholder="--model {model} --yes"
+          onChange={(event) => onChange({ args: event.target.value.split(/\s+/).filter(Boolean) })}
+        />
+      </Field>
+      <IconButton icon={Trash2} label={`Убрать агента ${agent.name}`} className="mt-7 hover:text-fail" onClick={onRemove} />
+    </div>
   );
 }

@@ -1,5 +1,6 @@
 import { firstOpenTask } from '@shared/backlog';
-import type { ModelProfileKey, ProjectConfig } from '@shared/project-config';
+import { primaryAgent, sessionModel } from '@shared/project-config';
+import type { ModelProfileKey, ProjectConfig, TagModel } from '@shared/project-config';
 
 export type SessionMode = 'task' | 'fix' | 'plan';
 
@@ -9,6 +10,8 @@ export interface AgentProfile {
   model: string;
   effort: string;
   chrome: boolean;
+  // Модели меток задачи по агентам: каждый агент очереди берёт свою, если она задана
+  tagModels: TagModel[];
   task: string | null;
   tags: string[];
 }
@@ -21,14 +24,18 @@ export class AgentProfilePolicy {
     const tags = open?.tags ?? [];
     let profile: ModelProfileKey = mode;
     let chrome = false;
+    // При нескольких метках у одного агента побеждает последняя по списку правил, как и с профилем
+    const tagModels = new Map<string, TagModel>();
     if (mode === 'task') {
       for (const rule of config.tagRules) {
         if (!tags.includes(rule.tag)) continue;
         if (rule.profile) profile = rule.profile;
         if (rule.chrome) chrome = true;
+        for (const item of rule.models) tagModels.set(item.agent, item);
       }
     }
-    const { model, effort } = config.models[profile];
-    return { mode, profile, model, effort, chrome, task: mode === 'task' && open ? open.title : null, tags };
+    const models = [...tagModels.values()];
+    const { model, effort } = sessionModel(primaryAgent(config), profile, models);
+    return { mode, profile, model, effort, chrome, tagModels: models, task: mode === 'task' && open ? open.title : null, tags };
   }
 }

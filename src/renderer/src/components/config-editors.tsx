@@ -1,8 +1,10 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, FolderPlus, Plus, Trash2 } from 'lucide-react';
-import { AGENT_PROVIDERS, agentChain, EFFORTS, LIMIT_RETURN_MODES, isValidPattern, MODEL_PROFILE_KEYS, primaryAgent, TASK_FOCUS_KINDS, TASK_FOCUS_LABELS } from '@shared/project-config';
-import type { AgentProvider, Check, CheckKind, CustomAgent, Effort, FallbackAgent, LoopSettings, ModelProfile, ModelProfileKey, ModelProfiles, ProjectConfig, RepoConfig, TagRule, TaskFocusKind, BacklogReviewSettings } from '@shared/project-config';
+import { AGENT_PROVIDERS, agentChain, agentKey, EFFORTS, LIMIT_RETURN_MODES, isValidPattern, MODEL_PROFILE_KEYS, primaryAgent, TASK_FOCUS_KINDS, TASK_FOCUS_LABELS } from '@shared/project-config';
+import type { AgentProvider, AgentSetup, Check, CheckKind, CustomAgent, Effort, FallbackAgent, LoopSettings, ModelProfile, ModelProfileKey, ModelProfiles, ProjectConfig, RepoConfig, TagRule, TaskFocusKind, BacklogReviewSettings } from '@shared/project-config';
 import { call } from '../lib/api';
+import { useEnvironment, useSettings } from '../lib/queries';
 import { Button, Field, IconButton, Input, Select, Switch, Textarea } from './ui';
 
 type Patch = (change: (config: ProjectConfig) => ProjectConfig) => void;
@@ -51,28 +53,93 @@ export function defaultModelsFor(provider: AgentProvider, current: ModelProfiles
   return provider === 'custom' ? current : DEFAULT_MODELS_BY_AGENT[provider];
 }
 
-// Свой CLI: команда и аргументы с подстановками; общий для основного и запасных агентов
+// Найден ли встроенный агент на этом компьютере; null — ещё проверяется. Свой CLI проверяется по команде
+export function useAgentFound(): (provider: AgentProvider) => boolean | null {
+  const environment = useEnvironment();
+  return (provider) => {
+    if (provider === 'custom') return true;
+    const found = environment.data?.agents.find((agent) => agent.provider === provider);
+    return found === undefined ? null : found.version !== null;
+  };
+}
+
+// Запускается ли команда своего агента: проверка после паузы в наборе, чтобы не запускать CLI на каждую букву
+export function useCommandProbe(command: string): boolean | null {
+  const trimmed = command.trim();
+  const [debounced, setDebounced] = useState(trimmed);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(trimmed), 400);
+    return () => clearTimeout(timer);
+  }, [trimmed]);
+  const probe = useQuery({ queryKey: ['probe-agent', debounced], queryFn: () => call('app.probeAgent', { command: debounced }), enabled: debounced.length > 0, staleTime: 60_000 });
+  if (!trimmed) return false;
+  if (debounced !== trimmed || !probe.data) return null;
+  return probe.data.version !== null;
+}
+
+export function probeText(found: boolean | null): string {
+  if (found === null) return 'Проверяю…';
+  return found ? 'Найдена на этом компьютере' : 'Не найдена: имя в PATH или полный путь';
+}
+
+// Имя агента в очереди и в метках: свой CLI зовётся своим именем или командой
+export function agentTitle(agent: Pick<AgentSetup, 'provider' | 'custom'>): string {
+  if (agent.provider !== 'custom') return AGENT_TEXT[agent.provider].name;
+  return agent.custom?.name || agent.custom?.command || AGENT_TEXT.custom.name;
+}
+
+// Свой CLI: выбор из библиотеки приложения или команда вручную; общий для основного и запасных агентов
 function CustomAgentFields({ custom, onChange }: { custom: CustomAgent; onChange: (custom: CustomAgent) => void }) {
   const id = useId();
+  const presets = useSettings().data?.customAgents ?? [];
+  const found = useCommandProbe(custom.command);
+  const chosen = presets.find((preset) => preset.command === custom.command && preset.args.join(' ') === custom.args.join(' '));
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] gap-3">
-      <Field label="Команда" htmlFor={`${id}-command`} hint="Имя в PATH или полный путь">
-        <Input id={`${id}-command`} className="font-mono text-[13px]" value={custom.command} placeholder="aider" onChange={(event) => onChange({ ...custom, command: event.target.value })} />
-      </Field>
-      <Field label="Аргументы" htmlFor={`${id}-args`} hint="Через пробел; подстановки {model}, {effort}, {cwd}. Промпт придёт на stdin">
-        <Input
-          id={`${id}-args`}
-          className="font-mono text-[13px]"
-          value={custom.args.join(' ')}
-          placeholder="--model {model} --yes"
-          onChange={(event) => onChange({ ...custom, args: event.target.value.split(/\s+/).filter(Boolean) })}
-        />
-      </Field>
+    <div className="flex flex-col gap-3">
+      {presets.length > 0 ? (
+        <Field label="Из библиотеки" htmlFor={`${id}-preset`} hint="Свои агенты из настроек приложения: имя, команда и аргументы скопируются в проект">
+          <Select
+            id={`${id}-preset`}
+            className="max-w-[320px]"
+            value={chosen?.id ?? ''}
+            onChange={(event) => {
+              const preset = presets.find((item) => item.id === event.target.value);
+              if (preset) onChange({ name: preset.name, command: preset.command, args: preset.args });
+            }}
+          >
+            <option value="">Вручную</option>
+            {presets.map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                {preset.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : (
+        <p className="text-[12.5px] text-text-3">Часто нужный CLI можно сохранить в библиотеку: Настройки приложения → Свои агенты. Тогда он выбирается здесь одним списком.</p>
+      )}
+      <div className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1.6fr)] gap-3">
+        <Field label="Имя" htmlFor={`${id}-name`} hint="В журнале и уведомлениях">
+          <Input id={`${id}-name`} value={custom.name ?? ''} placeholder="Aider" onChange={(event) => onChange({ ...custom, name: event.target.value.trim() ? event.target.value : null })} />
+        </Field>
+        <Field label="Команда" htmlFor={`${id}-command`} hint={found === false && custom.command.trim() ? undefined : probeText(found)} error={found === false && custom.command.trim() ? probeText(false) : null}>
+          <Input id={`${id}-command`} className="font-mono text-[13px]" value={custom.command} placeholder="aider" onChange={(event) => onChange({ ...custom, command: event.target.value })} />
+        </Field>
+        <Field label="Аргументы" htmlFor={`${id}-args`} hint="Через пробел; подстановки {model}, {effort}, {cwd}. Промпт придёт на stdin">
+          <Input
+            id={`${id}-args`}
+            className="font-mono text-[13px]"
+            value={custom.args.join(' ')}
+            placeholder="--model {model} --yes"
+            onChange={(event) => onChange({ ...custom, args: event.target.value.split(/\s+/).filter(Boolean) })}
+          />
+        </Field>
+      </div>
     </div>
   );
 }
 
-const NEW_CUSTOM_AGENT: CustomAgent = { command: '', args: ['{model}'] };
+const NEW_CUSTOM_AGENT: CustomAgent = { name: null, command: '', args: ['{model}'] };
 
 // Запасной агент на месте основного и наоборот: каждый уносит свои модели, команду и аргументы
 function swapWithPrimary(config: ProjectConfig, index: number): ProjectConfig {
@@ -106,6 +173,7 @@ function freshFallback(provider: AgentProvider, current: ModelProfiles): Fallbac
 // Очередь запасных агентов: при лимите сессия сразу переходит к следующему агенту без лимита, а не ждёт сброса
 function FallbackQueue({ config, patch }: { config: ProjectConfig; patch: Patch }) {
   const fallbacks = config.agent.fallbacks;
+  const found = useAgentFound();
   const setFallbacks = (change: (fallbacks: FallbackAgent[]) => FallbackAgent[]): void =>
     patch((current) => ({ ...current, agent: { ...current.agent, fallbacks: change(current.agent.fallbacks) } }));
   const update = (index: number, next: FallbackAgent): void => setFallbacks((items) => items.map((item, position) => (position === index ? next : item)));
@@ -118,7 +186,8 @@ function FallbackQueue({ config, patch }: { config: ProjectConfig; patch: Patch 
       return items.map((item, position) => (position === index ? other : position === target ? moved : item));
     });
   const add = (): void => {
-    const provider = AGENT_PROVIDERS.find((option) => !providerTaken(config, option, -1)) ?? 'custom';
+    // Новым запасным становится свободный агент, который есть на этом компьютере
+    const provider = AGENT_PROVIDERS.find((option) => !providerTaken(config, option, -1) && found(option) !== false) ?? 'custom';
     setFallbacks((items) => [...items, freshFallback(provider, config.models)]);
   };
   return (
@@ -141,8 +210,9 @@ function FallbackQueue({ config, patch }: { config: ProjectConfig; patch: Patch 
               }}
             >
               {AGENT_PROVIDERS.filter((provider) => provider === fallback.provider || !providerTaken(config, provider, index)).map((provider) => (
-                <option key={provider} value={provider}>
+                <option key={provider} value={provider} disabled={provider !== fallback.provider && found(provider) === false}>
                   {AGENT_TEXT[provider].name}
+                  {found(provider) === false ? ' — не найден' : ''}
                 </option>
               ))}
             </Select>
@@ -155,6 +225,9 @@ function FallbackQueue({ config, patch }: { config: ProjectConfig; patch: Patch 
               <IconButton icon={Trash2} label={`Убрать запасного ${index + 1}`} className="hover:text-fail" onClick={() => setFallbacks((items) => items.filter((_, position) => position !== index))} />
             </div>
           </div>
+          {found(fallback.provider) === false ? (
+            <p className="text-[12.5px] text-fail">{AGENT_TEXT[fallback.provider].name} не найден на этом компьютере: на лимите очередь его не сможет запустить, и цикл не стартует. Укажи путь в настройках приложения или выбери другого агента.</p>
+          ) : null}
           {fallback.provider === 'custom' ? <CustomAgentFields custom={fallback.custom ?? NEW_CUSTOM_AGENT} onChange={(custom) => update(index, { ...fallback, custom })} /> : null}
           <ModelRows provider={fallback.provider} models={fallback.models} onChange={(models) => update(index, { ...fallback, models })} compact />
           <Field label="Дополнительные аргументы" hint="Через пробел, только этому агенту: флаги одного CLI другой не поймёт">
@@ -198,6 +271,7 @@ function docsFileFor(provider: AgentProvider, current: string): string {
 }
 
 export function AgentPicker({ config, patch }: { config: ProjectConfig; patch: Patch }) {
+  const found = useAgentFound();
   // Агент, уже стоящий в очереди запасных, меняется местами с основным и уносит свои модели
   const choose = (provider: AgentProvider): void =>
     patch((current) => {
@@ -214,19 +288,25 @@ export function AgentPicker({ config, patch }: { config: ProjectConfig; patch: P
   return (
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Агент">
-        {AGENT_PROVIDERS.map((provider) => (
-          <button
-            key={provider}
-            type="button"
-            role="radio"
-            aria-checked={config.agent.provider === provider}
-            onClick={() => choose(provider)}
-            className="flex flex-col gap-1 rounded-lg border border-line bg-raised px-4 py-3 text-left transition-colors hover:border-line-strong aria-checked:border-ink aria-checked:bg-ink-soft"
-          >
-            <span className="text-[13.5px] font-semibold">{AGENT_TEXT[provider].name}</span>
-            <span className="text-[12px] leading-snug text-text-3">{AGENT_TEXT[provider].about}</span>
-          </button>
-        ))}
+        {AGENT_PROVIDERS.map((provider) => {
+          const missing = found(provider) === false;
+          return (
+            <button
+              key={provider}
+              type="button"
+              role="radio"
+              aria-checked={config.agent.provider === provider}
+              disabled={missing && config.agent.provider !== provider}
+              onClick={() => choose(provider)}
+              className="flex flex-col gap-1 rounded-lg border border-line bg-raised px-4 py-3 text-left transition-colors hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-line aria-checked:border-ink aria-checked:bg-ink-soft"
+            >
+              <span className="text-[13.5px] font-semibold">{AGENT_TEXT[provider].name}</span>
+              <span className={missing ? 'text-[12px] leading-snug text-fail' : 'text-[12px] leading-snug text-text-3'}>
+                {missing ? 'Не найден на этом компьютере — путь к CLI в настройках приложения' : AGENT_TEXT[provider].about}
+              </span>
+            </button>
+          );
+        })}
       </div>
       {config.agent.provider === 'custom' ? (
         <CustomAgentFields
@@ -501,40 +581,105 @@ export function ModelsEditor({ config, patch }: { config: ProjectConfig; patch: 
   return <ModelRows provider={config.agent.provider} models={config.models} onChange={(models) => patch((current) => ({ ...current, models }))} />;
 }
 
+// Метка: профиль для всей очереди и, точечно, своя модель у любого агента очереди. Пустое поле — модель профиля этого агента
 export function TagRulesEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
+  const id = useId();
+  const chain = agentChain(config);
   const update = (index: number, rule: TagRule): void => patch((current) => ({ ...current, tagRules: current.tagRules.map((item, i) => (i === index ? rule : item)) }));
+  const setModel = (index: number, rule: TagRule, agent: AgentSetup, change: { model?: string; effort?: Effort }): void => {
+    const key = agentKey(agent);
+    const current = rule.models.find((item) => item.agent === key);
+    const base = sessionProfile(agent, rule);
+    const model = change.model ?? current?.model ?? '';
+    const effort = change.effort ?? current?.effort ?? base.effort;
+    const others = rule.models.filter((item) => item.agent !== key);
+    update(index, { ...rule, models: model.trim() ? [...others, { agent: key, model, effort }] : others });
+  };
   return (
     <div className="flex flex-col gap-2">
       {config.tagRules.map((rule, index) => (
-        <div key={index} className="grid grid-cols-[160px_minmax(0,1fr)_auto_auto] items-center gap-3 rounded-lg border border-line bg-raised px-4 py-2.5">
-          <Input aria-label="Метка" className="font-mono text-[13px]" value={rule.tag} onChange={(event) => update(index, { ...rule, tag: event.target.value.replace(/[[\]\s]/g, '') })} />
-          <Select
-            aria-label="Профиль модели"
-            value={rule.profile ?? ''}
-            onChange={(event) => {
-              const value = event.target.value;
-              update(index, isProfile(value) ? { ...rule, profile: value } : { tag: rule.tag, chrome: rule.chrome });
-            }}
-          >
-            <option value="">модель задачи не меняется</option>
-            {MODEL_PROFILE_KEYS.map((key) => (
-              <option key={key} value={key}>
-                профиль «{PROFILE_TEXT[key].name}»
-              </option>
-            ))}
-          </Select>
-          <label className="flex items-center gap-2 text-[13px] text-text-2">
-            <input type="checkbox" className="size-4 accent-[var(--ink)]" checked={rule.chrome} onChange={(event) => update(index, { ...rule, chrome: event.target.checked })} />
-            браузер{agentChain(config).every((agent) => agent.provider === 'claude') ? '' : ' (только у Claude)'}
-          </label>
-          <IconButton icon={Trash2} label={`Убрать метку ${rule.tag}`} className="hover:text-fail" onClick={() => patch((current) => ({ ...current, tagRules: current.tagRules.filter((_, i) => i !== index) }))} />
+        <div key={index} className="flex flex-col gap-3 rounded-lg border border-line bg-raised px-4 py-3">
+          <div className="grid grid-cols-[160px_minmax(0,1fr)_auto_auto] items-center gap-3">
+            <Input aria-label="Метка" className="font-mono text-[13px]" value={rule.tag} onChange={(event) => update(index, { ...rule, tag: event.target.value.replace(/[[\]\s]/g, '') })} />
+            <Select
+              aria-label="Профиль модели"
+              value={rule.profile ?? ''}
+              onChange={(event) => {
+                const value = event.target.value;
+                update(index, isProfile(value) ? { ...rule, profile: value } : { tag: rule.tag, models: rule.models, chrome: rule.chrome });
+              }}
+            >
+              <option value="">профиль задачи не меняется</option>
+              {MODEL_PROFILE_KEYS.map((key) => (
+                <option key={key} value={key}>
+                  профиль «{PROFILE_TEXT[key].name}»
+                </option>
+              ))}
+            </Select>
+            <label className="flex items-center gap-2 text-[13px] text-text-2">
+              <input type="checkbox" className="size-4 accent-[var(--ink)]" checked={rule.chrome} onChange={(event) => update(index, { ...rule, chrome: event.target.checked })} />
+              браузер{chain.every((agent) => agent.provider === 'claude') ? '' : ' (только у Claude)'}
+            </label>
+            <IconButton icon={Trash2} label={`Убрать метку ${rule.tag}`} className="hover:text-fail" onClick={() => patch((current) => ({ ...current, tagRules: current.tagRules.filter((_, i) => i !== index) }))} />
+          </div>
+          <div className="flex flex-col gap-1.5 border-t border-line pt-3">
+            <p className="text-[12.5px] text-text-3">Модель по агентам очереди. Пусто — агент берёт модель профиля «{PROFILE_TEXT[rule.profile ?? 'task'].name}» из своих настроек</p>
+            {chain.map((agent, position) => {
+              const own = rule.models.find((item) => item.agent === agentKey(agent));
+              const base = sessionProfile(agent, rule);
+              const efforts = EFFORTS_BY_AGENT[agent.provider];
+              return (
+                <div key={position} className="grid grid-cols-[minmax(0,1fr)_200px_170px] items-center gap-3">
+                  <p className="truncate text-[13px] text-text-2">
+                    {agentTitle(agent)}
+                    <span className="text-text-3">{position === 0 ? ' · основной' : ` · запасной ${position}`}</span>
+                  </p>
+                  <Input
+                    aria-label={`Модель метки ${rule.tag}: ${agentTitle(agent)}`}
+                    list={`${id}-models-${agent.provider}`}
+                    className="font-mono text-[13px]"
+                    value={own?.model ?? ''}
+                    placeholder={base.model}
+                    onChange={(event) => setModel(index, rule, agent, { model: event.target.value })}
+                  />
+                  <Select
+                    aria-label={`Усилие метки ${rule.tag}: ${agentTitle(agent)}`}
+                    value={own?.effort ?? base.effort}
+                    disabled={!own}
+                    onChange={(event) => {
+                      const effort = event.target.value;
+                      if (isEffort(effort)) setModel(index, rule, agent, { effort });
+                    }}
+                  >
+                    {(efforts.includes(own?.effort ?? base.effort) ? efforts : [...efforts, own?.effort ?? base.effort]).map((effort) => (
+                      <option key={effort} value={effort}>
+                        {EFFORT_TEXT[effort]}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              );
+            })}
+          </div>
         </div>
       ))}
-      <Button size="sm" variant="ghost" icon={Plus} className="self-start" onClick={() => patch((current) => ({ ...current, tagRules: [...current.tagRules, { tag: 'метка', chrome: false }] }))}>
+      {AGENT_PROVIDERS.map((provider) => (
+        <datalist key={provider} id={`${id}-models-${provider}`}>
+          {MODEL_SUGGESTIONS[provider].map((model) => (
+            <option key={model} value={model} />
+          ))}
+        </datalist>
+      ))}
+      <Button size="sm" variant="ghost" icon={Plus} className="self-start" onClick={() => patch((current) => ({ ...current, tagRules: [...current.tagRules, { tag: 'метка', models: [], chrome: false }] }))}>
         Добавить метку
       </Button>
     </div>
   );
+}
+
+// Модель профиля метки у агента: на неё агент работает, пока своя модель метки не задана
+function sessionProfile(agent: AgentSetup, rule: TagRule): ModelProfile {
+  return agent.models[rule.profile ?? 'task'];
 }
 
 type NumericLoopSetting = { [K in keyof LoopSettings]: LoopSettings[K] extends number ? K : never }[keyof LoopSettings];

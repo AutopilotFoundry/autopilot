@@ -50,6 +50,13 @@ const BASIC: Section[] = [
     render: ({ config, patch }) => <ModelsEditor config={config} patch={patch} />,
   },
   {
+    id: 'tags',
+    title: 'Метки задач',
+    about: 'Метка в начале задачи, например [ui], меняет профиль, модель у любого агента очереди или включает браузер.',
+    reset: (config) => ({ ...config, tagRules: DEFAULT_TAG_RULES }),
+    render: ({ config, patch }) => <TagRulesEditor config={config} patch={patch} />,
+  },
+  {
     id: 'limits',
     title: 'Лимиты и расписание',
     about: 'Сколько циклу можно потратить и когда работать.',
@@ -99,13 +106,6 @@ const ADVANCED: Section[] = [
       },
     }),
     render: ({ config, patch }) => <LoopTuningEditor config={config} patch={patch} />,
-  },
-  {
-    id: 'tags',
-    title: 'Метки задач',
-    about: 'Метка в начале задачи, например [ui], меняет профиль модели или включает браузер.',
-    reset: (config) => ({ ...config, tagRules: DEFAULT_TAG_RULES }),
-    render: ({ config, patch }) => <TagRulesEditor config={config} patch={patch} />,
   },
   { id: 'variables', title: 'Переменные промптов', about: 'Свои подстановки {{имя}} для промптов задачи и починки.', render: ({ config, patch }) => <VariablesEditor config={config} patch={patch} /> },
   { id: 'agent', title: 'Окружение агента', about: 'Переменные окружения и дополнительные аргументы CLI агента.', render: ({ config, patch }) => <AgentEditor config={config} patch={patch} /> },

@@ -6,11 +6,15 @@ import type { SettingsRepository } from '../../modules/settings';
 import { escapeHtml } from '../../platform/telegram/telegram-client';
 import type { OutgoingMessage } from '../../platform/telegram/telegram-client';
 import type { ApiRouter } from '../ipc/api-router';
+import { isTaskOp, TelegramBacklog } from './telegram-backlog';
 import { cut, expandable, haltConfirm, projectCard, projectsMessage, reportRanges, reportText } from './telegram-format';
 
-// Ответ на сообщение: новое сообщение или правка того, под которым нажали кнопку
+// Ответ бота. Панель — одно живое сообщение с кнопками: навигация правит его на месте,
+// новая панель заменяет прежнюю, и чат не зарастает карточками
 export interface Reply {
-  send(message: OutgoingMessage): Promise<void>;
+  // Новая панель внизу чата; прежняя убирается
+  open(message: OutgoingMessage): Promise<void>;
+  // Правка панели, под которой нажали кнопку; нажатие под уведомлением открывает новую панель
   update(message: OutgoingMessage): Promise<void>;
   toast(text: string): Promise<void>;
 }
@@ -21,6 +25,8 @@ export const BOT_COMMANDS = [
   { command: 'stop', description: 'Остановить после текущей итерации' },
   { command: 'skip', description: 'Прервать итерацию, цикл продолжится' },
   { command: 'plan', description: 'Одна сессия планирования' },
+  { command: 'backlog', description: 'Бэклог: задачи, отметки, порядок' },
+  { command: 'task', description: 'Добавить задачу в бэклог' },
   { command: 'note', description: 'Указание агенту на следующую итерацию' },
   { command: 'steer', description: 'Поправить агента прямо сейчас' },
   { command: 'log', description: 'Последние строки журнала' },
@@ -29,18 +35,31 @@ export const BOT_COMMANDS = [
   { command: 'help', description: 'Как управлять' },
 ];
 
-// Кнопки внизу чата: главные действия всегда под рукой, команды помнить не нужно
-export const MENU = { projects: '📋 Проекты', notify: '🔔 Уведомления', help: '❓ Как пользоваться' } as const;
-export const MENU_KEYBOARD = [[MENU.projects], [MENU.notify, MENU.help]];
+// Кнопки внизу чата: один невысокий ряд, главные разделы всегда под рукой, команды помнить не нужно
+export const MENU = { projects: '📋 Проекты', backlog: '🗺 Бэклог', more: '⚙️ Ещё' } as const;
+// Подписи прежних версий: у кого клавиатура ещё старая, кнопки продолжают работать
+const LEGACY_MENU = { notify: '🔔 Уведомления', help: '❓ Как пользоваться' } as const;
+const MENU_TEXTS: readonly string[] = [...Object.values(MENU), ...Object.values(LEGACY_MENU)];
+export const MENU_KEYBOARD: OutgoingMessage = {
+  text: '',
+  keyboard: [[MENU.projects, MENU.backlog, MENU.more]],
+  placeholder: 'Указание агенту или задача…',
+};
+
+export function isMenuText(text: string): boolean {
+  return MENU_TEXTS.includes(text);
+}
 
 export const HELP_TEXT = [
   '<b>Как пользоваться</b>',
   '',
-  '📋 <b>Проекты</b> — нажми кнопку внизу и выбери проект. В карточке всё управление: запустить, остановить, пропустить итерацию, журнал, отчёт.',
+  '📋 <b>Проекты</b> — карточка проекта и есть пульт: запустить, остановить, пропустить итерацию, журнал, отчёт. Она обновляется на месте.',
   '',
-  '✍️ <b>Указание агенту</b> — просто напиши текст. Бот спросит, когда его применить: сейчас, на следующей итерации или всегда.',
+  '🗺 <b>Бэклог</b> — очередь задач агента. Открой задачу номером: отметь готовой, отправь в блок, сделай следующей или удали. «➕ Задача» добавляет новую.',
   '',
-  '🔔 <b>Уведомления</b> — итоги итераций, остановки и лимиты приходят сами. Что присылать, выбирается кнопкой внизу.',
+  '✍️ <b>Указание агенту</b> — просто напиши текст в чат. Бот спросит, что с ним сделать: поправить агента сейчас, учесть на следующей итерации, держать всегда или добавить задачей.',
+  '',
+  '🔔 <b>Уведомления</b> — итоги итераций, остановки и лимиты приходят сами. Что присылать — в «⚙️ Ещё».',
   '',
   '<i>Бот работает, пока Автопилот запущен на компьютере.</i>',
   expandableHelp(),
@@ -49,6 +68,7 @@ export const HELP_TEXT = [
 function expandableHelp(): string {
   return `<blockquote expandable><b>Команды для тех, кто любит печатать</b>
 /run, /stop, /skip, /plan — запустить, остановить после итерации, пропустить итерацию, спланировать
+/backlog — бэклог, /task текст — новая задача
 /note текст — указание на следующую итерацию
 /steer текст — поправить агента прямо сейчас
 /log, /report — журнал и отчёт
@@ -60,7 +80,7 @@ export const WELCOME_TEXT = [
   '',
   'Сюда будут приходить итоги итераций, остановки и лимиты. Отсюда же можно управлять циклами.',
   '',
-  'Начни с кнопки <b>📋 Проекты</b> внизу.',
+  'Начни с кнопки <b>📋 Проекты</b> внизу. Любой текст в чат — указание агенту или новая задача.',
 ].join('\n');
 
 const NOTE_TEXT: Record<NoteScope | 'steer', string> = {
@@ -70,29 +90,44 @@ const NOTE_TEXT: Record<NoteScope | 'steer', string> = {
   steer: 'поправка агенту',
 };
 
+// Чего бот ждёт следующим сообщением после кнопки «➕ Задача» или «✍️ Указание»
+type Awaiting = { kind: 'task' | 'note'; projectId: string };
+
 // Команды и кнопки бота. Всё исполняется через тот же роутер, что у окна и CLI: те же проверки и ошибки
 export class TelegramCommands {
+  private readonly backlog: TelegramBacklog;
   // Проект открытой карточки: команды без имени проекта относятся к нему
   private current: string | null = null;
   // Текст без команды ждёт выбора, что с ним сделать; номер отсекает кнопки под старыми текстами
   private pending: { id: number; text: string } | null = null;
   private pendingSeq = 0;
+  private awaiting: Awaiting | null = null;
 
   public constructor(
     private readonly router: ApiRouter,
     private readonly settings: SettingsRepository,
-  ) {}
+  ) {
+    this.backlog = new TelegramBacklog(router);
+  }
 
   public async command(name: string, args: string, reply: Reply): Promise<void> {
+    this.awaiting = null;
     switch (name) {
       case 'start':
       case 'help':
-        return reply.send({ text: HELP_TEXT, keyboard: MENU_KEYBOARD });
+        return this.help(reply);
       case 'status':
       case 'projects':
         return this.status(args, reply);
+      case 'backlog': {
+        const project = await this.resolve(args, reply, 'backlog');
+        if (project) await reply.open(await this.backlog.list(project, 'o0'));
+        return;
+      }
+      case 'task':
+        return this.taskCommand(args, reply);
       case 'notify':
-        return reply.send(this.notifyMessage());
+        return reply.open(this.notifyMessage());
       case 'note':
       case 'steer':
         return this.textCommand(name, args, reply);
@@ -103,75 +138,115 @@ export class TelegramCommands {
       case 'log':
       case 'report': {
         const project = await this.resolve(args, reply, name);
-        if (project) await this.action(name, project, reply, 'send');
+        if (project) await this.action(name, project, reply);
         return;
       }
       default:
-        return reply.send({ text: `Не знаю команду /${escapeHtml(name)}. Список — /help` });
+        return reply.open({ text: `Не знаю команду /${escapeHtml(name)}. Все команды — в /help` });
     }
   }
 
-  // Текст без команды: кнопка меню или указание агенту — что с ним сделать, решает человек кнопками
+  // Текст без команды: кнопка меню, ответ на «➕ Задача» / «✍️ Указание» или свободный текст — что с ним сделать, решает человек
   public async text(text: string, reply: Reply): Promise<void> {
     if (text === MENU.projects) return this.status('', reply);
-    if (text === MENU.notify) return reply.send(this.notifyMessage());
-    if (text === MENU.help) return reply.send({ text: HELP_TEXT, keyboard: MENU_KEYBOARD });
+    if (text === MENU.backlog) return this.command('backlog', '', reply);
+    if (text === MENU.more || text === LEGACY_MENU.notify) return reply.open(this.moreMessage());
+    if (text === LEGACY_MENU.help) return this.help(reply);
+    const awaiting = this.awaiting;
+    this.awaiting = null;
+    if (awaiting) {
+      const project = await this.project(awaiting.projectId);
+      if (project && awaiting.kind === 'task') return reply.open(await this.backlog.add(project, text));
+      if (project) return reply.open(this.textChoice(project, this.remember(text), text));
+    }
     const projects = await this.projects();
-    if (!projects) return reply.send({ text: 'Приложение не ответило, попробуй ещё раз' });
-    this.pendingSeq += 1;
-    this.pending = { id: this.pendingSeq, text };
+    if (!projects) return reply.open({ text: 'Приложение не ответило, попробуй ещё раз' });
+    if (projects.length === 0) return reply.open({ text: 'Проектов пока нет: заведи первый в приложении.' });
+    const id = this.remember(text);
     const project = projects.find((item) => item.id === this.current) ?? (projects.length === 1 ? projects[0] : undefined);
-    if (projects.length === 0) return reply.send({ text: 'Проектов пока нет: заведи первый в приложении.' });
     if (!project) {
-      return reply.send({
-        text: `✍️ Для какого проекта это указание?\n<blockquote>${escapeHtml(cut(text, 300))}</blockquote>`,
-        buttons: projects.map((item) => [{ text: item.name, data: `tp:${item.id}:${this.pendingSeq}` }]),
+      return reply.open({
+        text: `✍️ Для какого проекта?\n<blockquote>${escapeHtml(cut(text, 300))}</blockquote>`,
+        buttons: projects.map((item) => [{ text: item.name, data: `tp:${item.id}:${id}` }]),
       });
     }
-    return reply.send(this.textChoice(project, this.pendingSeq, text));
+    return reply.open(this.textChoice(project, id, text));
   }
 
   public async callback(data: string, reply: Reply): Promise<void> {
-    const [action = '', projectId = '', arg = ''] = data.split(':');
+    const [action = '', projectId = '', ...args] = data.split(':');
+    const arg = args[0] ?? '';
+    if (action === 'nop') return;
+    this.awaiting = null;
     if (action === 'list') return this.listUpdate(reply);
+    if (action === 'more') return reply.update(this.moreMessage());
+    if (action === 'help') return reply.update({ text: HELP_TEXT, buttons: [[{ text: '‹ Назад', data: 'more' }]] });
     if (action === 'ev') return this.toggleEvent(projectId, arg, reply);
     const project = await this.project(projectId);
     if (!project) return reply.toast('Проект не найден');
     this.current = project.id;
     switch (action) {
+      case 'open':
+        return reply.open(projectCard(project, undefined, await this.single()));
       case 'card':
-        return reply.update(projectCard(project));
+        return reply.update(projectCard(project, undefined, await this.single()));
       case 'halt':
         return reply.update(haltConfirm(project));
       case 'rep':
         return reply.update(reportRanges(project));
       case 'rr':
         return this.report(project, arg, reply);
+      case 'bl':
+        return reply.update(await this.backlog.list(project, arg || 'o0'));
+      case 'bt':
+        return reply.update(await this.backlog.task(project, Number(arg), args[1] ?? '', args[2] ?? 'o0'));
+      case 'bx': {
+        const op = args[3] ?? '';
+        if (!isTaskOp(op)) return reply.toast('Кнопка устарела');
+        return reply.update(await this.backlog.apply(project, Number(arg), args[1] ?? '', args[2] ?? 'o0', op));
+      }
+      case 'ba':
+        this.awaiting = { kind: 'task', projectId: project.id };
+        return reply.update(this.backlog.addPrompt(project));
+      case 'note':
+        this.awaiting = { kind: 'note', projectId: project.id };
+        return reply.update(this.notePrompt(project));
       case 'tp':
         return this.pendingFor(project, Number(arg), reply);
       case 'tn':
       case 'ta':
       case 'tl':
       case 'ts':
+      case 'tk':
         return this.applyPending(project, action, Number(arg), reply);
       default:
-        return this.action(action, project, reply, 'update');
+        return this.action(action, project, reply);
     }
+  }
+
+  private help(reply: Reply): Promise<void> {
+    return reply.open({ ...MENU_KEYBOARD, text: HELP_TEXT });
+  }
+
+  private remember(text: string): number {
+    this.pendingSeq += 1;
+    this.pending = { id: this.pendingSeq, text };
+    return this.pendingSeq;
   }
 
   private async status(args: string, reply: Reply): Promise<void> {
     if (args.trim()) {
       const project = await this.resolve(args, reply, 'status');
-      if (project) await reply.send(projectCard(project));
+      if (project) await reply.open(projectCard(project, undefined, await this.single()));
       return;
     }
     const projects = await this.projects();
-    if (!projects) return reply.send({ text: 'Приложение не ответило, попробуй ещё раз' });
+    if (!projects) return reply.open({ text: 'Приложение не ответило, попробуй ещё раз' });
     if (projects.length === 1 && projects[0]) {
       this.current = projects[0].id;
-      return reply.send(projectCard(projects[0]));
+      return reply.open(projectCard(projects[0], undefined, true));
     }
-    return reply.send(projectsMessage(projects));
+    return reply.open(projectsMessage(projects));
   }
 
   private async listUpdate(reply: Reply): Promise<void> {
@@ -179,20 +254,24 @@ export class TelegramCommands {
     if (projects) await reply.update(projectsMessage(projects));
   }
 
-  // Действие над проектом; mode решает, править карточку под кнопкой или прислать новое сообщение
-  private async action(action: string, project: ProjectSummary, reply: Reply, mode: 'send' | 'update'): Promise<void> {
+  private async single(): Promise<boolean> {
+    return (await this.projects())?.length === 1;
+  }
+
+  // Действие над проектом: результат показывается в той же панели карточкой с отметкой, что сделано
+  private async action(action: string, project: ProjectSummary, reply: Reply): Promise<void> {
     const projectId = project.id;
-    const show = (message: OutgoingMessage): Promise<void> => (mode === 'update' ? reply.update(message) : reply.send(message));
+    const single = await this.single();
     const after = async (result: ApiResult<unknown>, done: string): Promise<void> => {
       const fresh = (await this.project(projectId)) ?? project;
-      if (result.ok) return show(projectCard(fresh, done));
+      if (result.ok) return reply.update(projectCard(fresh, done, single));
       if (result.error.code === 'repo-dirty') {
-        return show({
-          text: `<b>${escapeHtml(project.name)}</b>\n${escapeHtml(result.error.message)}.\n\nЗапустить поверх этих правок? Агент увидит их как часть рабочего дерева.`,
-          buttons: [[{ text: '▶️ Запустить с правками', data: `rund:${projectId}` }], [{ text: '← Назад', data: `card:${projectId}` }]],
+        return reply.update({
+          text: `⚠️ <b>${escapeHtml(project.name)}</b>\n${escapeHtml(result.error.message)}.\n\nЗапустить поверх этих правок? Агент увидит их как часть рабочего дерева.`,
+          buttons: [[{ text: '▶️ Запустить с правками', data: `rund:${projectId}` }], [{ text: '‹ Назад', data: `card:${projectId}` }]],
         });
       }
-      return show(projectCard(fresh, `Не вышло: ${result.error.message}`));
+      return reply.update(projectCard(fresh, `Не вышло: ${result.error.message}`, single));
     };
     switch (action) {
       case 'run':
@@ -216,22 +295,27 @@ export class TelegramCommands {
       case 'log':
         return this.log(project, reply);
       case 'report':
-        return reply.send(reportRanges(project));
+        return reply.update(reportRanges(project));
       default:
         return reply.toast('Кнопка устарела');
     }
   }
 
+  // Журнал: последние строки видны сразу, ранние свёрнуты
   private async log(project: ProjectSummary, reply: Reply): Promise<void> {
     const result = await this.router.invoke('loop.log', { projectId: project.id, limit: 30 });
-    if (!result.ok) return reply.send({ text: escapeHtml(result.error.message) });
+    if (!result.ok) return reply.toast(result.error.message);
     const icons = { info: '·', warn: '⚠️', error: '❌' };
     const lines = result.value.map((line) => `${new Date(line.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })} ${icons[line.level]} ${cut(line.text, 160)}`);
-    const recent = lines.slice(-4);
-    const earlier = lines.slice(0, -4);
-    await reply.send({
-      text: [`📜 <b>${escapeHtml(project.name)}</b> · журнал`, ...(earlier.length > 0 ? [expandable(earlier.join('\n'))] : []), ...(recent.length > 0 ? recent.map(escapeHtml) : ['Журнал пуст'])].join('\n'),
-      buttons: [[{ text: '🔄 Обновить', data: `log:${project.id}` }, { text: 'Проект', data: `card:${project.id}` }]],
+    const recent = lines.slice(-5);
+    const earlier = lines.slice(0, -5);
+    await reply.update({
+      text: [
+        `📜 <b>${escapeHtml(project.name)}</b> · журнал`,
+        ...(earlier.length > 0 ? [expandable(earlier.join('\n'))] : []),
+        recent.length > 0 ? `<blockquote>${escapeHtml(recent.join('\n'))}</blockquote>` : '<i>Журнал пуст</i>',
+      ].join('\n'),
+      buttons: [[{ text: '‹ Проект', data: `card:${project.id}` }, { text: '🔄 Обновить', data: `log:${project.id}` }]],
     });
   }
 
@@ -240,36 +324,83 @@ export class TelegramCommands {
     if (!parsed.success) return reply.toast('Кнопка устарела');
     await reply.toast('Собираю отчёт…');
     const result = await this.router.invoke('reports.build', { projectId: project.id, range: parsed.data });
-    if (!result.ok) return reply.send({ text: escapeHtml(result.error.message) });
-    await reply.send({ text: reportText(project.name, result.value), buttons: [[{ text: 'Открыть проект', data: `card:${project.id}` }]] });
+    if (!result.ok) return reply.update({ text: escapeHtml(result.error.message), buttons: [[{ text: '‹ Назад', data: `rep:${project.id}` }]] });
+    await reply.update({ text: reportText(project.name, result.value), buttons: [[{ text: '‹ Периоды', data: `rep:${project.id}` }, { text: '‹ Проект', data: `card:${project.id}` }]] });
+  }
+
+  // /task текст: задача в бэклог проекта открытой карточки (или проекта первым словом)
+  private async taskCommand(args: string, reply: Reply): Promise<void> {
+    const target = await this.textTarget(args, reply, 'task');
+    if (!target) return;
+    if (!target.text) {
+      this.awaiting = { kind: 'task', projectId: target.project.id };
+      return reply.open(this.backlog.addPrompt(target.project));
+    }
+    await reply.open(await this.backlog.add(target.project, target.text));
   }
 
   // /note и /steer: проект первым словом, если проектов несколько и он не открыт карточкой
   private async textCommand(name: 'note' | 'steer', args: string, reply: Reply): Promise<void> {
-    const projects = await this.projects();
-    if (!projects) return reply.send({ text: 'Приложение не ответило, попробуй ещё раз' });
-    const [first = '', ...rest] = args.trim().split(/\s+/);
-    const named = projects.find((project) => project.name.toLowerCase() === first.toLowerCase());
-    const project = named ?? projects.find((item) => item.id === this.current) ?? (projects.length === 1 ? projects[0] : undefined);
-    const text = (named ? rest.join(' ') : args).trim();
-    if (!project) return reply.send({ text: `Укажи проект первым словом: /${name} <i>проект текст</i>. Проекты: ${projects.map((item) => escapeHtml(item.name)).join(', ')}` });
-    if (!text) return reply.send({ text: name === 'note' ? 'Напиши текст указания: /note <i>текст</i>' : 'Напиши, что поправить: /steer <i>текст</i>' });
-    this.current = project.id;
+    const target = await this.textTarget(args, reply, name);
+    if (!target) return;
+    const { project, text } = target;
+    if (!text) {
+      this.awaiting = { kind: 'note', projectId: project.id };
+      return reply.open(this.notePrompt(project));
+    }
     const result =
       name === 'note'
         ? await this.router.invoke('notes.add', { projectId: project.id, text, scope: 'next' })
         : await this.router.invoke('loop.steer', { projectId: project.id, text });
-    await reply.send({ text: result.ok ? `✅ ${escapeHtml(project.name)}: ${NOTE_TEXT[name === 'note' ? 'next' : 'steer']} принято` : escapeHtml(result.error.message) });
+    await reply.open(this.noteDone(project, result, NOTE_TEXT[name === 'note' ? 'next' : 'steer'], text));
+  }
+
+  private async textTarget(args: string, reply: Reply, name: string): Promise<{ project: ProjectSummary; text: string } | null> {
+    const projects = await this.projects();
+    if (!projects) {
+      await reply.open({ text: 'Приложение не ответило, попробуй ещё раз' });
+      return null;
+    }
+    const [first = '', ...rest] = args.trim().split(/\s+/);
+    const named = projects.find((project) => project.name.toLowerCase() === first.toLowerCase());
+    const project = named ?? projects.find((item) => item.id === this.current) ?? (projects.length === 1 ? projects[0] : undefined);
+    if (!project) {
+      await reply.open({ text: `Укажи проект первым словом: /${name} <i>проект текст</i>\nПроекты: ${projects.map((item) => escapeHtml(item.name)).join(', ')}` });
+      return null;
+    }
+    this.current = project.id;
+    return { project, text: (named ? rest.join(' ') : args).trim() };
+  }
+
+  private notePrompt(project: ProjectSummary): OutgoingMessage {
+    return {
+      text: `✍️ <b>${escapeHtml(project.name)}</b> · указание агенту\n\nНапиши его одним сообщением — потом выберешь, когда применить.`,
+      buttons: [[{ text: 'Отмена', data: `card:${project.id}` }]],
+    };
   }
 
   private textChoice(project: ProjectSummary, id: number, text: string): OutgoingMessage {
     const rows = [
       [{ text: '📝 На следующей итерации', data: `tn:${project.id}:${id}` }],
-      [{ text: '📌 Всегда, пока не отменю', data: `ta:${project.id}:${id}` }],
-      [{ text: '🗺 Только при планировании', data: `tl:${project.id}:${id}` }],
+      [
+        { text: '📌 Всегда', data: `ta:${project.id}:${id}` },
+        { text: '🧭 При планировании', data: `tl:${project.id}:${id}` },
+      ],
+      [{ text: '🗺 Добавить задачей в бэклог', data: `tk:${project.id}:${id}` }],
     ];
     if (project.status.phase !== 'stopped') rows.unshift([{ text: '⚡️ Поправить агента сейчас', data: `ts:${project.id}:${id}` }]);
-    return { text: `✍️ <b>${escapeHtml(project.name)}</b> · когда применить указание?\n<blockquote>${escapeHtml(cut(text, 600))}</blockquote>`, buttons: [...rows, [{ text: 'Отмена', data: `card:${project.id}` }]] };
+    return {
+      text: `✍️ <b>${escapeHtml(project.name)}</b> · что сделать с текстом?\n<blockquote expandable>${escapeHtml(cut(text, 1500))}</blockquote>`,
+      buttons: [...rows, [{ text: 'Отмена', data: `card:${project.id}` }]],
+    };
+  }
+
+  private noteDone(project: ProjectSummary, result: ApiResult<unknown>, what: string, text: string): OutgoingMessage {
+    if (!result.ok) return { text: `Не вышло: ${escapeHtml(result.error.message)}`, buttons: [[{ text: '‹ Проект', data: `card:${project.id}` }]] };
+    return {
+      text: `✅ <b>${escapeHtml(project.name)}</b> · ${what}\n<blockquote expandable>${escapeHtml(cut(text, 1500))}</blockquote>`,
+      buttons: [[{ text: '‹ Проект', data: `card:${project.id}` }]],
+    };
   }
 
   private async pendingFor(project: ProjectSummary, id: number, reply: Reply): Promise<void> {
@@ -277,34 +408,40 @@ export class TelegramCommands {
     await reply.update(this.textChoice(project, id, this.pending.text));
   }
 
-  private async applyPending(project: ProjectSummary, action: 'tn' | 'ta' | 'tl' | 'ts', id: number, reply: Reply): Promise<void> {
+  private async applyPending(project: ProjectSummary, action: 'tn' | 'ta' | 'tl' | 'ts' | 'tk', id: number, reply: Reply): Promise<void> {
     if (!this.pending || this.pending.id !== id) return reply.toast('Этот текст уже обработан');
     const text = this.pending.text;
+    this.pending = null;
+    if (action === 'tk') return reply.update(await this.backlog.add(project, text));
     const scopes = { tn: 'next', ta: 'always', tl: 'plan' } as const satisfies Record<'tn' | 'ta' | 'tl', NoteScope>;
     const result =
       action === 'ts' ? await this.router.invoke('loop.steer', { projectId: project.id, text }) : await this.router.invoke('notes.add', { projectId: project.id, text, scope: scopes[action] });
-    if (!result.ok) return reply.update({ text: `Не вышло: ${escapeHtml(result.error.message)}`, buttons: [[{ text: 'Открыть проект', data: `card:${project.id}` }]] });
-    this.pending = null;
-    const what = NOTE_TEXT[action === 'ts' ? 'steer' : scopes[action]];
-    await reply.update({ text: `✅ <b>${escapeHtml(project.name)}</b> · ${what}\n<blockquote>${escapeHtml(cut(text, 600))}</blockquote>`, buttons: [[{ text: 'Проект', data: `card:${project.id}` }]] });
+    if (!result.ok) this.pending = { id, text };
+    await reply.update(this.noteDone(project, result, NOTE_TEXT[action === 'ts' ? 'steer' : scopes[action]], text));
+  }
+
+  // «Ещё»: уведомления переключаются прямо здесь, справка — по кнопке
+  private moreMessage(): OutgoingMessage {
+    const notify = this.notifyMessage();
+    return { ...notify, buttons: [...(notify.buttons ?? []), [{ text: '❓ Как пользоваться', data: 'help' }]] };
   }
 
   private notifyMessage(): OutgoingMessage {
     const events = this.settings.get().telegram.events;
     const mark = (on: boolean): string => (on ? '✅' : '▫️');
     const iterations: { value: TelegramIterationEvents; text: string }[] = [
-      { value: 'all', text: 'Все итерации' },
-      { value: 'failures', text: 'Только откаты' },
-      { value: 'off', text: 'Не присылать' },
+      { value: 'all', text: 'Все' },
+      { value: 'failures', text: 'Откаты' },
+      { value: 'off', text: 'Нет' },
     ];
     return {
-      text: '🔔 <b>Уведомления</b>\nЧто присылать в этот чат. Ежедневная сводка и остальное — в настройках приложения.',
+      text: '🔔 <b>Уведомления</b>\nЧто присылать в этот чат.\n\n<b>Итоги итераций</b>\n<i>Ежедневная сводка и остальное — в настройках приложения.</i>',
       buttons: [
-        ...iterations.map((option) => [{ text: `${events.iterations === option.value ? '🔘' : '⚪️'} ${option.text}`, data: `ev:it:${option.value}` }]),
+        iterations.map((option) => ({ text: `${events.iterations === option.value ? '● ' : ''}${option.text}`, data: `ev:it:${option.value}` })),
         [
-          { text: `${mark(events.stops)} Остановки и отчёт за запуск`, data: 'ev:stops:' },
+          { text: `${mark(events.stops)} Остановки`, data: 'ev:stops:' },
+          { text: `${mark(events.limits)} Лимиты`, data: 'ev:limits:' },
         ],
-        [{ text: `${mark(events.limits)} Лимиты подписки`, data: 'ev:limits:' }],
       ],
     };
   }
@@ -317,20 +454,21 @@ export class TelegramCommands {
     else if (kind === 'limits') events.limits = !events.limits;
     else return reply.toast('Кнопка устарела');
     await this.settings.save({ ...current, telegram: { ...current.telegram, events } });
-    await reply.update(this.notifyMessage());
+    await reply.update(this.moreMessage());
   }
 
   // Проект по имени (или началу имени) из аргументов, открытый карточкой или единственный; иначе — выбор кнопками
   private async resolve(args: string, reply: Reply, action: string): Promise<ProjectSummary | null> {
     const projects = await this.projects();
     if (!projects) {
-      await reply.send({ text: 'Приложение не ответило, попробуй ещё раз' });
+      await reply.open({ text: 'Приложение не ответило, попробуй ещё раз' });
       return null;
     }
     if (projects.length === 0) {
-      await reply.send({ text: 'Проектов пока нет: заведи первый в приложении.' });
+      await reply.open({ text: 'Проектов пока нет: заведи первый в приложении.' });
       return null;
     }
+    const target = action === 'backlog' ? 'backlog' : 'card';
     const query = args.trim().toLowerCase();
     if (query) {
       const exact = projects.filter((project) => project.name.toLowerCase() === query);
@@ -339,16 +477,14 @@ export class TelegramCommands {
         this.current = matches[0].id;
         return matches[0];
       }
-      await reply.send({
-        text: matches.length === 0 ? `Проект «${escapeHtml(args.trim())}» не найден. Выбери:` : 'Подходит несколько проектов, выбери:',
-        buttons: (matches.length > 0 ? matches : projects).map((project) => [{ text: project.name, data: `${action === 'report' ? 'rep' : 'card'}:${project.id}` }]),
-      });
+      const choice = projectsMessage(matches.length > 0 ? matches : projects, target);
+      await reply.open({ ...choice, text: matches.length === 0 ? `Проект «${escapeHtml(args.trim())}» не найден. Выбери:` : 'Подходит несколько проектов, выбери:' });
       return null;
     }
     const current = projects.find((project) => project.id === this.current);
     if (current) return current;
     if (projects.length === 1 && projects[0]) return projects[0];
-    await reply.send({ ...projectsMessage(projects), text: 'Какой проект? Выбери, и откроется его карточка.' });
+    await reply.open(projectsMessage(projects, target));
     return null;
   }
 

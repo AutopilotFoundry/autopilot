@@ -29,6 +29,8 @@ export interface OutgoingMessage {
   buttons?: InlineButton[][];
   // Постоянная клавиатура внизу чата вместо поля ввода команд; с buttons в одном сообщении не сочетается
   keyboard?: string[][];
+  // Серый текст в пустом поле ввода, пока показана клавиатура
+  placeholder?: string;
 }
 
 export class TelegramApiError extends Error {
@@ -53,8 +55,15 @@ export class TelegramClient {
     });
   }
 
-  public async send(token: string, chatId: string, message: OutgoingMessage): Promise<void> {
-    await this.call(token, 'sendMessage', { chat_id: chatId, ...this.body(message) }, z.unknown());
+  // Возвращает номер сообщения: по нему бот потом правит или убирает свою панель
+  public async send(token: string, chatId: string, message: OutgoingMessage): Promise<number> {
+    const sent = await this.call(token, 'sendMessage', { chat_id: chatId, ...this.body(message) }, messageSchema);
+    return sent.message_id;
+  }
+
+  // Сообщения старше двух суток Telegram удалить не даёт: такие остаются, это не ошибка для бота
+  public async remove(token: string, chatId: string, messageId: number): Promise<void> {
+    await this.call(token, 'deleteMessage', { chat_id: chatId, message_id: messageId }, z.unknown()).catch(() => undefined);
   }
 
   // Правка сообщения с кнопками: карточка проекта обновляется на месте, а не плодит новые
@@ -82,7 +91,7 @@ export class TelegramClient {
       parse_mode: 'HTML',
       disable_web_page_preview: true,
       ...(message.buttons ? { reply_markup: { inline_keyboard: message.buttons.map((row) => row.map((button) => ({ text: button.text, callback_data: button.data }))) } } : {}),
-      ...(message.keyboard ? { reply_markup: { keyboard: message.keyboard.map((row) => row.map((text) => ({ text }))), resize_keyboard: true, is_persistent: true } } : {}),
+      ...(message.keyboard ? { reply_markup: { keyboard: message.keyboard.map((row) => row.map((text) => ({ text }))), resize_keyboard: true, is_persistent: true, ...(message.placeholder ? { input_field_placeholder: message.placeholder } : {}) } } : {}),
     };
   }
 

@@ -1,5 +1,5 @@
 import type { ProjectSummary } from '@shared/api';
-import type { IterationRecord, LoopPhase, LoopStatus } from '@shared/loop';
+import type { IterationRecord, LoopPhase } from '@shared/loop';
 import type { ProjectReport } from '@shared/report';
 
 import { escapeHtml } from '../../platform/telegram/telegram-client';
@@ -23,45 +23,75 @@ const PHASES: Record<LoopPhase, { icon: string; text: string }> = {
 
 const WAITING: LoopPhase[] = ['idle-pause', 'fail-pause', 'waiting-limit', 'waiting-schedule', 'waiting-power'];
 
-export function phaseLine(status: LoopStatus): string {
-  const phase = PHASES[status.phase];
-  return `${phase.icon} ${phase.text}${status.stopRequested && status.phase !== 'stopped' ? ', остановится после итерации' : ''}`;
-}
-
-export function projectsMessage(projects: ProjectSummary[]): OutgoingMessage {
-  if (projects.length === 0) return { text: 'Проектов пока нет.\nЗаведи первый в приложении — он сразу появится здесь.' };
-  const lines = projects.map((project) => `${PHASES[project.status.phase].icon} <b>${escapeHtml(project.name)}</b> — ${PHASES[project.status.phase].text}`);
+// Список проектов: у каждого статус, текущая задача и очередь — понятно без захода в карточку
+export function projectsMessage(projects: ProjectSummary[], target: 'card' | 'backlog' = 'card'): OutgoingMessage {
+  if (projects.length === 0) return { text: '📋 <b>Проекты</b>\n\nПока пусто. Заведи первый проект в приложении — он сразу появится здесь.' };
+  const blocks = projects.map((project) => {
+    const phase = PHASES[project.status.phase];
+    const lines = [`${phase.icon} <b>${escapeHtml(project.name)}</b> · ${phase.text}`];
+    const task = currentTask(project);
+    if (task) lines.push(`<i>${escapeHtml(cut(task, 90))}</i>`);
+    lines.push(`🗺 ${tasksCount(project.openTasks)}`);
+    return lines.join('\n');
+  });
+  const title = target === 'backlog' ? '🗺 <b>Бэклог</b> · какого проекта?' : '📋 <b>Проекты</b>';
   return {
-    text: ['<b>Проекты</b>', '', ...lines].join('\n'),
-    buttons: chunk(projects.map((project) => ({ text: project.name, data: `card:${project.id}` })), 2),
+    text: [title, '', blocks.join('\n\n')].join('\n'),
+    buttons: chunk(
+      projects.map((project) => ({ text: `${PHASES[project.status.phase].icon} ${project.name}`, data: `${target === 'backlog' ? 'bl' : 'card'}:${project.id}` })),
+      2,
+    ),
   };
 }
 
-// Карточка проекта: главное в трёх строках, остальное — по кнопкам. Обновляется на месте
-export function projectCard(project: ProjectSummary, notice?: string): OutgoingMessage {
+// Карточка проекта — пульт: статус, текущая задача цитатой, очередь, внизу кнопки. Обновляется на месте
+export function projectCard(project: ProjectSummary, notice?: string, single = false): OutgoingMessage {
   const status = project.status;
-  const lines = [`<b>${escapeHtml(project.name)}</b>`, phaseLine(status)];
-  if (status.iteration !== null && status.phase !== 'stopped') lines.push('', `<b>№${status.iteration}</b> ${status.task ? escapeHtml(cut(status.task, 140)) : 'планирование'}`);
-  if (status.activeTool && status.phase !== 'stopped') lines.push(`<code>${escapeHtml(cut(`${status.activeTool.tool} ${status.activeTool.text}`, 90))}</code>`);
-  if (status.resumeAt && WAITING.includes(status.phase)) lines.push(`Продолжит в ${time(status.resumeAt)}`);
+  const phase = PHASES[status.phase];
+  const stopping = status.stopRequested && status.phase !== 'stopped' ? ' · <i>остановится после итерации</i>' : '';
+  const lines = [`${phase.icon} <b>${escapeHtml(project.name)}</b> · ${phase.text}${stopping}`];
+  if (status.iteration !== null && status.phase !== 'stopped') {
+    const quote = [`<b>№${status.iteration}</b> · ${status.task ? escapeHtml(cut(status.task, 220)) : 'планирует бэклог'}`];
+    if (status.activeTool) quote.push(`<code>${escapeHtml(cut(`${status.activeTool.tool} ${status.activeTool.text}`, 80))}</code>`);
+    lines.push(`<blockquote>${quote.join('\n')}</blockquote>`);
+  } else if (project.nextTask) {
+    lines.push(`<blockquote>Следующая: ${escapeHtml(cut(project.nextTask, 200))}</blockquote>`);
+  }
+  if (status.resumeAt && WAITING.includes(status.phase)) lines.push(`⏱ продолжит в <b>${time(status.resumeAt)}</b>`);
   if (status.phase === 'stopped' && status.message) lines.push(`<i>${escapeHtml(cut(status.message, 200))}</i>`);
-  const facts = [`задач в бэклоге: ${project.openTasks}`];
-  if (project.lastIteration && project.lastIteration.outcome !== 'running') facts.push(`последняя ${OUTCOME_TEXT[project.lastIteration.outcome].icon}`);
-  lines.push('', facts.join(' · '));
-  if (status.phase === 'stopped' && project.nextTask) lines.push(`Следующая: ${escapeHtml(cut(project.nextTask, 120))}`);
-  if (project.configError) lines.push('', `⚠️ ${escapeHtml(cut(project.configError, 200))}`);
-  if (notice) lines.push('', `✔︎ ${escapeHtml(notice)}`);
-  return { text: lines.join('\n'), buttons: cardButtons(project) };
+  const facts = [`🗺 ${tasksCount(project.openTasks)}`];
+  if (project.lastIteration && project.lastIteration.outcome !== 'running') {
+    const last = OUTCOME_TEXT[project.lastIteration.outcome];
+    facts.push(`${last.icon} последняя: ${last.text}`);
+  }
+  lines.push(facts.join('  ·  '));
+  if (project.configError) lines.push(`⚠️ ${escapeHtml(cut(project.configError, 200))}`);
+  lines.push(notice ? `\n✔︎ ${escapeHtml(notice)}` : `<i>обновлено ${time(new Date().toISOString())}</i>`);
+  return { text: lines.join('\n'), buttons: cardButtons(project, single) };
 }
 
-function cardButtons(project: ProjectSummary): InlineButton[][] {
+function currentTask(project: ProjectSummary): string | null {
+  if (project.status.phase !== 'stopped' && project.status.iteration !== null) return `№${project.status.iteration} · ${project.status.task ?? 'планирует бэклог'}`;
+  return project.nextTask ? `следующая: ${project.nextTask}` : null;
+}
+
+export function tasksCount(count: number): string {
+  if (count === 0) return 'бэклог пуст';
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  const word = mod10 === 1 && mod100 !== 11 ? 'задача' : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? 'задачи' : 'задач';
+  return `${count} ${word} в очереди`;
+}
+
+// Главное действие — первым рядом, разделы — вторым, служебное — внизу. Кнопки «Все проекты» нет, если проект один
+function cardButtons(project: ProjectSummary, single: boolean): InlineButton[][] {
   const id = project.id;
   const status = project.status;
   const rows: InlineButton[][] = [];
   if (status.phase === 'stopped') {
     rows.push([
       { text: '▶️ Запустить', data: `run:${id}` },
-      { text: '🗺 Спланировать', data: `plan:${id}` },
+      { text: '🧭 Спланировать', data: `plan:${id}` },
     ]);
   } else {
     rows.push(
@@ -69,18 +99,22 @@ function cardButtons(project: ProjectSummary): InlineButton[][] {
         ? [{ text: '↩️ Не останавливать', data: `keep:${id}` }]
         : [
             { text: '⏸ После итерации', data: `stop:${id}` },
-            { text: '⏹ Сейчас…', data: `halt:${id}` },
+            { text: '⏹ Стоп…', data: `halt:${id}` },
           ],
     );
     if (WAITING.includes(status.phase)) rows.push([{ text: '⏩ Не ждать', data: `wake:${id}` }]);
     else if (status.iteration !== null) rows.push([{ text: '⏭ Пропустить итерацию', data: `skip:${id}` }]);
   }
   rows.push([
+    { text: `🗺 Бэклог${project.openTasks > 0 ? ` · ${project.openTasks}` : ''}`, data: `bl:${id}` },
     { text: '📜 Журнал', data: `log:${id}` },
     { text: '📊 Отчёт', data: `rep:${id}` },
+  ]);
+  rows.push([
+    ...(single ? [] : [{ text: '‹ Проекты', data: 'list' }]),
+    { text: '✍️ Указание', data: `note:${id}` },
     { text: '🔄', data: `card:${id}` },
   ]);
-  rows.push([{ text: '← Все проекты', data: 'list' }]);
   return rows;
 }
 
@@ -92,7 +126,7 @@ export function haltConfirm(project: ProjectSummary): OutgoingMessage {
         { text: 'Оставить правки', data: `now:${project.id}` },
         { text: 'Откатить правки', data: `rev:${project.id}` },
       ],
-      [{ text: '← Назад', data: `card:${project.id}` }],
+      [{ text: '‹ Назад', data: `card:${project.id}` }],
     ],
   };
 }
@@ -106,7 +140,7 @@ export function reportRanges(project: ProjectSummary): OutgoingMessage {
         { text: 'Сутки', data: `rr:${project.id}:24h` },
         { text: 'Неделя', data: `rr:${project.id}:7d` },
       ],
-      [{ text: '← Назад', data: `card:${project.id}` }],
+      [{ text: '‹ Назад', data: `card:${project.id}` }],
     ],
   };
 }
@@ -156,7 +190,7 @@ export function iterationMessage(projectName: string, iteration: IterationRecord
   facts.push(escapeHtml(iteration.agent ?? iteration.model));
   lines.push(`<i>${facts.join(' · ')}</i>`);
   if (iteration.outcome === 'rolled-back' && iteration.reason) lines.push(expandable(iteration.reason));
-  return { text: lines.join('\n'), buttons: [[{ text: 'Проект', data: `card:${iteration.projectId}` }]] };
+  return { text: lines.join('\n'), buttons: [[{ text: '📋 Открыть проект', data: `open:${iteration.projectId}` }]] };
 }
 
 export function chunk<T>(items: T[], size: number): T[][] {

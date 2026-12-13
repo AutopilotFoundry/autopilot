@@ -1,5 +1,5 @@
 import type { AgentEvent, LoopEvent } from '@shared/loop';
-import { agentChain } from '@shared/project-config';
+import { agentChain, sessionModel } from '@shared/project-config';
 import type { AgentSetup } from '@shared/project-config';
 
 import type { Notifier } from '../../../platform/desktop/desktop';
@@ -54,7 +54,7 @@ export class AgentSessionService {
         if (!(await this.waitOrStop(context, request, 'всех агентов очереди'))) return 'stopped';
         continue;
       }
-      // Запасной агент берёт модель того же профиля, что выбрали режим и метки задачи
+      // Каждый агент очереди берёт модель того же профиля или свою модель метки задачи
       const runner = this.agents.runnerFor(setup);
       request.iteration.workedBy(runner.label);
       const transcript = await this.runOnce(context, request, runner, setup);
@@ -62,10 +62,10 @@ export class AgentSessionService {
       if (!limit) return 'done';
       context.markAgentLimited(index, config.loop.limitReturn === 'stay' ? null : config.loop.limitProbeMin * 60_000);
       const next = chain.slice(index + 1).find((_, offset) => !context.agentLimited(index + 1 + offset));
-      const nextLabel = next ? `${this.agents.runnerFor(next).label}, ${next.models[request.profile.profile].model}` : null;
+      const nextLabel = next ? `${this.agents.runnerFor(next).label}, ${sessionModel(next, request.profile.profile, request.profile.tagModels).model}` : null;
       this.bus.publish({ type: 'limit', projectId: context.project.id, agent: runner.label, limit, next: nextLabel });
       if (next) {
-        const { model, effort } = next.models[request.profile.profile];
+        const { model, effort } = sessionModel(next, request.profile.profile, request.profile.tagModels);
         await context.log('warn', `Лимит ${runner.label}: ${limit}. Сессия продолжится запасным агентом (${next.provider}, ${model}, ${effort})`);
         continue;
       }
@@ -99,7 +99,7 @@ export class AgentSessionService {
     let input = prompt;
     let resumeSessionId: string | null = null;
     let transcript = '';
-    const { model, effort } = setup.models[profile.profile];
+    const { model, effort } = sessionModel(setup, profile.profile, profile.tagModels);
     try {
       for (;;) {
         const signal = context.beginSession();

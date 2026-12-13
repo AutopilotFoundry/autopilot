@@ -48,9 +48,20 @@ export const repoConfigSchema = z.object({
 });
 export type RepoConfig = z.infer<typeof repoConfigSchema>;
 
+// Модель метки у одного агента очереди: точечно поверх профиля. Агент узнаётся по ключу agentKey
+export const tagModelSchema = z.object({
+  agent: z.string().trim().min(1),
+  model: z.string().trim().min(1),
+  effort: effortSchema,
+});
+export type TagModel = z.infer<typeof tagModelSchema>;
+
 export const tagRuleSchema = z.object({
   tag: z.string().trim().min(1).regex(/^[\w-]+$/),
+  // Профиль, модель которого берёт каждый агент очереди
   profile: z.enum(MODEL_PROFILE_KEYS).optional(),
+  // Свои модели метки у отдельных агентов; агент без записи берёт модель профиля
+  models: z.array(tagModelSchema).default([]),
   // Задача с этой меткой получает браузер (--chrome) и MCP серверы
   chrome: z.boolean().default(false),
 });
@@ -166,6 +177,8 @@ export type AgentProvider = z.infer<typeof agentProviderSchema>;
 
 // Свой CLI: команда и аргументы с подстановками {model}, {effort}, {cwd}; промпт приходит на stdin, ответ — stdout
 export const customAgentSchema = z.object({
+  // Имя для журнала, уведомлений и очереди; без него агент зовётся командой
+  name: z.string().trim().max(40).nullable().default(null),
   command: z.string().trim().min(1),
   args: z.array(z.string()),
 });
@@ -210,6 +223,17 @@ export interface AgentSetup {
 
 export function primaryAgent(config: ProjectConfig): AgentSetup {
   return { provider: config.agent.provider, custom: config.agent.custom, models: config.models, extraArgs: config.agent.extraArgs };
+}
+
+// Ключ агента для моделей меток: встроенный — по имени, свой — по команде, она переживает перестановку очереди
+export function agentKey(agent: Pick<AgentSetup, 'provider' | 'custom'>): string {
+  return agent.provider === 'custom' ? `custom:${agent.custom?.command ?? ''}` : agent.provider;
+}
+
+// Модель сессии у агента: своя модель метки задачи, иначе модель профиля этого агента
+export function sessionModel(agent: AgentSetup, profile: ModelProfileKey, tagModels: TagModel[]): ModelProfile {
+  const key = agentKey(agent);
+  return tagModels.find((item) => item.agent === key) ?? agent.models[profile];
 }
 
 // Очередь агентов по порядку подмены: основной, затем запасные
@@ -296,6 +320,6 @@ export const DEFAULT_MODELS: ProjectConfig['models'] = {
 };
 
 export const DEFAULT_TAG_RULES: TagRule[] = [
-  { tag: 'sonnet', profile: 'simple', chrome: false },
-  { tag: 'ui', chrome: true },
+  { tag: 'simple', profile: 'simple', models: [], chrome: false },
+  { tag: 'ui', models: [], chrome: true },
 ];
