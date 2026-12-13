@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import type { ApiChannel, ApiOutput, ApiResult, AppSettings, EnvironmentInfo, TelegramLink } from '@shared/api';
-import { loopFileKeySchema, noteScopeSchema, STEER_MODES, STOP_MODES } from '@shared/loop';
+import { ITERATION_OUTCOMES, loopFileKeySchema, noteScopeSchema, STEER_MODES, STOP_MODES } from '@shared/loop';
 import { projectConfigSchema } from '@shared/project-config';
 
 import type { IterationRepositoryPort } from '../../modules/iteration';
@@ -169,6 +169,18 @@ export class ApiRouter {
         const parsed = projectRef.extend({ limit: z.number().int().min(1).max(500), before: z.number().int().nullable() }).parse(input);
         return iterations.list(parsed.projectId, parsed.limit, parsed.before);
       },
+      'iterations.page': async (input: unknown) =>
+        iterations.page(
+          projectRef
+            .extend({
+              limit: z.number().int().min(1).max(200),
+              before: z.number().int().nullable(),
+              outcome: z.enum(ITERATION_OUTCOMES).nullable(),
+              query: z.string().max(200),
+            })
+            .parse(input),
+        ),
+      'iterations.counts': async (input: unknown) => iterations.counts(projectRef.parse(input).projectId),
       'iterations.events': async (input: unknown) => {
         const record = await iterations.findById(z.object({ iterationId: z.string().min(1) }).parse(input).iterationId);
         if (!record) throw new DomainError('iteration-not-found', 'Итерация не найдена');

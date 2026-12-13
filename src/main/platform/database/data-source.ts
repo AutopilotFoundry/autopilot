@@ -9,6 +9,7 @@ import { InitialSchema1734100000000 } from './migrations/1734100000000-initial-s
 import { LoopResilience1734200000000 } from './migrations/1734200000000-loop-resilience';
 import { Reports1734300000000 } from './migrations/1734300000000-reports';
 import { ReviewAndAgent1734400000000 } from './migrations/1734400000000-review-and-agent';
+import { IterationPages1734500000000 } from './migrations/1734500000000-iteration-pages';
 
 // Локальная база приложения: реестр проектов, история итераций, журнал запусков и настройки.
 // Схема меняется только миграциями, они применяются при старте
@@ -17,7 +18,7 @@ export async function openDatabase(file: string): Promise<DataSource> {
     type: 'better-sqlite3',
     database: file,
     entities: [ProjectOrmEntity, IterationOrmEntity, LoopRunOrmEntity, SettingOrmEntity, ReportMarkOrmEntity, ReportSummaryOrmEntity],
-    migrations: [InitialSchema1734100000000, LoopResilience1734200000000, Reports1734300000000, ReviewAndAgent1734400000000],
+    migrations: [InitialSchema1734100000000, LoopResilience1734200000000, Reports1734300000000, ReviewAndAgent1734400000000, IterationPages1734500000000],
     migrationsTableName: 'migrations',
     synchronize: false,
     prepareDatabase: (db: { pragma: (statement: string) => unknown }) => {

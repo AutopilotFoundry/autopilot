@@ -1,8 +1,9 @@
 import type { DataSource, Repository } from 'typeorm';
-import { Between, LessThan } from 'typeorm';
+import { Between, Brackets, LessThan } from 'typeorm';
 
-import type { StatsSummary } from '@shared/api';
-import type { IterationRecord, IterationReview } from '@shared/loop';
+import type { IterationCounts, IterationPageQuery, StatsSummary } from '@shared/api';
+import { ITERATION_OUTCOMES } from '@shared/loop';
+import type { IterationOutcome, IterationRecord, IterationReview } from '@shared/loop';
 
 import type { IterationRepositoryPort } from '../../application/ports/iteration-repository.port';
 import type { FileMarks, Iteration } from '../../domain/iteration.entity';
@@ -53,6 +54,47 @@ export class IterationRepository implements IterationRepositoryPort {
       take: limit,
     });
     return rows.map(IterationMapper.toRecord);
+  }
+
+  public async page(query: IterationPageQuery): Promise<IterationRecord[]> {
+    const builder = this.repository
+      .createQueryBuilder('iteration')
+      .where('iteration.projectId = :projectId', { projectId: query.projectId })
+      .orderBy('iteration.number', 'DESC')
+      .take(query.limit);
+    if (query.before !== null) builder.andWhere('iteration.number < :before', { before: query.before });
+    if (query.outcome !== null) builder.andWhere('iteration.outcome = :outcome', { outcome: query.outcome });
+    const needle = query.query.trim();
+    if (needle) {
+      // Коммиты лежат JSON текстом: поиск по нему находит и тему, и sha. LIKE в SQLite без учёта регистра только для латиницы
+      const like = `%${needle.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+      const number = Number(needle.replace(/^№/, ''));
+      builder.andWhere(
+        new Brackets((where) => {
+          where.where("iteration.task LIKE :like ESCAPE '\\'", { like }).orWhere("iteration.commits LIKE :like ESCAPE '\\'", { like });
+          if (Number.isInteger(number) && number > 0) where.orWhere('iteration.number = :number', { number });
+        }),
+      );
+    }
+    return (await builder.getMany()).map(IterationMapper.toRecord);
+  }
+
+  public async counts(projectId: string): Promise<IterationCounts> {
+    const rows = await this.repository
+      .createQueryBuilder('iteration')
+      .select('iteration.outcome', 'outcome')
+      .addSelect('COUNT(*)', 'count')
+      .where('iteration.projectId = :projectId', { projectId })
+      .groupBy('iteration.outcome')
+      .getRawMany<{ outcome: string; count: number | string }>();
+    const counts: IterationCounts = { running: 0, committed: 0, 'backlog-updated': 0, empty: 0, 'rolled-back': 0, interrupted: 0, total: 0 };
+    for (const row of rows) {
+      const outcome = ITERATION_OUTCOMES.find((item): item is IterationOutcome => item === row.outcome);
+      if (!outcome) continue;
+      counts[outcome] = Number(row.count);
+      counts.total += Number(row.count);
+    }
+    return counts;
   }
 
   public async between(projectId: string, from: string, to: string): Promise<{ record: IterationRecord; marks: FileMarks | null }[]> {

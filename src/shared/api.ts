@@ -4,6 +4,7 @@ import type {
   AgentEvent,
   AgentNote,
   NoteScope,
+  IterationOutcome,
   IterationRecord,
   LoopEvent,
   LoopFileKey,
@@ -145,6 +146,17 @@ export interface EnvironmentInfo {
   platform: AppPlatform | 'other';
 }
 
+export interface IterationPageQuery {
+  projectId: string;
+  limit: number;
+  // Номер итерации, с которого продолжить к более старым; null — с самой новой
+  before: number | null;
+  outcome: IterationOutcome | null;
+  query: string;
+}
+
+export type IterationCounts = Record<IterationOutcome, number> & { total: number };
+
 // Все вызовы интерфейса к главному процессу: имя канала → аргумент и ответ
 export interface ApiContract {
   'projects.list': { input: null; output: ProjectSummary[] };
@@ -173,6 +185,10 @@ export interface ApiContract {
   'loop.workingTree': { input: { projectId: string }; output: RepoTreeState[] };
   'loop.discardDirty': { input: { projectId: string }; output: RepoTreeState[] };
   'iterations.list': { input: { projectId: string; limit: number; before: number | null }; output: IterationRecord[] };
+  // Страница истории с фильтром по итогу и поиском по задаче, коммитам и номеру — по всей истории, а не по загруженному
+  'iterations.page': { input: IterationPageQuery; output: IterationRecord[] };
+  // Число итераций по итогам: счётчики фильтров истории
+  'iterations.counts': { input: { projectId: string }; output: IterationCounts };
   'iterations.events': { input: { iterationId: string }; output: AgentEvent[] };
   'iterations.stats': { input: { projectId: string; sinceHours: number | null }; output: StatsSummary };
   'files.read': { input: { projectId: string; key: LoopFileKey }; output: { content: string; mtimeMs: number | null } };
