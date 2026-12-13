@@ -1,0 +1,128 @@
+import { useMemo, useState } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
+import { useNavigate, useRouterState } from '@tanstack/react-router';
+import { CornerDownLeft, Search } from 'lucide-react';
+
+import type { ProjectSummary } from '@shared/api';
+
+import { call } from '../lib/api';
+
+interface Command {
+  id: string;
+  label: string;
+  group: string;
+  hint?: string;
+  run: () => void;
+}
+
+// Командная палитра: переход к любому проекту и экрану, запуск и остановка цикла открытого проекта
+export function CommandPalette({ open, onOpenChange, projects }: { open: boolean; onOpenChange: (open: boolean) => void; projects: ProjectSummary[] }) {
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const [query, setQuery] = useState('');
+  const [active, setActive] = useState(0);
+  const current = projects.find((project) => pathname.startsWith(`/projects/${project.id}`)) ?? null;
+
+  const commands = useMemo<Command[]>(() => {
+    const list: Command[] = [];
+    if (current) {
+      const projectId = current.id;
+      const stopped = current.status.phase === 'stopped';
+      list.push(
+        stopped
+          ? { id: 'start', group: current.name, label: 'Запустить цикл', run: () => void call('loop.start', { projectId, allowDirty: false }) }
+          : { id: 'stop', group: current.name, label: 'Остановить после итерации', run: () => void call('loop.stop', { projectId, mode: 'soft' }) },
+        { id: 'report', group: current.name, label: 'Отчёт', run: () => void navigate({ to: '/projects/$projectId/report', params: { projectId } }) },
+        { id: 'progress', group: current.name, label: 'Ход', run: () => void navigate({ to: '/projects/$projectId', params: { projectId } }) },
+        { id: 'backlog', group: current.name, label: 'Бэклог', run: () => void navigate({ to: '/projects/$projectId/backlog', params: { projectId } }) },
+        { id: 'files', group: current.name, label: 'Файлы и промпты', run: () => void navigate({ to: '/projects/$projectId/files', params: { projectId } }) },
+        { id: 'project-settings', group: current.name, label: 'Настройки проекта', run: () => void navigate({ to: '/projects/$projectId/settings', params: { projectId } }) },
+      );
+      if (stopped) list.push({ id: 'plan', group: current.name, label: 'Спланировать задачи', run: () => void call('loop.planOnce', { projectId, allowDirty: false }) });
+    }
+    for (const project of projects) {
+      list.push({ id: `open-${project.id}`, group: 'Проекты', label: project.name, hint: project.rootDir, run: () => void navigate({ to: '/projects/$projectId', params: { projectId: project.id } }) });
+    }
+    list.push(
+      { id: 'home', group: 'Приложение', label: 'Все проекты', run: () => void navigate({ to: '/' }) },
+      { id: 'new', group: 'Приложение', label: 'Новый проект', run: () => void navigate({ to: '/new' }) },
+      { id: 'import', group: 'Приложение', label: 'Перенести старый цикл', run: () => void navigate({ to: '/import' }) },
+      { id: 'settings', group: 'Приложение', label: 'Настройки приложения', run: () => void navigate({ to: '/settings' }) },
+    );
+    return list;
+  }, [current, projects, navigate]);
+
+  const needle = query.trim().toLowerCase();
+  const shown = needle ? commands.filter((command) => `${command.label} ${command.group} ${command.hint ?? ''}`.toLowerCase().includes(needle)) : commands;
+  const selected = Math.min(active, Math.max(shown.length - 1, 0));
+
+  const execute = (command: Command | undefined): void => {
+    if (!command) return;
+    onOpenChange(false);
+    setQuery('');
+    command.run();
+  };
+
+  return (
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        onOpenChange(next);
+        if (!next) setQuery('');
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/30" />
+        <Dialog.Content className="fixed top-[14vh] left-1/2 z-50 w-[min(560px,calc(100vw-32px))] -translate-x-1/2 overflow-hidden rounded-xl border border-line bg-raised shadow-pop focus:outline-none">
+          <Dialog.Title className="sr-only">Команды</Dialog.Title>
+          <div className="flex items-center gap-2.5 border-b border-line px-4">
+            <Search className="size-4 text-text-3" aria-hidden />
+            <input
+              autoFocus
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setActive(0);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault();
+                  setActive((value) => Math.min(value + 1, shown.length - 1));
+                } else if (event.key === 'ArrowUp') {
+                  event.preventDefault();
+                  setActive((value) => Math.max(value - 1, 0));
+                } else if (event.key === 'Enter') {
+                  event.preventDefault();
+                  execute(shown[selected]);
+                }
+              }}
+              placeholder="Проект, экран или действие"
+              aria-label="Команда"
+              className="h-12 flex-1 bg-transparent text-[14.5px] placeholder:text-text-3 focus:outline-none"
+            />
+          </div>
+          <ul className="max-h-[50vh] overflow-y-auto p-1.5" role="listbox" aria-label="Команды">
+            {shown.length === 0 ? <li className="px-3 py-6 text-center text-[13px] text-text-3">Ничего не найдено</li> : null}
+            {shown.map((command, index) => (
+              <li key={command.id} role="option" aria-selected={index === selected}>
+                <button
+                  type="button"
+                  onMouseEnter={() => setActive(index)}
+                  onClick={() => execute(command)}
+                  className={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-left ${index === selected ? 'bg-ink-soft' : ''}`}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13.5px]">{command.label}</span>
+                    {command.hint ? <span className="block truncate font-mono text-[11.5px] text-text-3">{command.hint}</span> : null}
+                  </span>
+                  <span className="shrink-0 text-[11.5px] text-text-3">{command.group}</span>
+                  {index === selected ? <CornerDownLeft className="size-3.5 text-ink" aria-hidden /> : null}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

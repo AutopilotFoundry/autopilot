@@ -1,0 +1,252 @@
+@import 'tailwindcss';
+@import './fonts.css';
+
+/* Мир «самописца»: корпус прибора графитовый, лента — бумага с сеткой часов, чернила кодируют состояния.
+   Словарь состояний один на всё приложение: готово, откат, починка, план, пусто, оборвано, идёт, лимит */
+
+:root {
+  color-scheme: light;
+  --housing: #e4e4e1;
+  --surface: #f2f2f0;
+  --raised: #fbfbfa;
+  --sunken: #e9e9e6;
+  --paper: #fbf3df;
+  --grid: #ecdfbf;
+  --grid-strong: #dccb9f;
+  --line: #d9d9d5;
+  --line-strong: #bdbdb7;
+  --text: #1d1f22;
+  --text-2: #4f535a;
+  --text-3: #737780;
+  --ink: #2a47c9;
+  --ink-soft: #e3e8fb;
+  --ink-text: #ffffff;
+  --ok: #1f8a57;
+  --ok-soft: #dcf1e5;
+  --fail: #c23b2b;
+  --fail-soft: #f8e1dc;
+  --warn: #a86a0c;
+  --warn-soft: #f6ebd5;
+  --plan: #7448c2;
+  --plan-soft: #ece4f8;
+  --idle: #8a8d93;
+  --idle-soft: #e9e8e4;
+  --focus: #2a47c9;
+  --shadow: 0 1px 2px rgb(40 32 16 / 0.06), 0 4px 14px rgb(40 32 16 / 0.06);
+  --shadow-pop: 0 2px 6px rgb(40 32 16 / 0.1), 0 16px 40px rgb(40 32 16 / 0.14);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --housing: #141414;
+    --surface: #1a1a19;
+    --raised: #21211f;
+    --sunken: #161615;
+    --paper: #24221c;
+    --grid: #302d26;
+    --grid-strong: #3d392f;
+    --line: #2c2c2a;
+    --line-strong: #3e3e3a;
+    --text: #e8e6e1;
+    --text-2: #aeb0b4;
+    --text-3: #8a8e95;
+    --ink: #7d96ff;
+    --ink-soft: #222a47;
+    --ink-text: #0f1220;
+    --ok: #57c48d;
+    --ok-soft: #173326;
+    --fail: #ef6b58;
+    --fail-soft: #3a1c18;
+    --warn: #e2a945;
+    --warn-soft: #362a14;
+    --plan: #b495f2;
+    --plan-soft: #2b2340;
+    --idle: #80848b;
+    --idle-soft: #24272b;
+    --focus: #8fa5ff;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 14px rgb(0 0 0 / 0.25);
+    --shadow-pop: 0 2px 6px rgb(0 0 0 / 0.35), 0 18px 44px rgb(0 0 0 / 0.45);
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --housing: #141414;
+  --surface: #1a1a19;
+  --raised: #21211f;
+  --sunken: #161615;
+  --paper: #24221c;
+  --grid: #302d26;
+  --grid-strong: #3d392f;
+  --line: #2c2c2a;
+  --line-strong: #3e3e3a;
+  --text: #e8e6e1;
+  --text-2: #aeb0b4;
+  --text-3: #8a8e95;
+  --ink: #7d96ff;
+  --ink-soft: #222a47;
+  --ink-text: #0f1220;
+  --ok: #57c48d;
+  --ok-soft: #173326;
+  --fail: #ef6b58;
+  --fail-soft: #3a1c18;
+  --warn: #e2a945;
+  --warn-soft: #362a14;
+  --plan: #b495f2;
+  --plan-soft: #2b2340;
+  --idle: #80848b;
+  --idle-soft: #24272b;
+  --focus: #8fa5ff;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 14px rgb(0 0 0 / 0.25);
+  --shadow-pop: 0 2px 6px rgb(0 0 0 / 0.35), 0 18px 44px rgb(0 0 0 / 0.45);
+}
+
+@theme inline {
+  --font-sans: 'Golos Text', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', monospace;
+  --color-housing: var(--housing);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-sunken: var(--sunken);
+  --color-paper: var(--paper);
+  --color-grid: var(--grid);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-text: var(--text);
+  --color-text-2: var(--text-2);
+  --color-text-3: var(--text-3);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-text: var(--ink-text);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-fail: var(--fail);
+  --color-fail-soft: var(--fail-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-plan: var(--plan);
+  --color-plan-soft: var(--plan-soft);
+  --color-idle: var(--idle);
+  --color-idle-soft: var(--idle-soft);
+  --shadow-card: var(--shadow);
+  --shadow-pop: var(--shadow-pop);
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--housing);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: 'tnum' 0;
+    overflow: hidden;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--ink) 30%, transparent);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  input,
+  textarea,
+  select {
+    caret-color: var(--ink);
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--line-strong);
+    border: 3px solid transparent;
+    background-clip: padding-box;
+    border-radius: 999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--text-3);
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  a {
+    text-underline-offset: 3px;
+  }
+}
+
+@layer utilities {
+  .drag {
+    -webkit-app-region: drag;
+  }
+
+  .no-drag {
+    -webkit-app-region: no-drag;
+  }
+
+  /* Горизонтальная лента чипов прокручивается колесом и жестом, без видимой полосы */
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Бумага ленты: тонкая сетка, как у диаграммы самописца */
+  .chart-paper {
+    background-color: var(--paper);
+    background-image:
+      linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+    background-size: 100% 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.cm-editor {
+  height: 100%;
+  font-size: 13px;
+}
+
+.cm-editor.cm-focused {
+  outline: none;
+}
+
+.cm-scroller {
+  font-family: var(--font-mono) !important;
+  line-height: 1.6 !important;
+}
