@@ -253,7 +253,7 @@ export class ApiRouter {
           projectRef
             .extend({
               limit: z.number().int().min(1).max(200),
-              before: z.number().int().nullable(),
+              offset: z.number().int().min(0),
               outcome: z.enum(ITERATION_OUTCOMES).nullable(),
               query: z.string().max(200),
             })

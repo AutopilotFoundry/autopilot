@@ -63,14 +63,15 @@ export class IterationRepository implements IterationRepositoryPort {
     return rows.map(row => IterationMapper.toRecord(row));
   }
 
-  public async page(query: IterationPageQuery): Promise<IterationRecord[]> {
+  public async page(
+    query: IterationPageQuery,
+  ): Promise<{ items: IterationRecord[]; total: number }> {
     const builder = this.repository
       .createQueryBuilder('iteration')
       .where('iteration.projectId = :projectId', { projectId: query.projectId })
       .orderBy('iteration.number', 'DESC')
+      .skip(query.offset)
       .take(query.limit);
-    if (query.before !== null)
-      builder.andWhere('iteration.number < :before', { before: query.before });
     if (query.outcome !== null)
       builder.andWhere('iteration.outcome = :outcome', { outcome: query.outcome });
     const needle = query.query.trim();
@@ -88,7 +89,8 @@ export class IterationRepository implements IterationRepositoryPort {
         }),
       );
     }
-    return (await builder.getMany()).map(row => IterationMapper.toRecord(row));
+    const [rows, total] = await builder.getManyAndCount();
+    return { items: rows.map(row => IterationMapper.toRecord(row)), total };
   }
 
   public async counts(projectId: string): Promise<IterationCounts> {
