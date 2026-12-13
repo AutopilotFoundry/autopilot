@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+
 import type { AgentEvent } from '@shared/loop';
 
 const MAX_EVENTS = 1500;
@@ -9,14 +10,17 @@ class LiveAgentStore {
   private readonly listeners = new Set<() => void>();
   private readonly empty: AgentEvent[] = [];
 
-  push(iterationId: string, event: AgentEvent): void {
+  public push(iterationId: string, event: AgentEvent): void {
     const current = this.events.get(iterationId) ?? [];
-    const next = current.length >= MAX_EVENTS ? [...current.slice(-MAX_EVENTS + 1), event] : [...current, event];
+    const next =
+      current.length >= MAX_EVENTS
+        ? [...current.slice(-MAX_EVENTS + 1), event]
+        : [...current, event];
     this.events.set(iterationId, next);
     for (const listener of this.listeners) listener();
   }
 
-  get(iterationId: string | null): AgentEvent[] {
+  public get(iterationId: string | null): AgentEvent[] {
     return iterationId ? (this.events.get(iterationId) ?? this.empty) : this.empty;
   }
 

@@ -1,9 +1,8 @@
 import { chmodSync, rmSync } from 'node:fs';
-import { userInfo } from 'node:os';
-import { join } from 'node:path';
 import { createServer } from 'node:net';
 import type { Server, Socket } from 'node:net';
-
+import { userInfo } from 'node:os';
+import { join } from 'node:path';
 import { z } from 'zod';
 
 import type { ApiRouter } from './api-router';
@@ -16,7 +15,9 @@ const IS_WINDOWS = process.platform === 'win32';
 // Адрес сокета CLI: файл в папке данных на macOS и Linux, именованный канал на Windows.
 // bin/autopilot.mjs вычисляет тот же адрес
 export function controlSocketPath(userDataDir: string): string {
-  return IS_WINDOWS ? `\\\\.\\pipe\\autopilot-${userInfo().username}` : join(userDataDir, 'control.sock');
+  return IS_WINDOWS
+    ? `\\\\.\\pipe\\autopilot-${userInfo().username}`
+    : join(userDataDir, 'control.sock');
 }
 
 // Сокет для CLI: строка JSON запроса → строка JSON ответа, те же вызовы, что у окна.
@@ -31,7 +32,7 @@ export class ControlSocket {
 
   public listen(): void {
     if (!IS_WINDOWS) rmSync(this.path, { force: true });
-    this.server = createServer((socket) => this.serve(socket));
+    this.server = createServer(socket => this.serve(socket));
     this.server.listen(this.path, () => {
       if (!IS_WINDOWS) chmodSync(this.path, 0o600);
     });
@@ -55,7 +56,7 @@ export class ControlSocket {
       while (newline !== -1) {
         const line = buffer.slice(0, newline);
         buffer = buffer.slice(newline + 1);
-        void this.answer(line).then((reply) => socket.write(`${reply}\n`));
+        void this.answer(line).then(reply => socket.write(`${reply}\n`));
         newline = buffer.indexOf('\n');
       }
     });
@@ -63,14 +64,21 @@ export class ControlSocket {
   }
 
   private async answer(line: string): Promise<string> {
-    let json: unknown = null;
+    let json: unknown;
     try {
       json = JSON.parse(line);
     } catch {
-      return JSON.stringify({ ok: false, error: { code: 'invalid-json', message: 'Запрос не JSON' } });
+      return JSON.stringify({
+        ok: false,
+        error: { code: 'invalid-json', message: 'Запрос не JSON' },
+      });
     }
     const request = requestSchema.safeParse(json);
-    if (!request.success) return JSON.stringify({ ok: false, error: { code: 'invalid-request', message: 'Нужны поля channel и input' } });
+    if (!request.success)
+      return JSON.stringify({
+        ok: false,
+        error: { code: 'invalid-request', message: 'Нужны поля channel и input' },
+      });
     return JSON.stringify(await this.router.handle(request.data.channel, request.data.input));
   }
 }

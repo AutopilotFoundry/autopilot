@@ -23,7 +23,7 @@ export class LegacySourceReader implements LegacySourcePort {
   public async read(dir: string): Promise<LegacySource> {
     const texts: Record<string, string> = {};
     await Promise.all(
-      TEXT_FILES.map(async (name) => {
+      TEXT_FILES.map(async name => {
         try {
           texts[name] = await readFile(join(dir, name), 'utf8');
         } catch {
@@ -31,19 +31,20 @@ export class LegacySourceReader implements LegacySourcePort {
         }
       }),
     );
-    if (texts['loop.bash'] === undefined) throw new DomainError('legacy-missing', `В ${dir} нет loop.bash`);
-    let names: string[] = [];
+    if (texts['loop.bash'] === undefined)
+      throw new DomainError('legacy-missing', `В ${dir} нет loop.bash`);
+    let names: string[];
     try {
       names = await readdir(join(dir, 'logs'));
     } catch {
       names = [];
     }
     const logs = await Promise.all(
-      names.flatMap((name) => {
+      names.flatMap(name => {
         const match = /^iteration-(\d+)\.log$/.exec(name);
         if (!match?.[1]) return [];
         const number = Number(match[1]);
-        return [stat(join(dir, 'logs', name)).then((info) => ({ number, mtimeMs: info.mtimeMs }))];
+        return [stat(join(dir, 'logs', name)).then(info => ({ number, mtimeMs: info.mtimeMs }))];
       }),
     );
     return { dir, texts, iterationLogs: logs.sort((a, b) => a.number - b.number) };
