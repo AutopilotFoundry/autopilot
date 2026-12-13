@@ -11,7 +11,14 @@ export function AutopilotMark({ size = 24 }: { size?: number }) {
       </defs>
       <rect width="100" height="100" rx="24" fill="url(#autopilot-fire)" />
       <path d="M50 14 L86 84 L69 84 L50 46 L31 84 L14 84 Z" fill="#0a0a0d" />
-      <path d="M41 79 L50 70 L59 79" fill="none" stroke="#0a0a0d" strokeWidth="7" strokeLinecap="square" strokeOpacity="0.45" />
+      <path
+        d="M41 79 L50 70 L59 79"
+        fill="none"
+        stroke="#0a0a0d"
+        strokeWidth="7"
+        strokeLinecap="square"
+        strokeOpacity="0.45"
+      />
     </svg>
   );
 }

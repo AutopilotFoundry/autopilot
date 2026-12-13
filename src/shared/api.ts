@@ -1,18 +1,18 @@
-import type { Check, ProjectConfig } from './project-config';
-import type { ProjectReport, ReportRange } from './report';
 import type {
   AgentEvent,
   AgentNote,
-  NoteScope,
   IterationOutcome,
   IterationRecord,
   LoopEvent,
   LoopFileKey,
   LoopLogLine,
   LoopStatus,
+  NoteScope,
   SteerMode,
   StopMode,
 } from './loop';
+import type { Check, ProjectConfig } from './project-config';
+import type { ProjectReport, ReportRange } from './report';
 
 export interface ProjectSummary {
   id: string;
@@ -164,12 +164,24 @@ export interface ApiContract {
   'projects.inspectFolder': { input: { path: string }; output: FolderInspection };
   'projects.create': { input: CreateProjectInput; output: ProjectSummary };
   'projects.attach': { input: { rootDir: string }; output: ProjectSummary };
-  'projects.updateConfig': { input: { projectId: string; config: ProjectConfig }; output: ProjectDetails };
+  'projects.updateConfig': {
+    input: { projectId: string; config: ProjectConfig };
+    output: ProjectDetails;
+  };
   // purge: вместе с проектом в корзину уходит его папка .autopilot
   'projects.remove': { input: { projectId: string; purge: boolean }; output: null };
-  'projects.previewLegacy': { input: { sourceDir: string; rootDir: string }; output: LegacyImportPreview };
-  'projects.importLegacy': { input: { sourceDir: string; rootDir: string }; output: ProjectSummary };
-  'projects.defaultPrompts': { input: null; output: { prompt: string; fixPrompt: string; backlog: string } };
+  'projects.previewLegacy': {
+    input: { sourceDir: string; rootDir: string };
+    output: LegacyImportPreview;
+  };
+  'projects.importLegacy': {
+    input: { sourceDir: string; rootDir: string };
+    output: ProjectSummary;
+  };
+  'projects.defaultPrompts': {
+    input: null;
+    output: { prompt: string; fixPrompt: string; backlog: string };
+  };
   'loop.start': { input: { projectId: string; allowDirty: boolean }; output: LoopStatus };
   'loop.stop': { input: { projectId: string; mode: StopMode }; output: LoopStatus };
   'loop.cancelStop': { input: { projectId: string }; output: LoopStatus };
@@ -179,19 +191,31 @@ export interface ApiContract {
   // Поправить агента на ходу: сессия останавливается и продолжается с указанием человека
   'loop.steer': { input: { projectId: string; text: string; mode: SteerMode }; output: LoopStatus };
   'notes.list': { input: { projectId: string }; output: AgentNote[] };
-  'notes.add': { input: { projectId: string; text: string; scope: NoteScope }; output: AgentNote[] };
+  'notes.add': {
+    input: { projectId: string; text: string; scope: NoteScope };
+    output: AgentNote[];
+  };
   'notes.remove': { input: { projectId: string; noteId: string }; output: AgentNote[] };
   'loop.log': { input: { projectId: string; limit: number }; output: LoopLogLine[] };
   'loop.workingTree': { input: { projectId: string }; output: RepoTreeState[] };
   'loop.discardDirty': { input: { projectId: string }; output: RepoTreeState[] };
-  'iterations.list': { input: { projectId: string; limit: number; before: number | null }; output: IterationRecord[] };
+  'iterations.list': {
+    input: { projectId: string; limit: number; before: number | null };
+    output: IterationRecord[];
+  };
   // Страница истории с фильтром по итогу и поиском по задаче, коммитам и номеру — по всей истории, а не по загруженному
   'iterations.page': { input: IterationPageQuery; output: IterationRecord[] };
   // Число итераций по итогам: счётчики фильтров истории
   'iterations.counts': { input: { projectId: string }; output: IterationCounts };
   'iterations.events': { input: { iterationId: string }; output: AgentEvent[] };
-  'iterations.stats': { input: { projectId: string; sinceHours: number | null }; output: StatsSummary };
-  'files.read': { input: { projectId: string; key: LoopFileKey }; output: { content: string; mtimeMs: number | null } };
+  'iterations.stats': {
+    input: { projectId: string; sinceHours: number | null };
+    output: StatsSummary;
+  };
+  'files.read': {
+    input: { projectId: string; key: LoopFileKey };
+    output: { content: string; mtimeMs: number | null };
+  };
   'files.write': {
     input: { projectId: string; key: LoopFileKey; content: string; baseMtimeMs: number | null };
     output: { mtimeMs: number };
@@ -200,13 +224,23 @@ export interface ApiContract {
   'reports.summarize': { input: { projectId: string; range: ReportRange }; output: ProjectReport };
   'reports.markSeen': { input: { projectId: string; to: string }; output: null };
   'iterations.diff': { input: { iterationId: string }; output: IterationDiff[] };
-  'iterations.patch': { input: { iterationId: string; sha: string }; output: { patch: string; truncated: boolean } };
+  'iterations.patch': {
+    input: { iterationId: string; sha: string };
+    output: { patch: string; truncated: boolean };
+  };
   'iterations.review': {
-    input: { iterationId: string; decision: 'accepted' | 'changes' | 'reverted' | 'resume-failed'; comment: string | null };
+    input: {
+      iterationId: string;
+      decision: 'accepted' | 'changes' | 'reverted' | 'resume-failed';
+      comment: string | null;
+    };
     output: { record: IterationRecord; note: string };
   };
   'files.stats': { input: { projectId: string }; output: PromptStats };
-  'files.compact': { input: { projectId: string; key: 'decisions' | 'analysis' }; output: { before: number; after: number; backup: string } };
+  'files.compact': {
+    input: { projectId: string; key: 'decisions' | 'analysis' };
+    output: { before: number; after: number; backup: string };
+  };
   'analytics.project': { input: { projectId: string; days: number }; output: ProjectAnalytics };
   'app.setTelegramToken': { input: { token: string | null }; output: AppSettings };
   'app.sendDigestNow': { input: null; output: { sent: number } };

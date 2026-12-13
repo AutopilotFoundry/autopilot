@@ -1,6 +1,7 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
 import { z } from 'zod';
+
 import type { DetectedRepo, FolderInspection } from '@shared/api';
 import type { Check } from '@shared/project-config';
 
@@ -15,7 +16,15 @@ const packageSchema = z.object({
   exports: z.unknown().optional(),
 });
 
-const ESLINT_CONFIGS = ['eslint.config.js', 'eslint.config.mjs', 'eslint.config.cjs', 'eslint.config.ts', '.eslintrc.js', '.eslintrc.cjs', '.eslintrc.json'];
+const ESLINT_CONFIGS = [
+  'eslint.config.js',
+  'eslint.config.mjs',
+  'eslint.config.cjs',
+  'eslint.config.ts',
+  '.eslintrc.js',
+  '.eslintrc.cjs',
+  '.eslintrc.json',
+];
 
 async function exists(path: string): Promise<boolean> {
   try {
@@ -40,7 +49,7 @@ export class FolderInspector implements FolderInspectorPort {
 
   public async inspect(path: string): Promise<FolderInspection> {
     const inspection = await this.scan(path);
-    return { ...inspection, repos: inspection.repos.map((repo) => this.withSuggestions(repo)) };
+    return { ...inspection, repos: inspection.repos.map(repo => this.withSuggestions(repo)) };
   }
 
   public async inspectRepo(rootDir: string, dir: string): Promise<DetectedRepo> {
@@ -49,10 +58,16 @@ export class FolderInspector implements FolderInspectorPort {
 
   private withSuggestions(repo: RepoFacts): DetectedRepo {
     const suggestion = suggestChecks(repo);
-    return { ...repo, suggestedChecks: suggestion.checks, suggestedRebuild: suggestion.rebuildCommand ?? null };
+    return {
+      ...repo,
+      suggestedChecks: suggestion.checks,
+      suggestedRebuild: suggestion.rebuildCommand ?? null,
+    };
   }
 
-  private async scan(path: string): Promise<Omit<FolderInspection, 'repos'> & { repos: RepoFacts[] }> {
+  private async scan(
+    path: string,
+  ): Promise<Omit<FolderInspection, 'repos'> & { repos: RepoFacts[] }> {
     if (!(await exists(path))) {
       return { path, exists: false, isGitRepo: false, hasLoopConfig: false, repos: [] };
     }
@@ -61,9 +76,12 @@ export class FolderInspector implements FolderInspectorPort {
     if (isGitRepo) repos.push(await this.facts(path, path));
     else {
       const entries = await readdir(path, { withFileTypes: true });
-      const dirs = entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules');
+      const dirs = entries.filter(
+        entry =>
+          entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules',
+      );
       const found = await Promise.all(
-        dirs.map(async (entry) => {
+        dirs.map(async entry => {
           const dir = join(path, entry.name);
           return (await exists(join(dir, '.git'))) ? this.facts(path, dir) : null;
         }),
@@ -77,13 +95,15 @@ export class FolderInspector implements FolderInspectorPort {
     const pkgPath = join(dir, 'package.json');
     const hasPackageJson = await exists(pkgPath);
     // Битый package.json не мешает подключить репозиторий: проверки просто не подберутся
-    const pkg = hasPackageJson ? packageSchema.safeParse(await readFile(pkgPath, 'utf8').then(parseJson)) : null;
-    const scripts = pkg?.success ? pkg.data.scripts ?? {} : {};
+    const pkg = hasPackageJson
+      ? packageSchema.safeParse(await readFile(pkgPath, 'utf8').then(parseJson))
+      : null;
+    const scripts = pkg?.success ? (pkg.data.scripts ?? {}) : {};
     const [hasTsconfig, hasAppTsconfig, hasSrc, eslintFound] = await Promise.all([
       exists(join(dir, 'tsconfig.json')),
       exists(join(dir, 'tsconfig.app.json')),
       exists(join(dir, 'src')),
-      Promise.all(ESLINT_CONFIGS.map((name) => exists(join(dir, name)))),
+      Promise.all(ESLINT_CONFIGS.map(name => exists(join(dir, name)))),
     ]);
     const isLibrary =
       pkg?.success === true &&
@@ -108,12 +128,20 @@ export class FolderInspector implements FolderInspectorPort {
 export function suggestChecks(repo: RepoFacts): { checks: Check[]; rebuildCommand?: string } {
   const checks: Check[] = [];
   const lintTarget = repo.hasSrc ? 'src' : '.';
-  if (repo.scripts.includes('typecheck')) checks.push({ kind: 'command', name: 'typecheck', command: 'npm run -s typecheck' });
+  if (repo.scripts.includes('typecheck'))
+    checks.push({ kind: 'command', name: 'typecheck', command: 'npm run -s typecheck' });
   else if (repo.hasAppTsconfig) {
-    checks.push({ kind: 'ratchet', name: 'tsc', command: 'npx tsc --noEmit -p tsconfig.app.json', countPattern: 'error TS' });
-  } else if (repo.hasTsconfig) checks.push({ kind: 'command', name: 'tsc', command: 'npx tsc --noEmit -p tsconfig.json' });
+    checks.push({
+      kind: 'ratchet',
+      name: 'tsc',
+      command: 'npx tsc --noEmit -p tsconfig.app.json',
+      countPattern: 'error TS',
+    });
+  } else if (repo.hasTsconfig)
+    checks.push({ kind: 'command', name: 'tsc', command: 'npx tsc --noEmit -p tsconfig.json' });
   const hasBuild = repo.scripts.includes('build');
-  if (repo.suggestedKind === 'lib' && hasBuild) checks.push({ kind: 'command', name: 'build', command: 'npm run -s build' });
+  if (repo.suggestedKind === 'lib' && hasBuild)
+    checks.push({ kind: 'command', name: 'build', command: 'npm run -s build' });
   if (repo.hasEslint) {
     checks.push(
       repo.hasAppTsconfig
@@ -127,7 +155,9 @@ export function suggestChecks(repo: RepoFacts): { checks: Check[]; rebuildComman
         : { kind: 'command', name: 'eslint', command: `npx eslint ${lintTarget} --max-warnings 0` },
     );
   }
-  return repo.suggestedKind === 'lib' && hasBuild ? { checks, rebuildCommand: 'npm run -s build' } : { checks };
+  return repo.suggestedKind === 'lib' && hasBuild
+    ? { checks, rebuildCommand: 'npm run -s build' }
+    : { checks };
 }
 
 function parseJson(text: string): unknown {

@@ -105,7 +105,8 @@ export interface IterationRecord {
 }
 
 // Разобранная строка потока stream-json агента
-export type AgentEventKind = 'text' | 'tool' | 'tool-result' | 'system' | 'result' | 'stderr' | 'loop';
+export type AgentEventKind =
+  'text' | 'tool' | 'tool-result' | 'system' | 'result' | 'stderr' | 'loop';
 
 export interface AgentEvent {
   seq: number;

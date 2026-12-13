@@ -25,25 +25,52 @@ export class CustomRunner implements AgentRunnerPort {
   }
 
   public run(request: AgentSessionRequest): Promise<AgentSessionResult> {
-    const args = [...this.agent.args.map((arg) => this.substitute(arg, request.model, request.effort, request.cwd)), ...request.extraArgs];
-    return runCliSession(this.processes, { binary: this.agent.command, args, input: request.prompt, parser: (emit) => new PlainTextParser(emit) }, request);
+    const args = [
+      ...this.agent.args.map(arg =>
+        this.substitute(arg, request.model, request.effort, request.cwd),
+      ),
+      ...request.extraArgs,
+    ];
+    return runCliSession(
+      this.processes,
+      {
+        binary: this.agent.command,
+        args,
+        input: request.prompt,
+        parser: emit => new PlainTextParser(emit),
+      },
+      request,
+    );
   }
 
   public async probe(model: string, cwd: string): Promise<string> {
-    const args = this.agent.args.map((arg) => this.substitute(arg, model, 'low', cwd));
-    const result = await this.processes.run(this.agent.command, args, { cwd, input: 'Ответь одним словом: ok', timeoutMs: 120_000 });
+    const args = this.agent.args.map(arg => this.substitute(arg, model, 'low', cwd));
+    const result = await this.processes.run(this.agent.command, args, {
+      cwd,
+      input: 'Ответь одним словом: ok',
+      timeoutMs: 120_000,
+    });
     return result.output;
   }
 
   public async complete(request: CompletionRequest): Promise<CompletionResult> {
-    const args = this.agent.args.map((arg) => this.substitute(arg, request.model, request.effort, request.cwd));
-    const result = await this.processes.run(this.agent.command, args, { cwd: request.cwd, input: request.prompt, timeoutMs: 180_000 });
+    const args = this.agent.args.map(arg =>
+      this.substitute(arg, request.model, request.effort, request.cwd),
+    );
+    const result = await this.processes.run(this.agent.command, args, {
+      cwd: request.cwd,
+      input: request.prompt,
+      timeoutMs: 180_000,
+    });
     return { text: result.output.trim(), costUsd: null };
   }
 
   // Свой CLI может не знать --version: агент считается найденным, если команда запускается
   public async version(): Promise<string | null> {
-    const result = await this.processes.run(this.agent.command, ['--version'], { cwd: process.cwd(), timeoutMs: 15_000 });
+    const result = await this.processes.run(this.agent.command, ['--version'], {
+      cwd: process.cwd(),
+      timeoutMs: 15_000,
+    });
     return result.code === null ? null : result.output.trim().split('\n')[0] || this.agent.command;
   }
 
@@ -60,8 +87,16 @@ class PlainTextParser implements AgentOutputParser {
   private readonly lines: LineBuffer;
 
   public constructor(emit: (event: AgentEvent) => void) {
-    this.lines = new LineBuffer((line) => {
-      if (line.trim()) emit({ seq: 0, at: new Date().toISOString(), kind: 'text', text: clip(line), tool: null, isError: false });
+    this.lines = new LineBuffer(line => {
+      if (line.trim())
+        emit({
+          seq: 0,
+          at: new Date().toISOString(),
+          kind: 'text',
+          text: clip(line),
+          tool: null,
+          isError: false,
+        });
     });
   }
 

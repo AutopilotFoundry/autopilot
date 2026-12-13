@@ -1,21 +1,29 @@
-import { createHashHistory, createRootRoute, createRoute, createRouter, Outlet } from '@tanstack/react-router';
+import {
+  createHashHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+} from '@tanstack/react-router';
 import { z } from 'zod';
+
 import { LOOP_FILE_KEYS } from '@shared/loop';
+import { reportRangeSchema } from '@shared/report';
+
 import { Shell } from './components/shell';
 import { useTheme } from './lib/use-theme';
+import { AnalyticsScreen } from './screens/analytics';
 import { AppSettingsScreen } from './screens/app-settings';
 import { BacklogScreen } from './screens/backlog';
 import { FilesScreen } from './screens/files';
 import { HomeScreen } from './screens/home';
-import { MiniScreen } from './screens/mini';
 import { ImportLegacyScreen } from './screens/import-legacy';
+import { MiniScreen } from './screens/mini';
 import { NewProjectScreen } from './screens/new-project';
 import { OverviewScreen } from './screens/overview';
 import { ProjectLayout } from './screens/project-layout';
 import { ProjectSettingsScreen } from './screens/project-settings';
 import { ReportScreen } from './screens/report';
-import { AnalyticsScreen } from './screens/analytics';
-import { reportRangeSchema } from '@shared/report';
 
 // Корень применяет тему из настроек ко всем окнам: основному и мини
 function Root() {
@@ -27,11 +35,23 @@ const rootRoute = createRootRoute({ component: Root });
 
 // Основные экраны живут в оболочке с боковой панелью; мини-окно — отдельно, без неё
 const appRoute = createRoute({ getParentRoute: () => rootRoute, id: '_app', component: Shell });
-const miniRoute = createRoute({ getParentRoute: () => rootRoute, path: '/mini', component: MiniScreen });
+const miniRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/mini',
+  component: MiniScreen,
+});
 
 const homeRoute = createRoute({ getParentRoute: () => appRoute, path: '/', component: HomeScreen });
-const newRoute = createRoute({ getParentRoute: () => appRoute, path: '/new', component: NewProjectScreen });
-const importRoute = createRoute({ getParentRoute: () => appRoute, path: '/import', component: ImportLegacyScreen });
+const newRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/new',
+  component: NewProjectScreen,
+});
+const importRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/import',
+  component: ImportLegacyScreen,
+});
 const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/settings',
@@ -52,7 +72,11 @@ export const overviewRoute = createRoute({
   validateSearch: z.object({ iteration: z.string().optional() }),
 });
 
-export const backlogRoute = createRoute({ getParentRoute: () => projectRoute, path: '/backlog', component: BacklogScreen });
+export const backlogRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: '/backlog',
+  component: BacklogScreen,
+});
 
 export const filesRoute = createRoute({
   getParentRoute: () => projectRoute,
@@ -68,7 +92,11 @@ export const reportRoute = createRoute({
   validateSearch: z.object({ range: reportRangeSchema.optional() }),
 });
 
-export const analyticsRoute = createRoute({ getParentRoute: () => projectRoute, path: '/analytics', component: AnalyticsScreen });
+export const analyticsRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: '/analytics',
+  component: AnalyticsScreen,
+});
 
 export const projectSettingsRoute = createRoute({
   getParentRoute: () => projectRoute,
@@ -83,12 +111,23 @@ const routeTree = rootRoute.addChildren([
     newRoute,
     importRoute,
     settingsRoute,
-    projectRoute.addChildren([overviewRoute, reportRoute, analyticsRoute, backlogRoute, filesRoute, projectSettingsRoute]),
+    projectRoute.addChildren([
+      overviewRoute,
+      reportRoute,
+      analyticsRoute,
+      backlogRoute,
+      filesRoute,
+      projectSettingsRoute,
+    ]),
   ]),
   miniRoute,
 ]);
 
-export const router = createRouter({ routeTree, history: createHashHistory(), defaultNotFoundComponent: () => <Outlet /> });
+export const router = createRouter({
+  routeTree,
+  history: createHashHistory(),
+  defaultNotFoundComponent: () => <Outlet />,
+});
 
 declare module '@tanstack/react-router' {
   interface Register {

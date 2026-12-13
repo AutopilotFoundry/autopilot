@@ -1,7 +1,11 @@
 import type { AgentEvent } from '@shared/loop';
 
 import type { ProcessRunner } from '../../../../platform/process/process-runner';
-import type { AgentSessionRequest, AgentSessionResult } from '../../application/ports/agent-runner.port';
+import type {
+  AgentSessionRequest,
+  AgentSessionResult,
+} from '../../application/ports/agent-runner.port';
+
 import { AgentLogWriter } from './agent-log';
 
 // Разборщик вывода агента: получает куски stdout, отдаёт события и, если агент его сообщает, расход
@@ -24,7 +28,11 @@ export interface CliSession {
 }
 
 // Общий запуск сессии любого CLI агента: события в окно и в лог, stderr отдельными событиями, итог для цикла
-export async function runCliSession(processes: ProcessRunner, session: CliSession, request: AgentSessionRequest): Promise<AgentSessionResult> {
+export async function runCliSession(
+  processes: ProcessRunner,
+  session: CliSession,
+  request: AgentSessionRequest,
+): Promise<AgentSessionResult> {
   const log = await AgentLogWriter.open(request.logPath);
   let seq = 0;
   const emit = (event: AgentEvent): void => {
@@ -44,20 +52,36 @@ export async function runCliSession(processes: ProcessRunner, session: CliSessio
     timeoutMs: request.timeoutMs,
     signal: AbortSignal.any([request.signal, exitStop.signal]),
     onSpawn: request.onSpawn,
-    onStdout: (chunk) => {
+    onStdout: chunk => {
       parser.push(chunk);
-      if (parser.finished && exitTimer === null) exitTimer = setTimeout(() => exitStop.abort(), EXIT_GRACE_MS);
+      if (parser.finished && exitTimer === null)
+        exitTimer = setTimeout(() => exitStop.abort(), EXIT_GRACE_MS);
     },
-    onStderr: (chunk) => {
+    onStderr: chunk => {
       const text = chunk.trim();
-      if (text) emit({ seq: 0, at: new Date().toISOString(), kind: 'stderr', text: clip(text), tool: null, isError: true });
+      if (text)
+        emit({
+          seq: 0,
+          at: new Date().toISOString(),
+          kind: 'stderr',
+          text: clip(text),
+          tool: null,
+          isError: true,
+        });
     },
   });
   if (exitTimer !== null) clearTimeout(exitTimer);
   const hungOnExit = exitStop.signal.aborted && !request.signal.aborted;
   if (hungOnExit) {
     const text = `Процесс не вышел за ${EXIT_GRACE_MS / 1000} с после итога и остановлен`;
-    emit({ seq: 0, at: new Date().toISOString(), kind: 'system', text, tool: null, isError: false });
+    emit({
+      seq: 0,
+      at: new Date().toISOString(),
+      kind: 'system',
+      text,
+      tool: null,
+      isError: false,
+    });
   }
   parser.flush();
   await log.close();

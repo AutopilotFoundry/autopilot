@@ -8,12 +8,32 @@ const REQUEST_TIMEOUT_MS = 15_000;
 export const POLL_TIMEOUT_SEC = 25;
 export const MESSAGE_LIMIT = 4000;
 
-const userSchema = z.object({ id: z.number(), username: z.string().optional(), first_name: z.string().optional() });
+const userSchema = z.object({
+  id: z.number(),
+  username: z.string().optional(),
+  first_name: z.string().optional(),
+});
 const chatSchema = z.object({ id: z.number(), type: z.string() });
-const messageSchema = z.object({ message_id: z.number(), date: z.number(), chat: chatSchema, from: userSchema.optional(), text: z.string().optional() });
-const callbackSchema = z.object({ id: z.string(), from: userSchema, data: z.string().optional(), message: messageSchema.optional() });
-const updateSchema = z.object({ update_id: z.number(), message: messageSchema.optional(), callback_query: callbackSchema.optional() });
-const envelope = <T extends z.ZodTypeAny>(result: T) => z.object({ ok: z.boolean(), result: result.optional(), description: z.string().optional() });
+const messageSchema = z.object({
+  message_id: z.number(),
+  date: z.number(),
+  chat: chatSchema,
+  from: userSchema.optional(),
+  text: z.string().optional(),
+});
+const callbackSchema = z.object({
+  id: z.string(),
+  from: userSchema,
+  data: z.string().optional(),
+  message: messageSchema.optional(),
+});
+const updateSchema = z.object({
+  update_id: z.number(),
+  message: messageSchema.optional(),
+  callback_query: callbackSchema.optional(),
+});
+const envelope = <T extends z.ZodTypeAny>(result: T) =>
+  z.object({ ok: z.boolean(), result: result.optional(), description: z.string().optional() });
 
 export type TelegramUpdate = z.infer<typeof updateSchema>;
 export type TelegramMessage = z.infer<typeof messageSchema>;
@@ -50,26 +70,52 @@ export class TelegramClient {
   }
 
   public updates(token: string, offset: number, signal: AbortSignal): Promise<TelegramUpdate[]> {
-    return this.call(token, 'getUpdates', { offset, timeout: POLL_TIMEOUT_SEC, allowed_updates: ['message', 'callback_query'] }, z.array(updateSchema), {
-      signal: AbortSignal.any([signal, AbortSignal.timeout((POLL_TIMEOUT_SEC + 10) * 1000)]),
-    });
+    return this.call(
+      token,
+      'getUpdates',
+      { offset, timeout: POLL_TIMEOUT_SEC, allowed_updates: ['message', 'callback_query'] },
+      z.array(updateSchema),
+      {
+        signal: AbortSignal.any([signal, AbortSignal.timeout((POLL_TIMEOUT_SEC + 10) * 1000)]),
+      },
+    );
   }
 
   // Возвращает номер сообщения: по нему бот потом правит или убирает свою панель
   public async send(token: string, chatId: string, message: OutgoingMessage): Promise<number> {
-    const sent = await this.call(token, 'sendMessage', { chat_id: chatId, ...this.body(message) }, messageSchema);
+    const sent = await this.call(
+      token,
+      'sendMessage',
+      { chat_id: chatId, ...this.body(message) },
+      messageSchema,
+    );
     return sent.message_id;
   }
 
   // Сообщения старше двух суток Telegram удалить не даёт: такие остаются, это не ошибка для бота
   public async remove(token: string, chatId: string, messageId: number): Promise<void> {
-    await this.call(token, 'deleteMessage', { chat_id: chatId, message_id: messageId }, z.unknown()).catch(() => undefined);
+    await this.call(
+      token,
+      'deleteMessage',
+      { chat_id: chatId, message_id: messageId },
+      z.unknown(),
+    ).catch(() => undefined);
   }
 
   // Правка сообщения с кнопками: карточка проекта обновляется на месте, а не плодит новые
-  public async edit(token: string, chatId: string, messageId: number, message: OutgoingMessage): Promise<void> {
+  public async edit(
+    token: string,
+    chatId: string,
+    messageId: number,
+    message: OutgoingMessage,
+  ): Promise<void> {
     try {
-      await this.call(token, 'editMessageText', { chat_id: chatId, message_id: messageId, ...this.body(message) }, z.unknown());
+      await this.call(
+        token,
+        'editMessageText',
+        { chat_id: chatId, message_id: messageId, ...this.body(message) },
+        z.unknown(),
+      );
     } catch (error) {
       // Тот же текст и кнопки: Telegram отвечает ошибкой, хотя показывать нечего нового
       if (error instanceof TelegramApiError && error.message.includes('not modified')) return;
@@ -78,24 +124,58 @@ export class TelegramClient {
   }
 
   public async answerCallback(token: string, callbackId: string, text?: string): Promise<void> {
-    await this.call(token, 'answerCallbackQuery', { callback_query_id: callbackId, ...(text ? { text } : {}) }, z.unknown());
+    await this.call(
+      token,
+      'answerCallbackQuery',
+      { callback_query_id: callbackId, ...(text ? { text } : {}) },
+      z.unknown(),
+    );
   }
 
-  public async setCommands(token: string, commands: { command: string; description: string }[]): Promise<void> {
+  public async setCommands(
+    token: string,
+    commands: { command: string; description: string }[],
+  ): Promise<void> {
     await this.call(token, 'setMyCommands', { commands }, z.unknown());
   }
 
   private body(message: OutgoingMessage): Record<string, unknown> {
     return {
-      text: message.text.length > MESSAGE_LIMIT ? `${message.text.slice(0, MESSAGE_LIMIT)}…` : message.text,
+      text:
+        message.text.length > MESSAGE_LIMIT
+          ? `${message.text.slice(0, MESSAGE_LIMIT)}…`
+          : message.text,
       parse_mode: 'HTML',
       disable_web_page_preview: true,
-      ...(message.buttons ? { reply_markup: { inline_keyboard: message.buttons.map((row) => row.map((button) => ({ text: button.text, callback_data: button.data }))) } } : {}),
-      ...(message.keyboard ? { reply_markup: { keyboard: message.keyboard.map((row) => row.map((text) => ({ text }))), resize_keyboard: true, is_persistent: true, ...(message.placeholder ? { input_field_placeholder: message.placeholder } : {}) } } : {}),
+      ...(message.buttons
+        ? {
+            reply_markup: {
+              inline_keyboard: message.buttons.map(row =>
+                row.map(button => ({ text: button.text, callback_data: button.data })),
+              ),
+            },
+          }
+        : {}),
+      ...(message.keyboard
+        ? {
+            reply_markup: {
+              keyboard: message.keyboard.map(row => row.map(text => ({ text }))),
+              resize_keyboard: true,
+              is_persistent: true,
+              ...(message.placeholder ? { input_field_placeholder: message.placeholder } : {}),
+            },
+          }
+        : {}),
     };
   }
 
-  private async call<T extends z.ZodTypeAny>(token: string, method: string, body: unknown, result: T, options: { signal?: AbortSignal } = {}): Promise<z.infer<T>> {
+  private async call<T extends z.ZodTypeAny>(
+    token: string,
+    method: string,
+    body: unknown,
+    result: T,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<z.infer<T>> {
     const response = await fetch(`${API}/bot${token}/${method}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -103,8 +183,13 @@ export class TelegramClient {
       signal: options.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     const parsed = envelope(result).safeParse(await response.json().catch(() => null));
-    if (!parsed.success) throw new TelegramApiError(response.status, `Telegram ${method}: неожиданный ответ`);
-    if (!parsed.data.ok) throw new TelegramApiError(response.status, `Telegram ${method}: ${parsed.data.description ?? response.status}`);
+    if (!parsed.success)
+      throw new TelegramApiError(response.status, `Telegram ${method}: неожиданный ответ`);
+    if (!parsed.data.ok)
+      throw new TelegramApiError(
+        response.status,
+        `Telegram ${method}: ${parsed.data.description ?? response.status}`,
+      );
     return parsed.data.result;
   }
 }

@@ -1,6 +1,7 @@
 import type { GitClient } from '../../../platform/git/git.client';
 import type { ProcessRunner } from '../../../platform/process/process-runner';
 import type { BranchPolicy } from '../domain/polices/branch.policy';
+
 import type { RepoHead } from './verification.service';
 
 const REBUILD_TIMEOUT_MS = 20 * 60_000;
@@ -19,7 +20,12 @@ export class RollbackService {
   ) {}
 
   // label отличает откаты одной итерации (поправки с откатом): ветка каждого своя и не затирает прежнюю
-  public async rollback(heads: RepoHead[], branch: string | null, iteration: number, label: string | null = null): Promise<RollbackReport> {
+  public async rollback(
+    heads: RepoHead[],
+    branch: string | null,
+    iteration: number,
+    label: string | null = null,
+  ): Promise<RollbackReport> {
     const notes: string[] = [];
     let failedBranch: string | null = null;
     for (const entry of heads) {
@@ -30,7 +36,10 @@ export class RollbackService {
         notes.push(`${entry.repo.name}: коммиты откатенной итерации в ветке ${failedBranch}`);
       }
       if ((await this.git.dirtyFiles(entry.dir)).length > 0) {
-        await this.git.stash(entry.dir, `autopilot: итерация ${iteration} откатена${label ? ` (${label})` : ''}`);
+        await this.git.stash(
+          entry.dir,
+          `autopilot: итерация ${iteration} откатена${label ? ` (${label})` : ''}`,
+        );
         notes.push(`${entry.repo.name}: незакоммиченные правки в git stash`);
       }
       await this.git.resetHard(entry.dir, entry.head);
@@ -39,7 +48,10 @@ export class RollbackService {
     for (const entry of heads) {
       const command = entry.repo.rebuildCommand;
       if (entry.repo.kind !== 'lib' || !command) continue;
-      const result = await this.processes.shell(command, { cwd: entry.dir, timeoutMs: REBUILD_TIMEOUT_MS });
+      const result = await this.processes.shell(command, {
+        cwd: entry.dir,
+        timeoutMs: REBUILD_TIMEOUT_MS,
+      });
       if (result.code !== 0) notes.push(`${entry.repo.name}: пересборка после отката не прошла`);
     }
     return { failedBranch, notes };

@@ -1,12 +1,24 @@
-import { useState } from 'react';
 import { Link, Outlet, useParams } from '@tanstack/react-router';
-import { CircleStop, FastForward, FolderOpen, Lightbulb, MessageSquareReply, Play, SkipForward, Terminal, Undo2 } from 'lucide-react';
+import {
+  CircleStop,
+  FastForward,
+  FolderOpen,
+  Lightbulb,
+  MessageSquareReply,
+  Play,
+  SkipForward,
+  Terminal,
+  Undo2,
+} from 'lucide-react';
+import { useState } from 'react';
+
 import type { ProjectDetails } from '@shared/api';
 import type { LoopStatus, SteerMode } from '@shared/loop';
+
 import { ConfirmDialog } from '../components/confirm';
 import { OutcomeMark, PhaseDot } from '../components/marks';
 import { Banner, Button, IconButton, Textarea } from '../components/ui';
-import { call, ApiError, errorText } from '../lib/api';
+import { ApiError, call, errorText } from '../lib/api';
 import { duration, shortPath, time } from '../lib/format';
 import { keys, useAction, useProject, useWorkingTree } from '../lib/queries';
 import { useNow } from '../lib/use-now';
@@ -41,28 +53,32 @@ export function ProjectLayout() {
       <header className="drag shrink-0 border-b border-line bg-surface px-8 pt-3.5">
         <div className="flex items-start justify-between gap-6">
           <div className="min-w-0">
-            <h1 className="truncate text-[19px] font-semibold tracking-[-0.015em]">{details.name}</h1>
+            <h1 className="truncate text-[19px] font-semibold tracking-[-0.015em]">
+              {details.name}
+            </h1>
             <button
               type="button"
               onClick={() => void call('app.openPath', { path: details.rootDir })}
-              className="no-drag mt-0.5 inline-flex max-w-full items-center gap-1.5 truncate font-mono text-[12px] text-text-3 transition-colors hover:text-text-2"
-            >
+              className="no-drag mt-0.5 inline-flex max-w-full items-center gap-1.5 truncate font-mono text-[12px] text-text-3 transition-colors hover:text-text-2">
               <FolderOpen className="size-3.5 shrink-0" aria-hidden />
               {shortPath(details.rootDir)}
             </button>
           </div>
-          <LoopControls projectId={projectId} status={details.status} disabled={details.config === null} />
+          <LoopControls
+            projectId={projectId}
+            status={details.status}
+            disabled={details.config === null}
+          />
         </div>
         <Instrument details={details} />
         <nav className="no-drag -mb-px flex gap-1" aria-label="Разделы проекта">
-          {TABS.map((tab) => (
+          {TABS.map(tab => (
             <Link
               key={tab.to}
               to={tab.to}
               params={{ projectId }}
               activeOptions={{ exact: tab.exact, includeSearch: false }}
-              className="border-b-2 border-transparent px-3 pt-1 pb-2.5 text-[13.5px] font-medium text-text-3 transition-colors hover:text-text data-[status=active]:border-ink data-[status=active]:text-text"
-            >
+              className="border-b-2 border-transparent px-3 pt-1 pb-2.5 text-[13.5px] font-medium text-text-3 transition-colors hover:text-text data-[status=active]:border-ink data-[status=active]:text-text">
               {tab.label}
             </Link>
           ))}
@@ -90,7 +106,9 @@ function Instrument({ details }: { details: ProjectDetails }) {
   const meta = PHASE[status.phase];
   const resumeIn = status.resumeAt ? new Date(status.resumeAt).getTime() - now : null;
   const stopped = status.phase === 'stopped';
-  const task = stopped ? details.nextTask : (status.task ?? (isBusy(status.phase) ? 'Планирование задач' : null));
+  const task = stopped
+    ? details.nextTask
+    : (status.task ?? (isBusy(status.phase) ? 'Планирование задач' : null));
   return (
     <div className="no-drag mt-4 mb-3 flex min-h-[42px] items-center gap-5 border-y border-line py-2 text-[13px]">
       <div className="flex w-[168px] shrink-0 items-center gap-2.5">
@@ -102,10 +120,16 @@ function Instrument({ details }: { details: ProjectDetails }) {
           <OutcomeMark outcome={last.outcome} size={10} />
           <span className="font-mono tabular">№{last.number}</span>
           <span>{OUTCOME[last.outcome].label}</span>
-          <span className="font-mono text-text-3 tabular">{time(last.finishedAt ?? last.startedAt)}</span>
+          <span className="font-mono text-text-3 tabular">
+            {time(last.finishedAt ?? last.startedAt)}
+          </span>
         </span>
       ) : null}
-      {!stopped && status.iteration ? <span className="shrink-0 border-l border-line pl-5 font-mono text-text-2 tabular">№{status.iteration}</span> : null}
+      {!stopped && status.iteration ? (
+        <span className="shrink-0 border-l border-line pl-5 font-mono text-text-2 tabular">
+          №{status.iteration}
+        </span>
+      ) : null}
       <p className="min-w-0 flex-1 truncate border-l border-line pl-5" title={task ?? undefined}>
         {task ? (
           <>
@@ -113,28 +137,41 @@ function Instrument({ details }: { details: ProjectDetails }) {
             {task}
           </>
         ) : (
-          <span className="text-text-3">{stopped ? (status.message ?? 'бэклог пуст — цикл начнёт с планирования') : ''}</span>
+          <span className="text-text-3">
+            {stopped ? (status.message ?? 'бэклог пуст — цикл начнёт с планирования') : ''}
+          </span>
         )}
       </p>
-      {stopped && status.message && task ? <span className="max-w-[240px] shrink-0 truncate text-text-3" title={status.message}>{status.message}</span> : null}
+      {stopped && status.message && task ? (
+        <span className="max-w-[240px] shrink-0 truncate text-text-3" title={status.message}>
+          {status.message}
+        </span>
+      ) : null}
       {/* Слот команды держит ширину всё время работы цикла: строка не прыгает, когда агент начинает и заканчивает команды */}
       {!stopped ? (
         <span
           className="flex w-[30%] max-w-[380px] min-w-[160px] shrink-0 items-center gap-1.5 border-l border-line pl-5 font-mono text-[12px] text-text-2"
-          title={status.activeTool ? `${status.activeTool.tool}: ${status.activeTool.text}` : undefined}
-        >
+          title={
+            status.activeTool ? `${status.activeTool.tool}: ${status.activeTool.text}` : undefined
+          }>
           {status.activeTool ? (
             <>
               <Terminal className="size-3.5 shrink-0 text-text-3" aria-hidden />
-              <span className="min-w-0 truncate">{status.activeTool.text || status.activeTool.tool}</span>
-              <span className="shrink-0 text-text-3 tabular">· {duration(Math.max(0, now - new Date(status.activeTool.since).getTime()))}</span>
+              <span className="min-w-0 truncate">
+                {status.activeTool.text || status.activeTool.tool}
+              </span>
+              <span className="shrink-0 text-text-3 tabular">
+                · {duration(Math.max(0, now - new Date(status.activeTool.since).getTime()))}
+              </span>
             </>
           ) : null}
         </span>
       ) : null}
       {!stopped ? (
         <dl className="flex shrink-0 items-center gap-4 text-[12px] text-text-3">
-          {status.stopRequested ? <dd className="font-medium text-warn">остановится после итерации</dd> : null}
+          {status.stopRequested ? (
+            <dd className="font-medium text-warn">остановится после итерации</dd>
+          ) : null}
           {resumeIn !== null && resumeIn > 0 ? (
             <div className="flex gap-1">
               <dt>продолжит через</dt>
@@ -149,8 +186,14 @@ function Instrument({ details }: { details: ProjectDetails }) {
               </dd>
             </div>
           ) : null}
-          {status.branch ? <dd className="max-w-[180px] truncate font-mono">{status.branch}</dd> : null}
-          {status.startedAt ? <dd className="min-w-[56px] text-right font-mono text-text-2 tabular">{duration(now - new Date(status.startedAt).getTime())}</dd> : null}
+          {status.branch ? (
+            <dd className="max-w-[180px] truncate font-mono">{status.branch}</dd>
+          ) : null}
+          {status.startedAt ? (
+            <dd className="min-w-[56px] text-right font-mono text-text-2 tabular">
+              {duration(now - new Date(status.startedAt).getTime())}
+            </dd>
+          ) : null}
         </dl>
       ) : null}
     </div>
@@ -158,11 +201,29 @@ function Instrument({ details }: { details: ProjectDetails }) {
 }
 
 const STEER_OPTIONS: { mode: SteerMode; title: string; about: string }[] = [
-  { mode: 'continue', title: 'Продолжить с текущими правками', about: 'Claude продолжит ту же сессию и помнит сделанное; другие агенты начнут заново поверх правок' },
-  { mode: 'revert', title: 'Откатить правки и начать заново', about: 'Коммиты попытки уйдут в отдельную ветку, правки — в git stash; задача начнётся с чистого дерева' },
+  {
+    mode: 'continue',
+    title: 'Продолжить с текущими правками',
+    about:
+      'Claude продолжит ту же сессию и помнит сделанное; другие агенты начнут заново поверх правок',
+  },
+  {
+    mode: 'revert',
+    title: 'Откатить правки и начать заново',
+    about:
+      'Коммиты попытки уйдут в отдельную ветку, правки — в git stash; задача начнётся с чистого дерева',
+  },
 ];
 
-function LoopControls({ projectId, status, disabled }: { projectId: string; status: LoopStatus; disabled: boolean }) {
+function LoopControls({
+  projectId,
+  status,
+  disabled,
+}: {
+  projectId: string;
+  status: LoopStatus;
+  disabled: boolean;
+}) {
   const [hardStop, setHardStop] = useState(false);
   // Чем запускаться после ответа про незакоммиченные правки: циклом или разовым планированием
   const [dirtyPrompt, setDirtyPrompt] = useState<'start' | 'plan' | null>(null);
@@ -194,51 +255,90 @@ function LoopControls({ projectId, status, disabled }: { projectId: string; stat
   };
 
   const active = status.phase !== 'stopped';
-  const pausing = status.phase === 'idle-pause' || status.phase === 'fail-pause' || status.phase === 'waiting-limit';
-  const iterating = status.phase === 'working' || status.phase === 'verifying' || status.phase === 'fixing' || status.phase === 'waiting-limit';
-  const dirtyRepos = tree.data?.filter((repo) => repo.dirty.length > 0) ?? [];
+  const pausing =
+    status.phase === 'idle-pause' ||
+    status.phase === 'fail-pause' ||
+    status.phase === 'waiting-limit';
+  const iterating =
+    status.phase === 'working' ||
+    status.phase === 'verifying' ||
+    status.phase === 'fixing' ||
+    status.phase === 'waiting-limit';
+  const dirtyRepos = tree.data?.filter(repo => repo.dirty.length > 0) ?? [];
 
   return (
     <div className="no-drag flex flex-col items-end gap-2">
       <div className="flex items-center gap-2">
         {!active ? (
           <>
-            <Button icon={Lightbulb} busy={plan.isPending} disabled={disabled} onClick={() => launch('plan', false)} title="Одна сессия планирования: агент допишет задачи в бэклог">
+            <Button
+              icon={Lightbulb}
+              busy={plan.isPending}
+              disabled={disabled}
+              onClick={() => launch('plan', false)}
+              title="Одна сессия планирования: агент допишет задачи в бэклог">
               Спланировать
             </Button>
-            <Button variant="primary" icon={Play} busy={start.isPending} disabled={disabled} onClick={() => launch('start', false)}>
+            <Button
+              variant="primary"
+              icon={Play}
+              busy={start.isPending}
+              disabled={disabled}
+              onClick={() => launch('start', false)}>
               Запустить цикл
             </Button>
           </>
         ) : (
           <>
             {pausing ? (
-              <Button icon={FastForward} busy={skip.isPending} onClick={() => skip.mutate({ projectId })}>
+              <Button
+                icon={FastForward}
+                busy={skip.isPending}
+                onClick={() => skip.mutate({ projectId })}>
                 {status.phase === 'waiting-limit' ? 'Проверить лимит' : 'Пропустить паузу'}
               </Button>
             ) : null}
             {status.stopRequested ? (
               status.phase !== 'stopping' ? (
-                <Button icon={Undo2} busy={cancel.isPending} onClick={() => cancel.mutate({ projectId })}>
+                <Button
+                  icon={Undo2}
+                  busy={cancel.isPending}
+                  onClick={() => cancel.mutate({ projectId })}>
                   Не останавливать
                 </Button>
               ) : null
             ) : (
-              <Button icon={CircleStop} busy={stop.isPending} onClick={() => stop.mutate({ projectId, mode: 'soft' })} title="Текущая итерация доработает до конца">
+              <Button
+                icon={CircleStop}
+                busy={stop.isPending}
+                onClick={() => stop.mutate({ projectId, mode: 'soft' })}
+                title="Текущая итерация доработает до конца">
                 Остановить после итерации
               </Button>
             )}
             {(status.phase === 'working' || status.phase === 'fixing') && !status.stopRequested ? (
-              <Button icon={MessageSquareReply} onClick={() => setSteerOpen(true)} title="Остановить агента на ходу и продолжить его сессию с твоим указанием">
+              <Button
+                icon={MessageSquareReply}
+                onClick={() => setSteerOpen(true)}
+                title="Остановить агента на ходу и продолжить его сессию с твоим указанием">
                 Поправить агента
               </Button>
             ) : null}
             {iterating && status.phase !== 'stopping' ? (
-              <Button icon={SkipForward} onClick={() => setAbortConfirm(true)} title="Оборвать текущую итерацию и откатить её правки, цикл возьмёт следующую">
+              <Button
+                icon={SkipForward}
+                onClick={() => setAbortConfirm(true)}
+                title="Оборвать текущую итерацию и откатить её правки, цикл возьмёт следующую">
                 Прервать итерацию
               </Button>
             ) : null}
-            <IconButton icon={CircleStop} label="Остановить немедленно" disabled={status.phase === 'stopping'} className="text-fail hover:text-fail" onClick={() => setHardStop(true)} />
+            <IconButton
+              icon={CircleStop}
+              label="Остановить немедленно"
+              disabled={status.phase === 'stopping'}
+              className="text-fail hover:text-fail"
+              onClick={() => setHardStop(true)}
+            />
           </>
         )}
       </div>
@@ -251,9 +351,10 @@ function LoopControls({ projectId, status, disabled }: { projectId: string; stat
         <div className="w-[460px] rounded-lg border border-warn/40 bg-warn-soft p-3.5 text-[13px]">
           <p className="font-semibold text-warn">В рабочих папках есть незакоммиченные правки</p>
           <ul className="mt-1.5 space-y-0.5 text-text-2">
-            {dirtyRepos.map((repo) => (
+            {dirtyRepos.map(repo => (
               <li key={repo.repo}>
-                <span className="font-medium text-text">{repo.repo}</span>: {repo.dirty.length} файл(ов)
+                <span className="font-medium text-text">{repo.repo}</span>: {repo.dirty.length}{' '}
+                файл(ов)
               </li>
             ))}
           </ul>
@@ -269,7 +370,11 @@ function LoopControls({ projectId, status, disabled }: { projectId: string; stat
             <Button size="sm" onClick={() => setStashConfirm(true)}>
               Убрать в stash
             </Button>
-            <Button size="sm" variant="primary" busy={start.isPending || plan.isPending} onClick={() => launch(dirtyPrompt, true)}>
+            <Button
+              size="sm"
+              variant="primary"
+              busy={start.isPending || plan.isPending}
+              onClick={() => launch(dirtyPrompt, true)}>
               {dirtyPrompt === 'plan' ? 'Спланировать с правками' : 'Запустить с правками'}
             </Button>
           </div>
@@ -281,19 +386,27 @@ function LoopControls({ projectId, status, disabled }: { projectId: string; stat
         title="Остановить цикл немедленно?"
         confirmLabel="Оставить правки"
         busy={stop.isPending && stop.variables.mode === 'now'}
-        onConfirm={() => stop.mutate({ projectId, mode: 'now' }, { onSettled: () => setHardStop(false) })}
+        onConfirm={() =>
+          stop.mutate({ projectId, mode: 'now' }, { onSettled: () => setHardStop(false) })
+        }
         secondary={
           iterating
             ? {
                 label: 'Откатить итерацию',
                 busy: stop.isPending && stop.variables.mode === 'revert',
-                onClick: () => stop.mutate({ projectId, mode: 'revert' }, { onSettled: () => setHardStop(false) }),
+                onClick: () =>
+                  stop.mutate(
+                    { projectId, mode: 'revert' },
+                    { onSettled: () => setHardStop(false) },
+                  ),
               }
             : undefined
-        }
-      >
-        Сессия агента и проверки прервутся. «Оставить правки» — незакоммиченное останется в рабочих папках: при следующем запуске его можно довести или убрать в stash.
-        {iterating ? ' «Откатить итерацию» — коммиты итерации уйдут в ветку …-failed-N, правки в git stash, бэклог вернётся как был.' : ''}
+        }>
+        Сессия агента и проверки прервутся. «Оставить правки» — незакоммиченное останется в рабочих
+        папках: при следующем запуске его можно довести или убрать в stash.
+        {iterating
+          ? ' «Откатить итерацию» — коммиты итерации уйдут в ветку …-failed-N, правки в git stash, бэклог вернётся как был.'
+          : ''}
       </ConfirmDialog>
       <ConfirmDialog
         open={stashConfirm}
@@ -309,9 +422,9 @@ function LoopControls({ projectId, status, disabled }: { projectId: string; stat
               onSuccess: () => launch(dirtyPrompt ?? 'start', false),
             },
           )
-        }
-      >
-        Правки в {dirtyRepos.map((repo) => repo.repo).join(', ')} сохранятся в stash каждого репозитория, а цикл стартует с чистого дерева.
+        }>
+        Правки в {dirtyRepos.map(repo => repo.repo).join(', ')} сохранятся в stash каждого
+        репозитория, а цикл стартует с чистого дерева.
       </ConfirmDialog>
       <ConfirmDialog
         open={steerOpen}
@@ -332,12 +445,22 @@ function LoopControls({ projectId, status, disabled }: { projectId: string; stat
               },
             },
           )
-        }
-      >
+        }>
         <p>Агент остановится вместе с текущей командой и получит твоё указание.</p>
-        <Textarea aria-label="Указание агенту" className="mt-3" rows={4} autoFocus placeholder="Например: 200 ботов не надо, хватит 100" value={steerText} onChange={(event) => setSteerText(event.target.value)} />
-        <div className="mt-3 flex flex-col gap-2" role="radiogroup" aria-label="Что делать с правками итерации">
-          {STEER_OPTIONS.map((option) => (
+        <Textarea
+          aria-label="Указание агенту"
+          className="mt-3"
+          rows={4}
+          autoFocus
+          placeholder="Например: 200 ботов не надо, хватит 100"
+          value={steerText}
+          onChange={event => setSteerText(event.target.value)}
+        />
+        <div
+          className="mt-3 flex flex-col gap-2"
+          role="radiogroup"
+          aria-label="Что делать с правками итерации">
+          {STEER_OPTIONS.map(option => (
             <button
               key={option.mode}
               type="button"
@@ -345,10 +468,13 @@ function LoopControls({ projectId, status, disabled }: { projectId: string; stat
               aria-checked={steerMode === option.mode}
               disabled={option.mode === 'revert' && status.phase !== 'working'}
               onClick={() => setSteerMode(option.mode)}
-              className="flex flex-col gap-0.5 rounded-lg border border-line bg-raised px-3 py-2 text-left transition-colors hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-50 aria-checked:border-ink aria-checked:bg-ink-soft"
-            >
+              className="flex flex-col gap-0.5 rounded-lg border border-line bg-raised px-3 py-2 text-left transition-colors hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-50 aria-checked:border-ink aria-checked:bg-ink-soft">
               <span className="text-[13px] font-medium">{option.title}</span>
-              <span className="text-[12px] text-text-3">{option.mode === 'revert' && status.phase !== 'working' ? 'Только пока агент работает над задачей, а не чинит проверку' : option.about}</span>
+              <span className="text-[12px] text-text-3">
+                {option.mode === 'revert' && status.phase !== 'working'
+                  ? 'Только пока агент работает над задачей, а не чинит проверку'
+                  : option.about}
+              </span>
             </button>
           ))}
         </div>
@@ -359,9 +485,12 @@ function LoopControls({ projectId, status, disabled }: { projectId: string; stat
         title="Прервать текущую итерацию?"
         confirmLabel="Прервать итерацию"
         busy={abortIteration.isPending}
-        onConfirm={() => abortIteration.mutate({ projectId }, { onSettled: () => setAbortConfirm(false) })}
-      >
-        Сессия агента и проверки оборвутся. Коммиты итерации уйдут в ветку …-failed-N, правки в git stash, бэклог вернётся как был. Неудачей это не считается: цикл сразу возьмёт задачу из бэклога. Чтобы агент не взялся за ту же задачу снова, поправь её в бэклоге.
+        onConfirm={() =>
+          abortIteration.mutate({ projectId }, { onSettled: () => setAbortConfirm(false) })
+        }>
+        Сессия агента и проверки оборвутся. Коммиты итерации уйдут в ветку …-failed-N, правки в git
+        stash, бэклог вернётся как был. Неудачей это не считается: цикл сразу возьмёт задачу из
+        бэклога. Чтобы агент не взялся за ту же задачу снова, поправь её в бэклоге.
       </ConfirmDialog>
     </div>
   );

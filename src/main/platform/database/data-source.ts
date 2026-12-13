@@ -5,6 +5,7 @@ import { LoopRunOrmEntity } from '../../modules/loop';
 import { ProjectOrmEntity } from '../../modules/project';
 import { ReportMarkOrmEntity, ReportSummaryOrmEntity } from '../../modules/report';
 import { SettingOrmEntity } from '../../modules/settings';
+
 import { InitialSchema1734100000000 } from './migrations/1734100000000-initial-schema';
 import { LoopResilience1734200000000 } from './migrations/1734200000000-loop-resilience';
 import { Reports1734300000000 } from './migrations/1734300000000-reports';
@@ -17,8 +18,21 @@ export async function openDatabase(file: string): Promise<DataSource> {
   const dataSource = new DataSource({
     type: 'better-sqlite3',
     database: file,
-    entities: [ProjectOrmEntity, IterationOrmEntity, LoopRunOrmEntity, SettingOrmEntity, ReportMarkOrmEntity, ReportSummaryOrmEntity],
-    migrations: [InitialSchema1734100000000, LoopResilience1734200000000, Reports1734300000000, ReviewAndAgent1734400000000, IterationPages1734500000000],
+    entities: [
+      ProjectOrmEntity,
+      IterationOrmEntity,
+      LoopRunOrmEntity,
+      SettingOrmEntity,
+      ReportMarkOrmEntity,
+      ReportSummaryOrmEntity,
+    ],
+    migrations: [
+      InitialSchema1734100000000,
+      LoopResilience1734200000000,
+      Reports1734300000000,
+      ReviewAndAgent1734400000000,
+      IterationPages1734500000000,
+    ],
     migrationsTableName: 'migrations',
     synchronize: false,
     prepareDatabase: (db: { pragma: (statement: string) => unknown }) => {

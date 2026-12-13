@@ -18,10 +18,16 @@ export interface OutcomeDecision {
 export class IterationOutcomePolicy {
   public decide(facts: OutcomeFacts, settings: LoopSettings): OutcomeDecision {
     if (facts.failureReason) {
-      return { outcome: 'rolled-back', countsAsFailure: true, pauseMs: settings.failPauseSec * 1000 };
+      return {
+        outcome: 'rolled-back',
+        countsAsFailure: true,
+        pauseMs: settings.failPauseSec * 1000,
+      };
     }
-    if (facts.committedRepos > 0) return { outcome: 'committed', countsAsFailure: false, pauseMs: 0 };
-    if (facts.backlogChanged) return { outcome: 'backlog-updated', countsAsFailure: false, pauseMs: 0 };
+    if (facts.committedRepos > 0)
+      return { outcome: 'committed', countsAsFailure: false, pauseMs: 0 };
+    if (facts.backlogChanged)
+      return { outcome: 'backlog-updated', countsAsFailure: false, pauseMs: 0 };
     // Ничего не сделано: обычно лимит или ошибка запуска, ждём дольше
     return { outcome: 'empty', countsAsFailure: true, pauseMs: settings.idlePauseMin * 60_000 };
   }

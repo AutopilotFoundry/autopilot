@@ -13,6 +13,7 @@ import type { EventBus } from '../../../shared/event-bus';
 import type { ProjectConfigPolicy } from '../domain/project-config.policy';
 import type { Project } from '../domain/project.entity';
 import { DEFAULT_BACKLOG, DEFAULT_FIX_PROMPT, DEFAULT_PROMPT } from '../domain/prompt-templates';
+
 import type { ConfigStorePort } from './ports/config-store.port';
 import type { FolderInspectorPort } from './ports/folder-inspector.port';
 import type { LoopFileContent, LoopFilesPort } from './ports/loop-files.port';
@@ -43,7 +44,8 @@ export class ProjectService {
 
   public async get(projectId: string): Promise<Project> {
     const project = await this.projects.findById(projectId);
-    if (!project) throw new DomainError('project-not-found', 'Проект не найден: возможно, его отключили');
+    if (!project)
+      throw new DomainError('project-not-found', 'Проект не найден: возможно, его отключили');
     return project;
   }
 
@@ -59,7 +61,10 @@ export class ProjectService {
     const rootDir = resolve(input.rootDir);
     await this.assertFreeFolder(rootDir);
     if (await this.configs.exists(rootDir)) {
-      throw new DomainError('config-exists', 'В папке уже есть .autopilot/config.json: подключи проект вместо создания');
+      throw new DomainError(
+        'config-exists',
+        'В папке уже есть .autopilot/config.json: подключи проект вместо создания',
+      );
     }
     const config = this.policy.parse(input.config);
     await this.configs.write(rootDir, config);
@@ -78,7 +83,8 @@ export class ProjectService {
     const rootDir = resolve(rootDirInput);
     await this.assertFreeFolder(rootDir);
     const loaded = await this.configs.read(rootDir);
-    if (!loaded.config) throw new DomainError('config-invalid', `Конфигурация не читается: ${loaded.error}`);
+    if (!loaded.config)
+      throw new DomainError('config-invalid', `Конфигурация не читается: ${loaded.error}`);
     this.policy.assertConsistent(loaded.config);
     const project = await this.projects.add(rootDir);
     await this.files.ensureLayout(project);
@@ -100,7 +106,8 @@ export class ProjectService {
   // С purge папка .autopilot (бэклог, промпты, память, логи) уходит в системную корзину. Записи в базе — итерации,
   // отчёты, журнал запусков — удаляются каскадом вместе с проектом. Код и git ветки репозиториев не трогаются
   public async remove(projectId: string, purge: boolean): Promise<void> {
-    if (this.loops.isActive(projectId)) throw new DomainError('loop-active', 'Сначала останови цикл проекта');
+    if (this.loops.isActive(projectId))
+      throw new DomainError('loop-active', 'Сначала останови цикл проекта');
     const project = await this.get(projectId);
     if (purge) await this.trash.move(project.loopDir);
     await this.projects.remove(projectId);
@@ -116,7 +123,10 @@ export class ProjectService {
 
   public async addNote(projectId: string, text: string, scope: NoteScope): Promise<AgentNote[]> {
     const project = await this.get(projectId);
-    const notes = [...(await this.files.readNotes(project)), { id: randomUUID(), text: text.trim(), scope, createdAt: new Date().toISOString() }];
+    const notes = [
+      ...(await this.files.readNotes(project)),
+      { id: randomUUID(), text: text.trim(), scope, createdAt: new Date().toISOString() },
+    ];
     await this.files.writeNotes(project, notes);
     this.bus.publish({ type: 'notes', projectId });
     return notes;
@@ -124,18 +134,30 @@ export class ProjectService {
 
   public async removeNote(projectId: string, noteId: string): Promise<AgentNote[]> {
     const project = await this.get(projectId);
-    const notes = (await this.files.readNotes(project)).filter((note) => note.id !== noteId);
+    const notes = (await this.files.readNotes(project)).filter(note => note.id !== noteId);
     await this.files.writeNotes(project, notes);
     this.bus.publish({ type: 'notes', projectId });
     return notes;
   }
 
   // Файл могли изменить агент или цикл, пока человек его правил: запись поверх чужой версии отклоняется
-  public async writeFile(projectId: string, key: LoopFileKey, content: string, baseMtimeMs: number | null): Promise<number> {
+  public async writeFile(
+    projectId: string,
+    key: LoopFileKey,
+    content: string,
+    baseMtimeMs: number | null,
+  ): Promise<number> {
     const project = await this.get(projectId);
     const current = await this.files.read(project, key);
-    if (current.mtimeMs !== null && baseMtimeMs !== null && Math.abs(current.mtimeMs - baseMtimeMs) > 1) {
-      throw new DomainError('file-changed', 'Файл изменился, пока ты его правил: открой свежую версию и внеси правку заново');
+    if (
+      current.mtimeMs !== null &&
+      baseMtimeMs !== null &&
+      Math.abs(current.mtimeMs - baseMtimeMs) > 1
+    ) {
+      throw new DomainError(
+        'file-changed',
+        'Файл изменился, пока ты его правил: открой свежую версию и внеси правку заново',
+      );
     }
     const mtimeMs = await this.files.write(project, key, content);
     this.bus.publish({ type: 'files', projectId, keys: [key] });
@@ -144,8 +166,10 @@ export class ProjectService {
 
   private async assertFreeFolder(rootDir: string): Promise<void> {
     const info = await stat(rootDir).catch(() => null);
-    if (!info?.isDirectory()) throw new DomainError('folder-missing', `Папка ${rootDir} не найдена`);
-    if (await this.projects.findByRoot(rootDir)) throw new DomainError('project-exists', 'Эта папка уже подключена');
+    if (!info?.isDirectory())
+      throw new DomainError('folder-missing', `Папка ${rootDir} не найдена`);
+    if (await this.projects.findByRoot(rootDir))
+      throw new DomainError('project-exists', 'Эта папка уже подключена');
   }
 
   // Папка цикла скрывается от git через .git/info/exclude, иначе проверка увидит в ней незакоммиченные правки

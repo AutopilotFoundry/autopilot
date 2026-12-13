@@ -1,6 +1,5 @@
-import { spawn } from 'node:child_process';
-
 import crossSpawn from 'cross-spawn';
+import { spawn } from 'node:child_process';
 
 import { terminateTree } from './process-tree';
 import { IS_WINDOWS } from './shell-environment';
@@ -39,7 +38,7 @@ export class ProcessRunner {
   }
 
   public run(file: string, args: string[], options: RunOptions): Promise<RunResult> {
-    return new Promise((resolve) => {
+    return new Promise(resolve => {
       let output = '';
       let timedOut = false;
       let aborted = false;
@@ -107,11 +106,11 @@ export class ProcessRunner {
         options.signal?.removeEventListener('abort', onAbort);
         resolve({ code, output, timedOut, aborted });
       };
-      child.on('error', (error) => {
+      child.on('error', error => {
         collect(`\n${error.message}\n`);
         finish(null);
       });
-      child.on('close', (code) => finish(code));
+      child.on('close', code => finish(code));
     });
   }
 }

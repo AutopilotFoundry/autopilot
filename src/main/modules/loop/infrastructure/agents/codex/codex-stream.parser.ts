@@ -15,7 +15,10 @@ const item = z.discriminatedUnion('type', [
     aggregated_output: z.string().optional(),
     exit_code: z.number().nullable().optional(),
   }),
-  z.object({ type: z.literal('file_change'), changes: z.array(z.object({ path: z.string(), kind: z.string() })) }),
+  z.object({
+    type: z.literal('file_change'),
+    changes: z.array(z.object({ path: z.string(), kind: z.string() })),
+  }),
   z.object({ type: z.literal('mcp_tool_call'), server: z.string(), tool: z.string() }),
   z.object({ type: z.literal('web_search'), query: z.string() }),
   z.object({ type: z.literal('error'), message: z.string() }),
@@ -31,13 +34,21 @@ const line = z.discriminatedUnion('type', [
 
 type Draft = Omit<AgentEvent, 'seq'>;
 
-function draft(kind: AgentEventKind, text: string, tool: string | null = null, isError = false): Draft {
+function draft(
+  kind: AgentEventKind,
+  text: string,
+  tool: string | null = null,
+  isError = false,
+): Draft {
   return { at: new Date().toISOString(), kind, text: clip(text), tool, isError };
 }
 
 export class CodexStreamParser implements AgentOutputParser {
   // Codex не сообщает стоимость; ходы считаются по завершённым ходам
-  public readonly usage: { costUsd: number | null; turns: number | null } = { costUsd: null, turns: null };
+  public readonly usage: { costUsd: number | null; turns: number | null } = {
+    costUsd: null,
+    turns: null,
+  };
   // `codex exec` делает один ход: его завершение или отказ — итог сессии
   public finished = false;
   // Продолжение сессии цикл у Codex не использует: поправка начинает сессию заново
@@ -45,7 +56,7 @@ export class CodexStreamParser implements AgentOutputParser {
   private readonly lines: LineBuffer;
 
   public constructor(private readonly emit: (event: AgentEvent) => void) {
-    this.lines = new LineBuffer((text) => this.handle(text));
+    this.lines = new LineBuffer(text => this.handle(text));
   }
 
   public push(chunk: string): void {
@@ -101,10 +112,19 @@ export class CodexStreamParser implements AgentOutputParser {
         return;
       case 'command_execution':
         this.publish(draft('tool', entry.command, 'shell'));
-        if (entry.aggregated_output) this.publish(draft('tool-result', entry.aggregated_output, null, (entry.exit_code ?? 0) !== 0));
+        if (entry.aggregated_output)
+          this.publish(
+            draft('tool-result', entry.aggregated_output, null, (entry.exit_code ?? 0) !== 0),
+          );
         return;
       case 'file_change':
-        this.publish(draft('tool', entry.changes.map((change) => `${change.kind} ${change.path}`).join(', '), 'edit'));
+        this.publish(
+          draft(
+            'tool',
+            entry.changes.map(change => `${change.kind} ${change.path}`).join(', '),
+            'edit',
+          ),
+        );
         return;
       case 'mcp_tool_call':
         this.publish(draft('tool', `${entry.server}.${entry.tool}`, 'mcp'));

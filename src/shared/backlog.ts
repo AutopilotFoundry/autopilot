@@ -61,17 +61,17 @@ export function parseBacklog(markdown: string): BacklogTask[] {
 }
 
 export function firstOpenTask(markdown: string): BacklogTask | null {
-  return parseBacklog(markdown).find((task) => task.mark === 'open') ?? null;
+  return parseBacklog(markdown).find(task => task.mark === 'open') ?? null;
 }
 
 export function formatTask(task: Pick<BacklogTask, 'mark' | 'title' | 'body' | 'tags'>): string {
-  const tags = task.tags.map((tag) => `[${tag}] `).join('');
+  const tags = task.tags.map(tag => `[${tag}] `).join('');
   const head = `- [${markSymbol(task.mark)}] ${tags}${task.title.trim()}`;
   const body = task.body
     .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
-    .map((line) => `  ${line}`);
+    .map(line => line.trim())
+    .filter(line => line.length > 0)
+    .map(line => `  ${line}`);
   return [head, ...body].join('\n');
 }
 
@@ -84,7 +84,7 @@ export function serializeBacklog(preamble: string, tasks: BacklogTask[]): string
 
 export function backlogPreamble(markdown: string): string {
   const lines = markdown.split('\n');
-  const first = lines.findIndex((line) => TASK_LINE.test(line));
+  const first = lines.findIndex(line => TASK_LINE.test(line));
   return (first === -1 ? lines : lines.slice(0, first)).join('\n');
 }
 
@@ -113,5 +113,5 @@ export function segmentBacklog(markdown: string): BacklogSegment[] {
 }
 
 export function joinBacklog(segments: BacklogSegment[]): string {
-  return `${segments.map((segment) => (segment.kind === 'task' ? formatTask(segment.task) : segment.text)).join('\n')}\n`;
+  return `${segments.map(segment => (segment.kind === 'task' ? formatTask(segment.task) : segment.text)).join('\n')}\n`;
 }

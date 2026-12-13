@@ -1,6 +1,5 @@
 import { appendFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-
 import { z } from 'zod';
 
 import { agentNoteSchema, LOOP_FILE_KEYS } from '@shared/loop';
@@ -27,7 +26,11 @@ export const NOTES_FILE_NAME = 'notes.json';
 const LOG_FILE = 'loop.jsonl';
 const FAILURES_ARCHIVE = 'failures-archive.md';
 
-const logLineSchema = z.object({ at: z.string(), level: z.enum(['info', 'warn', 'error']), text: z.string() });
+const logLineSchema = z.object({
+  at: z.string(),
+  level: z.enum(['info', 'warn', 'error']),
+  text: z.string(),
+});
 
 // Разбор сохранённого потока агента — его даёт модуль цикла, файлы только хранят
 export type AgentLogParser = (content: string) => AgentEvent[];
@@ -37,7 +40,9 @@ export class LoopFiles implements LoopFilesPort {
 
   public async ensureLayout(project: Project): Promise<void> {
     await mkdir(project.logsDir, { recursive: true });
-    await Promise.all(LOOP_FILE_KEYS.map((key) => writeFile(this.path(project, key), '', { flag: 'a' })));
+    await Promise.all(
+      LOOP_FILE_KEYS.map(key => writeFile(this.path(project, key), '', { flag: 'a' })),
+    );
   }
 
   public async read(project: Project, key: LoopFileKey): Promise<LoopFileContent> {
@@ -65,13 +70,15 @@ export class LoopFiles implements LoopFilesPort {
 
   // Испорченный руками файл не роняет цикл: неразборчивые записи пропускаются
   public async readNotes(project: Project): Promise<AgentNote[]> {
-    const content = await readFile(join(project.loopDir, NOTES_FILE_NAME), 'utf8').catch((error: unknown) => {
-      if (isMissingFile(error)) return '[]';
-      throw error;
-    });
+    const content = await readFile(join(project.loopDir, NOTES_FILE_NAME), 'utf8').catch(
+      (error: unknown) => {
+        if (isMissingFile(error)) return '[]';
+        throw error;
+      },
+    );
     const list = z.array(z.unknown()).safeParse(safeJson(content));
     if (!list.success) return [];
-    return list.data.flatMap((entry) => {
+    return list.data.flatMap(entry => {
       const parsed = agentNoteSchema.safeParse(entry);
       return parsed.success ? [parsed.data] : [];
     });
@@ -79,7 +86,10 @@ export class LoopFiles implements LoopFilesPort {
 
   public async writeNotes(project: Project, notes: AgentNote[]): Promise<void> {
     await mkdir(project.loopDir, { recursive: true });
-    await writeFileAtomic(join(project.loopDir, NOTES_FILE_NAME), `${JSON.stringify(notes, null, 2)}\n`);
+    await writeFileAtomic(
+      join(project.loopDir, NOTES_FILE_NAME),
+      `${JSON.stringify(notes, null, 2)}\n`,
+    );
   }
 
   public async appendLog(project: Project, line: LoopLogLine): Promise<void> {
@@ -88,15 +98,17 @@ export class LoopFiles implements LoopFilesPort {
   }
 
   public async readLog(project: Project, limit: number): Promise<LoopLogLine[]> {
-    const content = await readFile(join(project.logsDir, LOG_FILE), 'utf8').catch((error: unknown) => {
-      if (isMissingFile(error)) return '';
-      throw error;
-    });
+    const content = await readFile(join(project.logsDir, LOG_FILE), 'utf8').catch(
+      (error: unknown) => {
+        if (isMissingFile(error)) return '';
+        throw error;
+      },
+    );
     return content
       .split('\n')
-      .filter((line) => line.trim())
+      .filter(line => line.trim())
       .slice(-limit)
-      .flatMap((line) => {
+      .flatMap(line => {
         const parsed = logLineSchema.safeParse(safeJson(line));
         return parsed.success ? [parsed.data] : [];
       });
@@ -123,12 +135,25 @@ export class LoopFiles implements LoopFilesPort {
       throw error;
     });
     const sessions = names
-      .filter((name) => name === `${prefix}.jsonl` || (name.startsWith(`${prefix}-`) && name.endsWith('.jsonl')))
+      .filter(
+        name =>
+          name === `${prefix}.jsonl` || (name.startsWith(`${prefix}-`) && name.endsWith('.jsonl')),
+      )
       .sort((a, b) => a.length - b.length || a.localeCompare(b));
-    const contents = await Promise.all(sessions.map((name) => readFile(join(project.logsDir, name), 'utf8')));
+    const contents = await Promise.all(
+      sessions.map(name => readFile(join(project.logsDir, name), 'utf8')),
+    );
     const events: AgentEvent[] = [];
     contents.forEach((content, index) => {
-      if (index > 0) events.push({ seq: 0, at: '', kind: 'loop', text: `Починка ${index}`, tool: null, isError: false });
+      if (index > 0)
+        events.push({
+          seq: 0,
+          at: '',
+          kind: 'loop',
+          text: `Починка ${index}`,
+          tool: null,
+          isError: false,
+        });
       events.push(...this.parseAgentLog(content));
     });
     return events.map((event, index) => ({ ...event, seq: index + 1 }));

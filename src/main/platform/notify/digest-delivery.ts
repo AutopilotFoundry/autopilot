@@ -14,11 +14,14 @@ export class DigestDelivery {
     let sent = 0;
     if (target.telegram) {
       for (const chunk of this.chunks(text, TELEGRAM_LIMIT)) {
-        const response = await this.post(`https://api.telegram.org/bot${target.telegram.token}/sendMessage`, {
-          chat_id: target.telegram.chatId,
-          text: chunk,
-          disable_web_page_preview: true,
-        });
+        const response = await this.post(
+          `https://api.telegram.org/bot${target.telegram.token}/sendMessage`,
+          {
+            chat_id: target.telegram.chatId,
+            text: chunk,
+            disable_web_page_preview: true,
+          },
+        );
         if (!response.ok) {
           errors.push(`Telegram: ${response.status}`);
           break;

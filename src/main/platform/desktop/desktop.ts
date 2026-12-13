@@ -1,6 +1,5 @@
-import { existsSync } from 'node:fs';
-
 import { Notification, powerMonitor, powerSaveBlocker, shell } from 'electron';
+import { existsSync } from 'node:fs';
 
 export interface Notifier {
   notify(title: string, body: string, onClick?: () => void): void;

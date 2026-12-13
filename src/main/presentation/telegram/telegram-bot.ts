@@ -3,9 +3,14 @@ import { randomInt } from 'node:crypto';
 import type { TelegramLink } from '@shared/api';
 
 import type { SettingsRepository } from '../../modules/settings';
-import { DomainError } from '../../shared/domain-error';
 import { TelegramApiError } from '../../platform/telegram/telegram-client';
-import type { OutgoingMessage, TelegramClient, TelegramUpdate } from '../../platform/telegram/telegram-client';
+import type {
+  OutgoingMessage,
+  TelegramClient,
+  TelegramUpdate,
+} from '../../platform/telegram/telegram-client';
+import { DomainError } from '../../shared/domain-error';
+
 import type { Reply, TelegramCommands } from './telegram-commands';
 import { BOT_COMMANDS, isMenuText, MENU_KEYBOARD, WELCOME_TEXT } from './telegram-commands';
 
@@ -48,11 +53,22 @@ export class TelegramBot {
     const token = this.settings.telegramToken();
     if (!token) throw new DomainError('telegram-token-missing', 'Сначала сохрани токен бота');
     const { username } = await this.client.me(token).catch((error: unknown) => {
-      throw new DomainError('telegram-token-invalid', `Telegram не принял токен: ${error instanceof Error ? error.message : String(error)}`);
+      throw new DomainError(
+        'telegram-token-invalid',
+        `Telegram не принял токен: ${error instanceof Error ? error.message : String(error)}`,
+      );
     });
-    const code = Array.from({ length: 8 }, () => LINK_ALPHABET[randomInt(LINK_ALPHABET.length)]).join('');
+    const code = Array.from(
+      { length: 8 },
+      () => LINK_ALPHABET[randomInt(LINK_ALPHABET.length)],
+    ).join('');
     this.link = { code, expiresAt: Date.now() + LINK_TTL_MS };
-    return { url: `https://t.me/${username}?start=${code}`, code, botName: username, expiresAt: new Date(this.link.expiresAt).toISOString() };
+    return {
+      url: `https://t.me/${username}?start=${code}`,
+      code,
+      botName: username,
+      expiresAt: new Date(this.link.expiresAt).toISOString(),
+    };
   }
 
   private async poll(): Promise<void> {
@@ -69,11 +85,14 @@ export class TelegramBot {
         const updates = await this.client.updates(token, this.offset, this.abort.signal);
         for (const update of updates) {
           this.offset = update.update_id + 1;
-          await this.handle(token, update, startedAt).catch((error: unknown) => console.error('[telegram]', error));
+          await this.handle(token, update, startedAt).catch((error: unknown) =>
+            console.error('[telegram]', error),
+          );
         }
       } catch (error) {
         if (this.abort.signal.aborted) return;
-        const unauthorized = error instanceof TelegramApiError && (error.status === 401 || error.status === 404);
+        const unauthorized =
+          error instanceof TelegramApiError && (error.status === 401 || error.status === 404);
         console.warn('[telegram]', error instanceof Error ? error.message : error);
         await this.sleep(unauthorized ? AUTH_RETRY_MS : RETRY_MS);
       }
@@ -97,13 +116,22 @@ export class TelegramBot {
       const reply = this.reply(token, chatId, null, null);
       const parsed = this.parseCommand(message.text);
       const service = parsed !== null || isMenuText(message.text);
-      if (parsed?.name === 'start' && parsed.args && (await this.tryLink(chatId, parsed.args, reply))) return;
+      if (
+        parsed?.name === 'start' &&
+        parsed.args &&
+        (await this.tryLink(chatId, parsed.args, reply))
+      )
+        return;
       if (chatId !== telegram.chatId) {
-        await reply.open({ text: '👋 Это бот Автопилота, но этот чат ещё не подключён.\n\nОткрой приложение → <b>Настройки → Telegram</b> → «Подключить чат» и нажми «Start» в открывшемся окне.' });
+        await reply.open({
+          text: '👋 Это бот Автопилота, но этот чат ещё не подключён.\n\nОткрой приложение → <b>Настройки → Telegram</b> → «Подключить чат» и нажми «Start» в открывшемся окне.',
+        });
         return;
       }
       if (!telegram.control) {
-        await reply.open({ text: 'Управление из Telegram выключено в настройках приложения. Уведомления продолжают приходить.' });
+        await reply.open({
+          text: 'Управление из Telegram выключено в настройках приложения. Уведомления продолжают приходить.',
+        });
         return;
       }
       // Команды и нажатия меню — служебные: убираются из чата, остаётся только панель. Свой текст человека не трогаем
@@ -128,7 +156,9 @@ export class TelegramBot {
   private async tryLink(chatId: string, code: string, reply: Reply): Promise<boolean> {
     const link = this.link;
     if (!link || link.expiresAt < Date.now() || code.trim().toUpperCase() !== link.code) {
-      await reply.open({ text: 'Код привязки устарел или неверный. Нажми «Подключить чат» в приложении ещё раз.' });
+      await reply.open({
+        text: 'Код привязки устарел или неверный. Нажми «Подключить чат» в приложении ещё раз.',
+      });
       return true;
     }
     this.link = null;
@@ -141,11 +171,17 @@ export class TelegramBot {
   private parseCommand(text: string): { name: string; args: string } | null {
     const match = /^\/([a-z_]+)(?:@(\S+))?(?:\s+([\s\S]*))?$/i.exec(text.trim());
     if (!match?.[1]) return null;
-    if (match[2] && this.botName && match[2].toLowerCase() !== this.botName.toLowerCase()) return null;
+    if (match[2] && this.botName && match[2].toLowerCase() !== this.botName.toLowerCase())
+      return null;
     return { name: match[1].toLowerCase(), args: match[3]?.trim() ?? '' };
   }
 
-  private reply(token: string, chatId: string, messageId: number | null, callbackId: string | null): Reply {
+  private reply(
+    token: string,
+    chatId: string,
+    messageId: number | null,
+    callbackId: string | null,
+  ): Reply {
     let answered = false;
     const open = async (message: OutgoingMessage): Promise<void> => {
       // Сообщение с клавиатурой меню панелью не становится: удали его — и клавиатура может пропасть у части клиентов
@@ -159,29 +195,34 @@ export class TelegramBot {
     };
     return {
       open,
-      update: async (message) => {
+      update: async message => {
         // Кнопка под уведомлением: само уведомление остаётся в истории, ответ уходит в новую панель
         if (messageId === null || messageId !== this.panelId) return open(message);
         this.panelId = messageId;
         await this.client.edit(token, chatId, messageId, message);
       },
       // Ответ на нажатие кнопки обязателен один раз: иначе кнопка крутит часики
-      toast: async (text) => {
+      toast: async text => {
         if (callbackId === null || answered) return;
         answered = true;
-        await this.client.answerCallback(token, callbackId, text || undefined).catch(() => undefined);
+        await this.client
+          .answerCallback(token, callbackId, text || undefined)
+          .catch(() => undefined);
       },
     };
   }
 
   private sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => {
+    return new Promise(resolve => {
       const timer = setTimeout(resolve, ms);
-      this.abort.signal.addEventListener('abort', () => {
-        clearTimeout(timer);
-        resolve();
-      }, { once: true });
+      this.abort.signal.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        { once: true },
+      );
     });
   }
 }
-

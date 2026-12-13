@@ -29,7 +29,10 @@ export class ShellEnvironment {
 
   private fromLoginShell(): Record<string, string> {
     try {
-      const output = execFileSync(this.shell, ['-ilc', 'env -0'], { encoding: 'utf8', timeout: 10_000 });
+      const output = execFileSync(this.shell, ['-ilc', 'env -0'], {
+        encoding: 'utf8',
+        timeout: 10_000,
+      });
       const result: Record<string, string> = {};
       for (const entry of output.split('\0')) {
         const eq = entry.indexOf('=');

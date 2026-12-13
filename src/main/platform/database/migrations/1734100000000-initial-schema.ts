@@ -29,9 +29,15 @@ export class InitialSchema1734100000000 implements MigrationInterface {
       "cost_usd" real,
       "turns" integer
     )`);
-    await queryRunner.query(`CREATE UNIQUE INDEX IF NOT EXISTS "IDX_iterations_project_number" ON "iterations" ("project_id", "number")`);
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "IDX_iterations_outcome" ON "iterations" ("outcome")`);
-    await queryRunner.query(`CREATE TABLE IF NOT EXISTS "settings" ("key" varchar PRIMARY KEY NOT NULL, "value" text NOT NULL)`);
+    await queryRunner.query(
+      `CREATE UNIQUE INDEX IF NOT EXISTS "IDX_iterations_project_number" ON "iterations" ("project_id", "number")`,
+    );
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "IDX_iterations_outcome" ON "iterations" ("outcome")`,
+    );
+    await queryRunner.query(
+      `CREATE TABLE IF NOT EXISTS "settings" ("key" varchar PRIMARY KEY NOT NULL, "value" text NOT NULL)`,
+    );
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {

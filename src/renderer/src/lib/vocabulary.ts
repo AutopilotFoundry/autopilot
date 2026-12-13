@@ -9,8 +9,16 @@ export const OUTCOME: Record<IterationOutcome, { label: string; tone: Tone; hint
   committed: { label: 'готово', tone: 'ok', hint: 'Проверки зелёные, работа закоммичена' },
   'backlog-updated': { label: 'план', tone: 'plan', hint: 'Агент обновил бэклог без кода' },
   empty: { label: 'пусто', tone: 'idle', hint: 'Сессия не сделала коммитов и не изменила бэклог' },
-  'rolled-back': { label: 'откат', tone: 'fail', hint: 'Проверка красная: работа отложена в ветку и stash' },
-  interrupted: { label: 'оборвано', tone: 'idle', hint: 'Итерация прервана остановкой или закрытием' },
+  'rolled-back': {
+    label: 'откат',
+    tone: 'fail',
+    hint: 'Проверка красная: работа отложена в ветку и stash',
+  },
+  interrupted: {
+    label: 'оборвано',
+    tone: 'idle',
+    hint: 'Итерация прервана остановкой или закрытием',
+  },
 };
 
 export const PHASE: Record<LoopPhase, { label: string; tone: Tone }> = {
@@ -56,13 +64,26 @@ export const TONE_VAR: Record<Tone, string> = {
 };
 
 export function isBusy(phase: LoopPhase): boolean {
-  return phase === 'starting' || phase === 'working' || phase === 'verifying' || phase === 'fixing' || phase === 'rolling-back';
+  return (
+    phase === 'starting' ||
+    phase === 'working' ||
+    phase === 'verifying' ||
+    phase === 'fixing' ||
+    phase === 'rolling-back'
+  );
 }
 
 // Подпись итерации: задача, а если её нет (история старого цикла) — что известно об итерации
-export function iterationTitle(record: { task: string | null; kind: 'task' | 'plan'; commits: { repo: string }[] }): { text: string; known: boolean } {
+export function iterationTitle(record: {
+  task: string | null;
+  kind: 'task' | 'plan';
+  commits: { repo: string }[];
+}): { text: string; known: boolean } {
   if (record.task) return { text: record.task, known: true };
   if (record.kind === 'plan') return { text: 'Планирование задач', known: false };
-  const repos = [...new Set(record.commits.map((commit) => commit.repo))];
-  return { text: repos.length > 0 ? `Коммиты в ${repos.join(', ')}` : 'Задача не записана', known: false };
+  const repos = [...new Set(record.commits.map(commit => commit.repo))];
+  return {
+    text: repos.length > 0 ? `Коммиты в ${repos.join(', ')}` : 'Задача не записана',
+    known: false,
+  };
 }

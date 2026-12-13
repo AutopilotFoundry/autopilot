@@ -35,21 +35,39 @@ export function DayStrip({ iterations, now }: { iterations: IterationRecord[]; n
 
   const from = now - DAY_MS;
   const x = (ms: number): number => ((Math.min(Math.max(ms, from), now) - from) / DAY_MS) * width;
-  const recent = iterations.filter((record) => new Date(record.finishedAt ?? now).getTime() >= from);
-  const committed = recent.filter((record) => record.outcome === 'committed').length;
-  const rolledBack = recent.filter((record) => record.outcome === 'rolled-back').length;
-  const running = recent.find((record) => record.outcome === 'running');
-  const label = recent.length === 0 ? 'За сутки итераций не было' : `За сутки ${recent.length} итераций: готово ${committed}, откатов ${rolledBack}`;
+  const recent = iterations.filter(record => new Date(record.finishedAt ?? now).getTime() >= from);
+  const committed = recent.filter(record => record.outcome === 'committed').length;
+  const rolledBack = recent.filter(record => record.outcome === 'rolled-back').length;
+  const running = recent.find(record => record.outcome === 'running');
+  const label =
+    recent.length === 0
+      ? 'За сутки итераций не было'
+      : `За сутки ${recent.length} итераций: готово ${committed}, откатов ${rolledBack}`;
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <div ref={host} className="chart-paper relative h-[34px] w-full overflow-hidden rounded border border-line">
-        <svg width={width} height={HEIGHT} role="img" aria-label={label} className="absolute inset-0 block">
-          {[6, 12, 18].map((hours) => (
-            <line key={hours} x1={(hours / 24) * width} x2={(hours / 24) * width} y1={2} y2={HEIGHT - 2} stroke="var(--grid-strong)" strokeWidth={1} />
+      <div
+        ref={host}
+        className="chart-paper relative h-[34px] w-full overflow-hidden rounded border border-line">
+        <svg
+          width={width}
+          height={HEIGHT}
+          role="img"
+          aria-label={label}
+          className="absolute inset-0 block">
+          {[6, 12, 18].map(hours => (
+            <line
+              key={hours}
+              x1={(hours / 24) * width}
+              x2={(hours / 24) * width}
+              y1={2}
+              y2={HEIGHT - 2}
+              stroke="var(--grid-strong)"
+              strokeWidth={1}
+            />
           ))}
           <line x1={0} x2={width} y1={BASE} y2={BASE} stroke="var(--line-strong)" strokeWidth={1} />
-          {recent.map((record) => {
+          {recent.map(record => {
             const x0 = x(new Date(record.startedAt).getTime());
             const x1 = Math.max(x0 + 1.5, x(new Date(record.finishedAt ?? now).getTime()));
             const level = LEVEL[record.outcome];
@@ -57,12 +75,33 @@ export function DayStrip({ iterations, now }: { iterations: IterationRecord[]; n
             const color = TONE_VAR[OUTCOME[record.outcome].tone];
             return (
               <g key={record.id}>
-                <rect x={x0} y={Math.min(top, BASE)} width={x1 - x0} height={Math.abs(level)} fill={color} opacity={0.18} />
-                <path d={`M${x0} ${BASE} L${x0} ${top} L${x1} ${top} L${x1} ${BASE}`} fill="none" stroke={color} strokeWidth={1.4} strokeLinejoin="round" />
+                <rect
+                  x={x0}
+                  y={Math.min(top, BASE)}
+                  width={x1 - x0}
+                  height={Math.abs(level)}
+                  fill={color}
+                  opacity={0.18}
+                />
+                <path
+                  d={`M${x0} ${BASE} L${x0} ${top} L${x1} ${top} L${x1} ${BASE}`}
+                  fill="none"
+                  stroke={color}
+                  strokeWidth={1.4}
+                  strokeLinejoin="round"
+                />
               </g>
             );
           })}
-          {running ? <circle cx={width - 3} cy={BASE - LEVEL.running} r={3} fill="var(--ink)" className="animate-pulse" /> : null}
+          {running ? (
+            <circle
+              cx={width - 3}
+              cy={BASE - LEVEL.running}
+              r={3}
+              fill="var(--ink)"
+              className="animate-pulse"
+            />
+          ) : null}
         </svg>
       </div>
       <p className="truncate text-[11.5px] text-text-3">

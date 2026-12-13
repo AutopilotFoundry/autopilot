@@ -1,8 +1,8 @@
-import CodeMirror from '@uiw/react-codemirror';
 import { markdown } from '@codemirror/lang-markdown';
-import { EditorView } from '@codemirror/view';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { EditorView } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
+import CodeMirror from '@uiw/react-codemirror';
 import { useMemo } from 'react';
 
 const theme = EditorView.theme({
@@ -22,7 +22,11 @@ const theme = EditorView.theme({
 const highlight = syntaxHighlighting(
   HighlightStyle.define([
     { tag: t.heading1, fontWeight: '700', fontSize: '1.15em', color: 'var(--text)' },
-    { tag: [t.heading2, t.heading3, t.heading4, t.heading5, t.heading6], fontWeight: '650', color: 'var(--text)' },
+    {
+      tag: [t.heading2, t.heading3, t.heading4, t.heading5, t.heading6],
+      fontWeight: '650',
+      color: 'var(--text)',
+    },
     { tag: t.strong, fontWeight: '650' },
     { tag: t.emphasis, fontStyle: 'italic' },
     { tag: [t.link, t.url], color: 'var(--ink)' },
@@ -32,11 +36,37 @@ const highlight = syntaxHighlighting(
 );
 
 // Редактор Markdown для промптов и файлов цикла: моноширинный, переносит строки, тема из токенов
-export function MarkdownEditor({ value, onChange, label, minHeight = '420px' }: { value: string; onChange: (value: string) => void; label: string; minHeight?: string }) {
-  const extensions = useMemo(() => [markdown(), EditorView.lineWrapping, theme, highlight, EditorView.contentAttributes.of({ 'aria-label': label })], [label]);
+export function MarkdownEditor({
+  value,
+  onChange,
+  label,
+  minHeight = '420px',
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
+  minHeight?: string;
+}) {
+  const extensions = useMemo(
+    () => [
+      markdown(),
+      EditorView.lineWrapping,
+      theme,
+      highlight,
+      EditorView.contentAttributes.of({ 'aria-label': label }),
+    ],
+    [label],
+  );
   return (
     <div className="overflow-hidden rounded-lg border border-line shadow-card focus-within:border-ink">
-      <CodeMirror value={value} onChange={onChange} extensions={extensions} basicSetup={{ foldGutter: false, highlightActiveLine: true }} minHeight={minHeight} theme="none" />
+      <CodeMirror
+        value={value}
+        onChange={onChange}
+        extensions={extensions}
+        basicSetup={{ foldGutter: false, highlightActiveLine: true }}
+        minHeight={minHeight}
+        theme="none"
+      />
     </div>
   );
 }

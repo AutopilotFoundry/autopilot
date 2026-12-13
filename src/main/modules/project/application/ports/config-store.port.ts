@@ -1,6 +1,7 @@
 import type { ProjectConfig } from '@shared/project-config';
 
-export type ConfigReadResult = { config: ProjectConfig; error: null } | { config: null; error: string };
+export type ConfigReadResult =
+  { config: ProjectConfig; error: null } | { config: null; error: string };
 
 // .autopilot/config.json проекта
 export interface ConfigStorePort {

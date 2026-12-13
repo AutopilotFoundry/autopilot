@@ -4,8 +4,14 @@ import type { AppSettings } from '@shared/api';
 
 import type { SecretBox } from '../../../platform/desktop/secret-box';
 import { DomainError } from '../../../shared/domain-error';
-import { appSettingsSchema, DEFAULT_APP_SETTINGS, restoreAppSettings, withSecrets } from '../domain/app-settings';
+import {
+  appSettingsSchema,
+  DEFAULT_APP_SETTINGS,
+  restoreAppSettings,
+  withSecrets,
+} from '../domain/app-settings';
 import type { StoredAppSettings } from '../domain/app-settings';
+
 import { SettingOrmEntity } from './setting-orm.entity';
 
 const APP_KEY = 'app';
@@ -25,7 +31,10 @@ export class SettingsRepository {
   }
 
   public async load(): Promise<void> {
-    const [row, token] = await Promise.all([this.repository.findOneBy({ key: APP_KEY }), this.repository.findOneBy({ key: TELEGRAM_TOKEN_KEY })]);
+    const [row, token] = await Promise.all([
+      this.repository.findOneBy({ key: APP_KEY }),
+      this.repository.findOneBy({ key: TELEGRAM_TOKEN_KEY }),
+    ]);
     this.current = row ? restoreAppSettings(parseJson(row.value)) : DEFAULT_APP_SETTINGS;
     this.sealedToken = token?.value ?? null;
   }
@@ -38,7 +47,10 @@ export class SettingsRepository {
   // иначе окно, открытое до привязки, затёрло бы чат своим старым черновиком
   public async save(input: unknown): Promise<AppSettings> {
     const parsed = appSettingsSchema.parse(input);
-    return this.write({ ...parsed, telegram: { ...parsed.telegram, chatId: this.current.telegram.chatId } });
+    return this.write({
+      ...parsed,
+      telegram: { ...parsed.telegram, chatId: this.current.telegram.chatId },
+    });
   }
 
   public async setTelegramChat(chatId: string | null): Promise<AppSettings> {
@@ -58,7 +70,10 @@ export class SettingsRepository {
       return this.get();
     }
     if (!this.secrets.available()) {
-      throw new DomainError('secrets-unavailable', 'Системное хранилище секретов недоступно: токен не сохранён');
+      throw new DomainError(
+        'secrets-unavailable',
+        'Системное хранилище секретов недоступно: токен не сохранён',
+      );
     }
     const sealed = this.secrets.seal(token.trim());
     await this.repository.save({ key: TELEGRAM_TOKEN_KEY, value: sealed });

@@ -1,5 +1,6 @@
 import type { IterationModule } from '../iteration';
 import type { ProjectModule } from '../project';
+
 import { LegacyImportService } from './application/legacy-import.service';
 import { LegacyJournalParser } from './domain/legacy-journal.parser';
 import { LegacyScriptParser } from './domain/legacy-script.parser';

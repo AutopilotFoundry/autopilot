@@ -10,7 +10,7 @@ export class SystemClock implements Clock {
   }
 
   public sleep(ms: number, signal: AbortSignal): Promise<void> {
-    return new Promise((resolve) => {
+    return new Promise(resolve => {
       if (signal.aborted) {
         resolve();
         return;

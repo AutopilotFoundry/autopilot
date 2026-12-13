@@ -1,4 +1,5 @@
 import { relative } from 'node:path';
+
 import { TASK_FOCUS_KINDS, TASK_FOCUS_LABELS } from '@shared/project-config';
 import type { Check, ProjectConfig, TaskFocusKind } from '@shared/project-config';
 
@@ -25,7 +26,7 @@ export class PromptRenderer {
 
   private repos(project: Project, config: ProjectConfig): string {
     return config.repos
-      .map((repo) => {
+      .map(repo => {
         const path = relative(project.workDir, project.repoDir(repo)) || '.';
         return `- ${repo.name} (${repo.kind === 'lib' ? 'библиотека' : 'приложение'}): ${path}`;
       })
@@ -34,8 +35,8 @@ export class PromptRenderer {
 
   private checks(config: ProjectConfig): string {
     return config.repos
-      .filter((repo) => repo.checks.length > 0)
-      .map((repo) => `- ${repo.name}: ${repo.checks.map((check) => this.describe(check)).join('; ')}`)
+      .filter(repo => repo.checks.length > 0)
+      .map(repo => `- ${repo.name}: ${repo.checks.map(check => this.describe(check)).join('; ')}`)
       .join('\n');
   }
 
@@ -77,10 +78,10 @@ export function docsUpkeepAddendum(file: string, localRepos: string[]): string {
 
 // Фокус проекта: какие задачи агент заводит сам. Все виды включены — ограничения нет и приписки тоже
 export function focusAddendum(focus: TaskFocusKind[]): string {
-  if (TASK_FOCUS_KINDS.every((kind) => focus.includes(kind))) return '';
-  const allowed = focus.map((kind) => `- ${TASK_FOCUS_LABELS[kind].prompt}`).join('\n');
-  const banned = TASK_FOCUS_KINDS.filter((kind) => !focus.includes(kind))
-    .map((kind) => `- ${TASK_FOCUS_LABELS[kind].prompt}`)
+  if (TASK_FOCUS_KINDS.every(kind => focus.includes(kind))) return '';
+  const allowed = focus.map(kind => `- ${TASK_FOCUS_LABELS[kind].prompt}`).join('\n');
+  const banned = TASK_FOCUS_KINDS.filter(kind => !focus.includes(kind))
+    .map(kind => `- ${TASK_FOCUS_LABELS[kind].prompt}`)
     .join('\n');
   return `
 
@@ -137,5 +138,5 @@ export function notesAddendum(texts: string[]): string {
 ## Указания человека
 
 Решения человека для этой итерации, они важнее общих правил промпта:
-${texts.map((text) => `- ${text.trim().replaceAll('\n', '\n  ')}`).join('\n')}`;
+${texts.map(text => `- ${text.trim().replaceAll('\n', '\n  ')}`).join('\n')}`;
 }

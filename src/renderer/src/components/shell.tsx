@@ -1,16 +1,27 @@
+import { Link, Outlet } from '@tanstack/react-router';
+import {
+  FolderInput,
+  LayoutList,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Search,
+  Settings2,
+} from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { ReactNode } from 'react';
-import { Link, Outlet } from '@tanstack/react-router';
-import { FolderInput, LayoutList, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings2 } from 'lucide-react';
+
 import type { ProjectSummary } from '@shared/api';
+
 import { useProjects } from '../lib/queries';
+import { MOD_LABEL, useShortcuts } from '../lib/use-shortcuts';
 import { PHASE } from '../lib/vocabulary';
+
 import { CommandPalette } from './command-palette';
+import { LoadMore, useRevealed } from './infinite-list';
 import { AutopilotWordmark } from './logo';
 import { PhaseDot } from './marks';
-import { MOD_LABEL, useShortcuts } from '../lib/use-shortcuts';
-import { LoadMore, useRevealed } from './infinite-list';
 import { ResizeHandle, usePane } from './resizable';
 import type { PaneOptions } from './resizable';
 
@@ -45,97 +56,114 @@ export function Shell() {
       {sidebar.collapsed ? (
         <Rail projects={projects.data ?? []} onSearch={openPalette} onExpand={toggle} />
       ) : (
-      <aside className="flex shrink-0 flex-col border-r border-line bg-housing" style={{ width }}>
-        {/* На macOS сверху живут кнопки окна, на Windows и Linux рамка системная */}
-        {window.loop.platform === 'darwin' ? <div className="drag h-[52px] shrink-0" /> : <div className="h-3 shrink-0" />}
-        <div className="mx-2 mb-3 flex items-center justify-between py-1.5 pl-2.5">
-          <AutopilotWordmark />
+        <aside className="flex shrink-0 flex-col border-r border-line bg-housing" style={{ width }}>
+          {/* На macOS сверху живут кнопки окна, на Windows и Linux рамка системная */}
+          {window.loop.platform === 'darwin' ? (
+            <div className="drag h-[52px] shrink-0" />
+          ) : (
+            <div className="h-3 shrink-0" />
+          )}
+          <div className="mx-2 mb-3 flex items-center justify-between py-1.5 pl-2.5">
+            <AutopilotWordmark />
+            <button
+              type="button"
+              onClick={toggle}
+              aria-label="Свернуть панель"
+              title={`Свернуть панель (${MOD_LABEL}\\)`}
+              className="no-drag inline-flex size-7 items-center justify-center rounded-md text-text-3 transition-colors hover:bg-raised hover:text-text">
+              <PanelLeftClose className="size-4" aria-hidden />
+            </button>
+          </div>
+          <Link
+            to="/"
+            activeOptions={{ exact: true }}
+            className="mx-2 mb-3 flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13.5px] text-text-2 transition-colors hover:bg-surface hover:text-text data-[status=active]:bg-raised data-[status=active]:font-medium data-[status=active]:text-text data-[status=active]:shadow-card">
+            <LayoutList className="size-4" aria-hidden />
+            Все проекты
+            <kbd className="ml-auto font-mono text-[11px] text-text-3">{MOD_LABEL}0</kbd>
+          </Link>
           <button
             type="button"
-            onClick={toggle}
-            aria-label="Свернуть панель"
-            title={`Свернуть панель (${MOD_LABEL}\\)`}
-            className="no-drag inline-flex size-7 items-center justify-center rounded-md text-text-3 transition-colors hover:bg-raised hover:text-text"
-          >
-            <PanelLeftClose className="size-4" aria-hidden />
+            onClick={openPalette}
+            className="mx-2 mb-3 flex items-center gap-2.5 rounded-md border border-line bg-surface px-2.5 py-1.5 text-[13px] text-text-3 transition-colors hover:border-line-strong hover:text-text-2">
+            <Search className="size-4" aria-hidden />
+            Поиск и команды
+            <kbd className="ml-auto font-mono text-[11px]">{MOD_LABEL}K</kbd>
           </button>
-        </div>
-        <Link
-          to="/"
-          activeOptions={{ exact: true }}
-          className="mx-2 mb-3 flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13.5px] text-text-2 transition-colors hover:bg-surface hover:text-text data-[status=active]:bg-raised data-[status=active]:font-medium data-[status=active]:text-text data-[status=active]:shadow-card"
-        >
-          <LayoutList className="size-4" aria-hidden />
-          Все проекты
-          <kbd className="ml-auto font-mono text-[11px] text-text-3">{MOD_LABEL}0</kbd>
-        </Link>
-        <button
-          type="button"
-          onClick={openPalette}
-          className="mx-2 mb-3 flex items-center gap-2.5 rounded-md border border-line bg-surface px-2.5 py-1.5 text-[13px] text-text-3 transition-colors hover:border-line-strong hover:text-text-2"
-        >
-          <Search className="size-4" aria-hidden />
-          Поиск и команды
-          <kbd className="ml-auto font-mono text-[11px]">{MOD_LABEL}K</kbd>
-        </button>
-        <div className="flex items-center justify-between px-4 pb-2">
-          <span className="text-[12px] font-medium text-text-3">Проекты</span>
-          <Link
-            to="/new"
-            aria-label="Новый проект"
-            title="Новый проект"
-            className="no-drag inline-flex size-7 items-center justify-center rounded-md text-text-2 transition-colors hover:bg-raised hover:text-text"
-          >
-            <Plus className="size-4" aria-hidden />
-          </Link>
-        </div>
-        <nav className="min-h-0 flex-1 overflow-y-auto px-2" aria-label="Проекты">
-          {revealed.visible.map((project) => (
+          <div className="flex items-center justify-between px-4 pb-2">
+            <span className="text-[12px] font-medium text-text-3">Проекты</span>
             <Link
-              key={project.id}
-              to="/projects/$projectId"
-              params={{ projectId: project.id }}
-              className="group mb-0.5 flex items-center gap-2.5 rounded-md px-2.5 py-2 text-text-2 transition-colors hover:bg-surface hover:text-text data-[status=active]:bg-raised data-[status=active]:text-text data-[status=active]:shadow-card"
-            >
-              <PhaseDot phase={project.status.phase} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13.5px] font-medium">{project.name}</span>
-                <span className="block truncate text-[12px] text-text-3">
-                  {project.configError
-                    ? 'конфигурация не читается'
-                    : project.status.phase === 'stopped'
-                      ? `${project.openTasks} в бэклоге`
-                      : `${PHASE[project.status.phase].label.toLowerCase()}${project.status.iteration ? ` · №${project.status.iteration}` : ''}`}
-                </span>
-              </span>
+              to="/new"
+              aria-label="Новый проект"
+              title="Новый проект"
+              className="no-drag inline-flex size-7 items-center justify-center rounded-md text-text-2 transition-colors hover:bg-raised hover:text-text">
+              <Plus className="size-4" aria-hidden />
             </Link>
-          ))}
-          {projects.data?.length === 0 ? <p className="px-2.5 py-2 text-[12.5px] text-text-3">Пока пусто</p> : null}
-          <LoadMore hasMore={revealed.hasMore} onMore={revealed.more} />
-        </nav>
-        <div className="flex flex-col gap-0.5 border-t border-line p-2">
-          <Link to="/import" className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] text-text-2 transition-colors hover:bg-surface hover:text-text data-[status=active]:bg-raised data-[status=active]:text-text">
-            <FolderInput className="size-4" aria-hidden />
-            Перенести старый цикл
-          </Link>
-          <Link to="/settings" className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] text-text-2 transition-colors hover:bg-surface hover:text-text data-[status=active]:bg-raised data-[status=active]:text-text">
-            <Settings2 className="size-4" aria-hidden />
-            Настройки
-          </Link>
-        </div>
-      </aside>
+          </div>
+          <nav className="min-h-0 flex-1 overflow-y-auto px-2" aria-label="Проекты">
+            {revealed.visible.map(project => (
+              <Link
+                key={project.id}
+                to="/projects/$projectId"
+                params={{ projectId: project.id }}
+                className="group mb-0.5 flex items-center gap-2.5 rounded-md px-2.5 py-2 text-text-2 transition-colors hover:bg-surface hover:text-text data-[status=active]:bg-raised data-[status=active]:text-text data-[status=active]:shadow-card">
+                <PhaseDot phase={project.status.phase} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13.5px] font-medium">{project.name}</span>
+                  <span className="block truncate text-[12px] text-text-3">
+                    {project.configError
+                      ? 'конфигурация не читается'
+                      : project.status.phase === 'stopped'
+                        ? `${project.openTasks} в бэклоге`
+                        : `${PHASE[project.status.phase].label.toLowerCase()}${project.status.iteration ? ` · №${project.status.iteration}` : ''}`}
+                  </span>
+                </span>
+              </Link>
+            ))}
+            {projects.data?.length === 0 ? (
+              <p className="px-2.5 py-2 text-[12.5px] text-text-3">Пока пусто</p>
+            ) : null}
+            <LoadMore hasMore={revealed.hasMore} onMore={revealed.more} />
+          </nav>
+          <div className="flex flex-col gap-0.5 border-t border-line p-2">
+            <Link
+              to="/import"
+              className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] text-text-2 transition-colors hover:bg-surface hover:text-text data-[status=active]:bg-raised data-[status=active]:text-text">
+              <FolderInput className="size-4" aria-hidden />
+              Перенести старый цикл
+            </Link>
+            <Link
+              to="/settings"
+              className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] text-text-2 transition-colors hover:bg-surface hover:text-text data-[status=active]:bg-raised data-[status=active]:text-text">
+              <Settings2 className="size-4" aria-hidden />
+              Настройки
+            </Link>
+          </div>
+        </aside>
       )}
       <ResizeHandle pane={sidebar} label="Ширина панели проектов" />
       <main className="flex min-w-0 flex-1 flex-col bg-surface">
         <Outlet />
       </main>
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} projects={projects.data ?? []} />
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        projects={projects.data ?? []}
+      />
     </div>
   );
 }
 
 // Верхняя полоса экрана: за неё перетаскивается окно
-export function ScreenHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
+export function ScreenHeader({
+  title,
+  subtitle,
+  actions,
+}: {
+  title: string;
+  subtitle?: string;
+  actions?: ReactNode;
+}) {
   return (
     <header className="drag flex min-h-[52px] shrink-0 items-center justify-between gap-4 border-b border-line px-8 pt-3 pb-3">
       <div className="min-w-0">
@@ -147,32 +175,63 @@ export function ScreenHeader({ title, subtitle, actions }: { title: string; subt
   );
 }
 
-function Rail({ projects, onSearch, onExpand }: { projects: ProjectSummary[]; onSearch: () => void; onExpand: () => void }) {
+function Rail({
+  projects,
+  onSearch,
+  onExpand,
+}: {
+  projects: ProjectSummary[];
+  onSearch: () => void;
+  onExpand: () => void;
+}) {
   const revealed = useRevealed(projects);
   const item =
     'no-drag flex size-9 items-center justify-center rounded-md text-text-2 transition-colors hover:bg-surface hover:text-text data-[status=active]:bg-raised data-[status=active]:text-text data-[status=active]:shadow-card';
   return (
-    <aside className="flex shrink-0 flex-col items-center gap-1 border-r border-line bg-housing pb-2" style={{ width: RAIL_WIDTH }} aria-label="Свёрнутая панель">
-      {window.loop.platform === 'darwin' ? <div className="drag h-[52px] w-full shrink-0" /> : <div className="h-3 shrink-0" />}
-      <button type="button" onClick={onExpand} aria-label="Развернуть панель" title={`Развернуть панель (${MOD_LABEL}\\)`} className={item}>
+    <aside
+      className="flex shrink-0 flex-col items-center gap-1 border-r border-line bg-housing pb-2"
+      style={{ width: RAIL_WIDTH }}
+      aria-label="Свёрнутая панель">
+      {window.loop.platform === 'darwin' ? (
+        <div className="drag h-[52px] w-full shrink-0" />
+      ) : (
+        <div className="h-3 shrink-0" />
+      )}
+      <button
+        type="button"
+        onClick={onExpand}
+        aria-label="Развернуть панель"
+        title={`Развернуть панель (${MOD_LABEL}\\)`}
+        className={item}>
         <PanelLeftOpen className="size-4" aria-hidden />
       </button>
-      <Link to="/" activeOptions={{ exact: true }} aria-label="Все проекты" title="Все проекты" className={item}>
+      <Link
+        to="/"
+        activeOptions={{ exact: true }}
+        aria-label="Все проекты"
+        title="Все проекты"
+        className={item}>
         <LayoutList className="size-4" aria-hidden />
       </Link>
-      <button type="button" onClick={onSearch} aria-label="Поиск и команды" title={`Поиск и команды (${MOD_LABEL}K)`} className={item}>
+      <button
+        type="button"
+        onClick={onSearch}
+        aria-label="Поиск и команды"
+        title={`Поиск и команды (${MOD_LABEL}K)`}
+        className={item}>
         <Search className="size-4" aria-hidden />
       </button>
-      <nav className="mt-2 flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto border-t border-line pt-2" aria-label="Проекты">
-        {revealed.visible.map((project) => (
+      <nav
+        className="mt-2 flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto border-t border-line pt-2"
+        aria-label="Проекты">
+        {revealed.visible.map(project => (
           <Link
             key={project.id}
             to="/projects/$projectId"
             params={{ projectId: project.id }}
             aria-label={project.name}
             title={`${project.name} · ${PHASE[project.status.phase].label.toLowerCase()}`}
-            className={`${item} relative`}
-          >
+            className={`${item} relative`}>
             <span className="text-[12px] font-semibold uppercase">{project.name.slice(0, 2)}</span>
             <span className="absolute right-1 bottom-1">
               <PhaseDot phase={project.status.phase} />

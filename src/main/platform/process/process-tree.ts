@@ -23,11 +23,18 @@ export function terminateTree(pid: number, force: boolean): boolean {
 export function processCommand(pid: number): string | null {
   try {
     if (IS_WINDOWS) {
-      const output = execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', timeout: 5_000, windowsHide: true });
+      const output = execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], {
+        encoding: 'utf8',
+        timeout: 5_000,
+        windowsHide: true,
+      });
       const name = /^"([^"]+)"/.exec(output.trim())?.[1];
       return name ?? null;
     }
-    const command = execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 5_000 }).trim();
+    const command = execFileSync('ps', ['-o', 'command=', '-p', String(pid)], {
+      encoding: 'utf8',
+      timeout: 5_000,
+    }).trim();
     return command || null;
   } catch {
     return null;

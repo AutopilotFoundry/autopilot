@@ -3,19 +3,19 @@ import { agentChain, sessionModel } from '@shared/project-config';
 import type { AgentSetup } from '@shared/project-config';
 
 import type { Notifier } from '../../../platform/desktop/desktop';
-
 import type { EventBus } from '../../../shared/event-bus';
 import type { Iteration } from '../../iteration';
 import { CONFIG_FILE_NAME, LOOP_FILE_NAMES, NOTES_FILE_NAME } from '../../project';
 import type { AgentProfile } from '../domain/polices/agent-profile.policy';
 import type { CommandBanPolicy } from '../domain/polices/command-ban.policy';
 import type { LimitPolicy } from '../domain/polices/limit.policy';
+
 import type { AgentRegistryPort, AgentRunnerPort } from './ports/agent-runner.port';
 import { steerRestartAddendum, steerResumePrompt, steerRevertAddendum } from './prompt-renderer';
-import type { RollbackService } from './rollback.service';
-import type { RepoHead } from './verification.service';
 import { ProtectedFilesSnapshot } from './protected-files.snapshot';
+import type { RollbackService } from './rollback.service';
 import type { RunContext } from './run-context';
+import type { RepoHead } from './verification.service';
 
 const SILENCE_CHECK_MS = 30_000;
 const MAX_ACTION_TEXT = 200;
@@ -65,13 +65,33 @@ export class AgentSessionService {
       const transcript = await this.runOnce(context, request, runner, setup);
       const limit = this.limits.detect(transcript);
       if (!limit) return 'done';
-      context.markAgentLimited(index, config.loop.limitReturn === 'stay' ? null : config.loop.limitProbeMin * 60_000);
-      const next = chain.slice(index + 1).find((_, offset) => !context.agentLimited(index + 1 + offset));
-      const nextLabel = next ? `${this.agents.runnerFor(next).label}, ${sessionModel(next, request.profile.profile, request.profile.tagModels).model}` : null;
-      this.bus.publish({ type: 'limit', projectId: context.project.id, agent: runner.label, limit, next: nextLabel });
+      context.markAgentLimited(
+        index,
+        config.loop.limitReturn === 'stay' ? null : config.loop.limitProbeMin * 60_000,
+      );
+      const next = chain
+        .slice(index + 1)
+        .find((_, offset) => !context.agentLimited(index + 1 + offset));
+      const nextLabel = next
+        ? `${this.agents.runnerFor(next).label}, ${sessionModel(next, request.profile.profile, request.profile.tagModels).model}`
+        : null;
+      this.bus.publish({
+        type: 'limit',
+        projectId: context.project.id,
+        agent: runner.label,
+        limit,
+        next: nextLabel,
+      });
       if (next) {
-        const { model, effort } = sessionModel(next, request.profile.profile, request.profile.tagModels);
-        await context.log('warn', `Лимит ${runner.label}: ${limit}. Сессия продолжится запасным агентом (${next.provider}, ${model}, ${effort})`);
+        const { model, effort } = sessionModel(
+          next,
+          request.profile.profile,
+          request.profile.tagModels,
+        );
+        await context.log(
+          'warn',
+          `Лимит ${runner.label}: ${limit}. Сессия продолжится запасным агентом (${next.provider}, ${model}, ${effort})`,
+        );
         continue;
       }
       if (!(await this.waitOrStop(context, request, `${runner.label}: ${limit}`))) return 'stopped';
@@ -79,7 +99,11 @@ export class AgentSessionService {
   }
 
   // Лимит у всей очереди: остановка по stopOnLimit или ожидание сброса основного агента
-  private async waitOrStop(context: RunContext, request: SessionRequest, reason: string): Promise<boolean> {
+  private async waitOrStop(
+    context: RunContext,
+    request: SessionRequest,
+    reason: string,
+  ): Promise<boolean> {
     if (context.project.config.loop.stopOnLimit) {
       context.run.requestStop(`Лимит подписки ${reason}`);
       await context.log('warn', `Лимит подписки ${reason}. Цикл останавливается`);
@@ -95,7 +119,12 @@ export class AgentSessionService {
   // Возвращает весь текст сессии: по нему узнаётся лимит подписки.
   // Поправка человека или запрещённая команда останавливают сессию, и она продолжается с указанием: у Claude —
   // той же сессией (--resume, контекст сохраняется), у агентов без продолжения — заново с указанием в конце промпта
-  private async runOnce(context: RunContext, { iteration, profile, prompt, logPath, heads }: SessionRequest, runner: AgentRunnerPort, setup: AgentSetup): Promise<string> {
+  private async runOnce(
+    context: RunContext,
+    { iteration, profile, prompt, logPath, heads }: SessionRequest,
+    runner: AgentRunnerPort,
+    setup: AgentSetup,
+  ): Promise<string> {
     const project = context.project;
     const config = project.config;
     const snapshot = await ProtectedFilesSnapshot.take(project);
@@ -116,20 +145,27 @@ export class AgentSessionService {
           model,
           effort,
           chrome: profile.chrome,
-          addDirs: config.repos.map((repo) => project.repoDir(repo)).filter((dir) => dir !== project.workDir),
+          addDirs: config.repos
+            .map(repo => project.repoDir(repo))
+            .filter(dir => dir !== project.workDir),
           env: this.sessionEnv(config, setup),
           extraArgs: setup.extraArgs,
           maxBudgetUsd: config.loop.maxSessionCostUsd > 0 ? config.loop.maxSessionCostUsd : null,
           logPath,
           timeoutMs: config.loop.iterationTimeoutMin * 60_000,
           signal,
-          onEvent: (event) => {
+          onEvent: event => {
             silence.heard(event);
             this.trackTool(context, event);
             this.enforceBans(context, event);
-            this.bus.publish({ type: 'agent', projectId: project.id, iterationId: iteration.id, event });
+            this.bus.publish({
+              type: 'agent',
+              projectId: project.id,
+              iterationId: iteration.id,
+              event,
+            });
           },
-          onSpawn: (pid) => {
+          onSpawn: pid => {
             iteration.attachAgent(pid);
             void context.saveIteration(iteration);
           },
@@ -144,7 +180,12 @@ export class AgentSessionService {
         if (steer !== null && !context.signal.aborted && steer.mode === 'revert') {
           // Откат ничего не теряет: коммиты попытки — в отдельной ветке, правки — в stash. Сессия начинается заново
           steerReverts += 1;
-          const report = await this.rollback.rollback(heads, context.run.branch, iteration.number, `steer-${steerReverts}`);
+          const report = await this.rollback.rollback(
+            heads,
+            context.run.branch,
+            iteration.number,
+            `steer-${steerReverts}`,
+          );
           for (const note of report.notes) await context.log('info', note);
           resumeSessionId = null;
           input = prompt + steerRevertAddendum(steer.text);
@@ -153,13 +194,28 @@ export class AgentSessionService {
         }
         if (steer !== null && !context.signal.aborted) {
           resumeSessionId = result.sessionId;
-          input = resumeSessionId ? steerResumePrompt(steer.text) : prompt + steerRestartAddendum(steer.text);
-          await context.log('info', resumeSessionId ? 'Сессия продолжается с поправкой' : 'Агент не умеет продолжать сессию: она начата заново с поправкой');
+          input = resumeSessionId
+            ? steerResumePrompt(steer.text)
+            : prompt + steerRestartAddendum(steer.text);
+          await context.log(
+            'info',
+            resumeSessionId
+              ? 'Сессия продолжается с поправкой'
+              : 'Агент не умеет продолжать сессию: она начата заново с поправкой',
+          );
           continue;
         }
         if (result.aborted) context.throwIfAborted();
-        if (result.hungOnExit) await context.log('warn', 'Агент не вышел после итога сессии: процесс остановлен, итерация продолжается');
-        if (result.timedOut) await context.log('warn', `Сессия прервана по таймауту ${config.loop.iterationTimeoutMin} мин`);
+        if (result.hungOnExit)
+          await context.log(
+            'warn',
+            'Агент не вышел после итога сессии: процесс остановлен, итерация продолжается',
+          );
+        if (result.timedOut)
+          await context.log(
+            'warn',
+            `Сессия прервана по таймауту ${config.loop.iterationTimeoutMin} мин`,
+          );
         return transcript;
       }
     } finally {
@@ -167,15 +223,24 @@ export class AgentSessionService {
       stopAccepting();
       const restored = await snapshot.restore();
       if (restored.length > 0) {
-        await context.log('warn', `Сессия меняла ${restored.join(', ')}: правка отменена, эти файлы меняет только человек`);
+        await context.log(
+          'warn',
+          `Сессия меняла ${restored.join(', ')}: правка отменена, эти файлы меняет только человек`,
+        );
       }
     }
   }
 
   // Окно сжатия контекста — настройка Claude Code, основного или запасного; другим агентам передаётся только окружение проекта
-  private sessionEnv(config: RunContext['project']['config'], setup: AgentSetup): Record<string, string> {
+  private sessionEnv(
+    config: RunContext['project']['config'],
+    setup: AgentSetup,
+  ): Record<string, string> {
     if (setup.provider !== 'claude') return { ...config.agent.env };
-    return { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(config.loop.autoCompactTokens), ...config.agent.env };
+    return {
+      CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(config.loop.autoCompactTokens),
+      ...config.agent.env,
+    };
   }
 
   // Правки человека через приложение во время сессии не считаются правками агента
@@ -184,8 +249,10 @@ export class AgentSessionService {
       if (!('projectId' in event) || event.projectId !== context.project.id) return;
       if (event.type === 'config') void snapshot.accept(context.project, CONFIG_FILE_NAME);
       if (event.type === 'files') {
-        if (event.keys.includes('prompt')) void snapshot.accept(context.project, LOOP_FILE_NAMES.prompt);
-        if (event.keys.includes('fixPrompt')) void snapshot.accept(context.project, LOOP_FILE_NAMES.fixPrompt);
+        if (event.keys.includes('prompt'))
+          void snapshot.accept(context.project, LOOP_FILE_NAMES.prompt);
+        if (event.keys.includes('fixPrompt'))
+          void snapshot.accept(context.project, LOOP_FILE_NAMES.fixPrompt);
       }
       if (event.type === 'notes') void snapshot.accept(context.project, NOTES_FILE_NAME);
     });
@@ -194,7 +261,11 @@ export class AgentSessionService {
   // Прибор в шапке показывает текущую команду агента и сколько она идёт
   private trackTool(context: RunContext, event: AgentEvent): void {
     if (event.kind === 'tool') {
-      context.run.toolStarted({ tool: event.tool ?? 'инструмент', text: event.text, since: event.at });
+      context.run.toolStarted({
+        tool: event.tool ?? 'инструмент',
+        text: event.text,
+        since: event.at,
+      });
       context.publishStatus();
     } else if (event.kind === 'tool-result') {
       context.run.toolFinished();
@@ -208,12 +279,16 @@ export class AgentSessionService {
     const pattern = this.bans.match(event.text, context.project.config.loop.bannedCommands);
     if (pattern === null) return;
     const steer = `Команда «${event.text}» запрещена правилом проекта (шаблон \`${pattern}\`) и остановлена. Не запускай её и похожие на неё, продолжи задачу без неё.`;
-    if (context.steer({ text: steer, mode: 'continue' })) void context.log('warn', `Запрещённая команда остановлена: ${event.text}`);
+    if (context.steer({ text: steer, mode: 'continue' }))
+      void context.log('warn', `Запрещённая команда остановлена: ${event.text}`);
   }
 
   // Сторож тишины: агент долго не присылает событий — висит на долгой команде, ожидании или завис сам.
   // Сессию он не обрывает (долгий прогон бывает законным), а сообщает один раз на каждый период тишины
-  private watchSilence(context: RunContext): { heard: (event: AgentEvent) => void; stop: () => void } {
+  private watchSilence(context: RunContext): {
+    heard: (event: AgentEvent) => void;
+    stop: () => void;
+  } {
     const limitMs = context.project.config.loop.silenceAlertMin * 60_000;
     if (limitMs <= 0) return { heard: () => undefined, stop: () => undefined };
     let lastAt = Date.now();
@@ -226,13 +301,16 @@ export class AgentSessionService {
       const text = `Агент молчит ${minutes} мин${lastAction ? `, последнее действие: ${lastAction}` : ''}`;
       void context.log('warn', text);
       const project = context.project;
-      this.notifier.notify(`${project.name}: агент молчит`, text, () => this.openProject(project.id));
+      this.notifier.notify(`${project.name}: агент молчит`, text, () =>
+        this.openProject(project.id),
+      );
     }, SILENCE_CHECK_MS);
     return {
-      heard: (event) => {
+      heard: event => {
         lastAt = Date.now();
         alerted = false;
-        if (event.kind === 'tool') lastAction = `${event.tool ?? 'инструмент'} ${event.text}`.slice(0, MAX_ACTION_TEXT);
+        if (event.kind === 'tool')
+          lastAction = `${event.tool ?? 'инструмент'} ${event.text}`.slice(0, MAX_ACTION_TEXT);
       },
       stop: () => clearInterval(timer),
     };

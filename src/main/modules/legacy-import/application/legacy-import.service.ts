@@ -2,7 +2,12 @@ import { dirname, join, relative, resolve } from 'node:path';
 
 import type { LegacyImportPreview } from '@shared/api';
 import type { IterationRecord, LoopFileKey } from '@shared/loop';
-import { DEFAULT_LOOP_SETTINGS, DEFAULT_MODELS, DEFAULT_TAG_RULES, TASK_FOCUS_KINDS } from '@shared/project-config';
+import {
+  DEFAULT_LOOP_SETTINGS,
+  DEFAULT_MODELS,
+  DEFAULT_TAG_RULES,
+  TASK_FOCUS_KINDS,
+} from '@shared/project-config';
 import type { Check, ProjectConfig, RepoConfig } from '@shared/project-config';
 
 import { DomainError } from '../../../shared/domain-error';
@@ -11,6 +16,7 @@ import type { FolderInspectorPort, LoopFilesPort, Project, ProjectService } from
 import { DEFAULT_BACKLOG } from '../../project';
 import type { LegacyJournalParser } from '../domain/legacy-journal.parser';
 import type { LegacyScript, LegacyScriptParser } from '../domain/legacy-script.parser';
+
 import type { LegacySource, LegacySourcePort } from './ports/legacy-source.port';
 
 // Файлы старого цикла, которые переезжают как есть
@@ -42,8 +48,11 @@ export class LegacyImportService {
     const sourceDir = resolve(sourceDirInput);
     const rootDir = resolve(rootDirInput);
     const legacy = await this.source.read(sourceDir);
-    const warnings = ['Проверки репозиториев выведены по их структуре (tsconfig, eslint, скрипты): сверь их в настройках'];
-    if (!legacy.texts['prompt.md']) warnings.push('prompt.md не найден: промпт придётся написать заново');
+    const warnings = [
+      'Проверки репозиториев выведены по их структуре (tsconfig, eslint, скрипты): сверь их в настройках',
+    ];
+    if (!legacy.texts['prompt.md'])
+      warnings.push('prompt.md не найден: промпт придётся написать заново');
     const files: Partial<Record<LoopFileKey, string>> = {
       prompt: this.relocate(legacy.texts['prompt.md'] ?? ''),
       fixPrompt: this.relocate(legacy.texts['fix-prompt.md'] ?? ''),
@@ -75,7 +84,7 @@ export class LegacyImportService {
         const content = preview.files[key];
         if (key !== 'backlog' && content) await this.files.write(project, key, content);
       }
-      await this.iterations.saveMany(history.map((record) => ({ ...record, projectId: project.id })));
+      await this.iterations.saveMany(history.map(record => ({ ...record, projectId: project.id })));
     } catch (error) {
       // Проект без истории не регистрируется; папка .autopilot остаётся, её можно подключить или удалить
       await this.projects.remove(project.id, false);
@@ -90,7 +99,9 @@ export class LegacyImportService {
   }
 
   private history(legacy: LegacySource, projectId: string): IterationRecord[] {
-    const dates = new Map(legacy.iterationLogs.map((entry) => [entry.number, new Date(entry.mtimeMs)]));
+    const dates = new Map(
+      legacy.iterationLogs.map(entry => [entry.number, new Date(entry.mtimeMs)]),
+    );
     return this.journalParser.parse(legacy.texts['logs/loop.log'] ?? '', dates, projectId);
   }
 
@@ -106,7 +117,9 @@ export class LegacyImportService {
       idea: '',
       goals: '',
       workDir: relative(rootDir, workDir) || '.',
-      repos: await Promise.all(script.repos.map((name) => this.repoConfig(name, script, dirname(workDir), rootDir))),
+      repos: await Promise.all(
+        script.repos.map(name => this.repoConfig(name, script, dirname(workDir), rootDir)),
+      ),
       models: {
         task,
         simple: models.simple ?? DEFAULT_MODELS.simple,
@@ -138,12 +151,19 @@ export class LegacyImportService {
     };
   }
 
-  private async repoConfig(name: string, script: LegacyScript, scriptRoot: string, rootDir: string): Promise<RepoConfig> {
+  private async repoConfig(
+    name: string,
+    script: LegacyScript,
+    scriptRoot: string,
+    rootDir: string,
+  ): Promise<RepoConfig> {
     const dir = join(scriptRoot, name);
     const path = relative(rootDir, dir) || '.';
-    if (path.startsWith('..')) throw new DomainError('legacy-outside', `Репозиторий ${name} лежит вне выбранного корня`);
+    if (path.startsWith('..'))
+      throw new DomainError('legacy-outside', `Репозиторий ${name} лежит вне выбранного корня`);
     const detected = await this.inspector.inspectRepo(rootDir, dir);
-    if (!script.libs.has(name)) return { name, path, kind: 'app', checks: detected.suggestedChecks };
+    if (!script.libs.has(name))
+      return { name, path, kind: 'app', checks: detected.suggestedChecks };
     return {
       name,
       path,
@@ -155,9 +175,13 @@ export class LegacyImportService {
 
   // Старый цикл проверял библиотеку сборкой после typecheck: потребители видят её через dist
   private withBuildCheck(checks: Check[]): Check[] {
-    if (checks.some((check) => check.name === 'build')) return checks;
-    const lintIndex = checks.findIndex((check) => check.name === 'eslint');
+    if (checks.some(check => check.name === 'build')) return checks;
+    const lintIndex = checks.findIndex(check => check.name === 'eslint');
     const at = lintIndex === -1 ? checks.length : lintIndex;
-    return [...checks.slice(0, at), { kind: 'command', name: 'build', command: DEFAULT_BUILD }, ...checks.slice(at)];
+    return [
+      ...checks.slice(0, at),
+      { kind: 'command', name: 'build', command: DEFAULT_BUILD },
+      ...checks.slice(at),
+    ];
   }
 }

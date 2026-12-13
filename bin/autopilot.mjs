@@ -1,21 +1,30 @@
 #!/usr/bin/env node
 // CLI Autopilot: те же вызовы, что у окна, через сокет запущенного приложения
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { homedir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
-import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
 
 // Тот же адрес, что у приложения: именованный канал на Windows, файл в папке данных на macOS и Linux
 function socketPath() {
   if (process.platform === 'win32') return `\\\\.\\pipe\\autopilot-${userInfo().username}`;
-  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', 'Autopilot', 'control.sock');
-  return join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'Autopilot', 'control.sock');
+  if (process.platform === 'darwin')
+    return join(homedir(), 'Library', 'Application Support', 'Autopilot', 'control.sock');
+  return join(
+    process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'),
+    'Autopilot',
+    'control.sock',
+  );
 }
 
 const SOCKET = socketPath();
 
-const NOTE_SCOPES = { next: 'следующей итерации', always: 'пока не отменю', plan: 'при планировании' };
+const NOTE_SCOPES = {
+  next: 'следующей итерации',
+  always: 'пока не отменю',
+  plan: 'при планировании',
+};
 
 const HELP = `autopilot — пульт автономного цикла Claude Code
 
@@ -36,8 +45,16 @@ const HELP = `autopilot — пульт автономного цикла Claude 
 Проект — имя или путь к папке.`;
 
 const PHASES = {
-  stopped: 'остановлен', starting: 'запускается', working: 'работает', verifying: 'проверка', fixing: 'починка',
-  'rolling-back': 'откат', 'idle-pause': 'пауза', 'fail-pause': 'пауза после отката', 'waiting-limit': 'ждёт лимит', stopping: 'останавливается',
+  stopped: 'остановлен',
+  starting: 'запускается',
+  working: 'работает',
+  verifying: 'проверка',
+  fixing: 'починка',
+  'rolling-back': 'откат',
+  'idle-pause': 'пауза',
+  'fail-pause': 'пауза после отката',
+  'waiting-limit': 'ждёт лимит',
+  stopping: 'останавливается',
 };
 
 function request(channel, input) {
@@ -46,7 +63,7 @@ function request(channel, input) {
     let buffer = '';
     socket.setEncoding('utf8');
     socket.on('connect', () => socket.write(`${JSON.stringify({ channel, input })}\n`));
-    socket.on('data', (chunk) => {
+    socket.on('data', chunk => {
       buffer += chunk;
       const newline = buffer.indexOf('\n');
       if (newline === -1) return;
@@ -55,7 +72,9 @@ function request(channel, input) {
       if (reply.ok) resolveRequest(reply.value);
       else reject(new Error(reply.error.message));
     });
-    socket.on('error', () => reject(new Error('Autopilot не запущен: открой приложение или выполни autopilot')));
+    socket.on('error', () =>
+      reject(new Error('Autopilot не запущен: открой приложение или выполни autopilot')),
+    );
   });
 }
 
@@ -63,10 +82,14 @@ async function findProject(ref) {
   if (!ref) throw new Error('Укажи проект: имя или путь');
   const projects = await request('projects.list', null);
   const path = resolve(ref);
-  const found = projects.find((project) => project.rootDir === path) ?? projects.filter((project) => project.name.toLowerCase() === ref.toLowerCase());
+  const found =
+    projects.find(project => project.rootDir === path) ??
+    projects.filter(project => project.name.toLowerCase() === ref.toLowerCase());
   if (Array.isArray(found)) {
     if (found.length === 1) return found[0];
-    throw new Error(found.length === 0 ? `Проект «${ref}» не найден` : `Имя «${ref}» неоднозначно: укажи путь`);
+    throw new Error(
+      found.length === 0 ? `Проект «${ref}» не найден` : `Имя «${ref}» неоднозначно: укажи путь`,
+    );
   }
   return found;
 }
@@ -75,7 +98,8 @@ function describe(project) {
   const status = project.status;
   const parts = [`${project.name}: ${PHASES[status.phase] ?? status.phase}`];
   if (status.iteration) parts.push(`итерация ${status.iteration}`);
-  if (status.task) parts.push(status.task.length > 90 ? `${status.task.slice(0, 90)}…` : status.task);
+  if (status.task)
+    parts.push(status.task.length > 90 ? `${status.task.slice(0, 90)}…` : status.task);
   if (status.stopRequested && status.phase !== 'stopped') parts.push('остановится после итерации');
   if (status.phase === 'stopped' && status.message) parts.push(status.message);
   return parts.join(' · ');
@@ -88,13 +112,17 @@ async function openApp() {
     spawn('open', ['-a', 'Autopilot'], { detached: true, stdio: 'ignore' }).unref();
     return;
   }
-  spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'start'], { cwd: local, detached: true, stdio: 'ignore' }).unref();
+  spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'start'], {
+    cwd: local,
+    detached: true,
+    stdio: 'ignore',
+  }).unref();
 }
 
 async function main() {
   const [command, ...args] = process.argv.slice(2);
-  const flags = new Set(args.filter((arg) => arg.startsWith('--')));
-  const positional = args.filter((arg) => !arg.startsWith('--'));
+  const flags = new Set(args.filter(arg => arg.startsWith('--')));
+  const positional = args.filter(arg => !arg.startsWith('--'));
   switch (command) {
     case undefined:
       await openApp();
@@ -112,7 +140,8 @@ async function main() {
     }
     case 'status': {
       if (positional[0]) console.log(describe(await findProject(positional[0])));
-      else for (const project of await request('projects.list', null)) console.log(describe(project));
+      else
+        for (const project of await request('projects.list', null)) console.log(describe(project));
       return;
     }
     case 'start': {
@@ -125,7 +154,11 @@ async function main() {
       const project = await findProject(positional[0]);
       const mode = flags.has('--revert') ? 'revert' : flags.has('--now') ? 'now' : 'soft';
       await request('loop.stop', { projectId: project.id, mode });
-      const told = { soft: 'остановится после текущей итерации', now: 'останавливается немедленно', revert: 'останавливается, правки итерации откатываются' };
+      const told = {
+        soft: 'остановится после текущей итерации',
+        now: 'останавливается немедленно',
+        revert: 'останавливается, правки итерации откатываются',
+      };
       console.log(`${project.name}: ${told[mode]}`);
       return;
     }
@@ -165,8 +198,12 @@ async function main() {
     }
     case 'log': {
       const project = await findProject(positional[0]);
-      const lines = await request('loop.log', { projectId: project.id, limit: Number(positional[1] ?? 30) });
-      for (const line of lines) console.log(`${new Date(line.at).toLocaleTimeString('ru-RU')} ${line.text}`);
+      const lines = await request('loop.log', {
+        projectId: project.id,
+        limit: Number(positional[1] ?? 30),
+      });
+      for (const line of lines)
+        console.log(`${new Date(line.at).toLocaleTimeString('ru-RU')} ${line.text}`);
       return;
     }
     case 'call': {
@@ -180,7 +217,7 @@ async function main() {
   }
 }
 
-main().catch((error) => {
+main().catch(error => {
   console.error(error.message);
   process.exitCode = 1;
 });

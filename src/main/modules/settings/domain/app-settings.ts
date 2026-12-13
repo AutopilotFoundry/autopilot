@@ -62,7 +62,11 @@ export const DEFAULT_APP_SETTINGS: StoredAppSettings = {
   theme: 'system',
   digest: { enabled: false, time: '09:00', withSummary: false, webhookUrl: null },
   miniWindow: { enabled: false, alwaysOnTop: true },
-  telegram: { chatId: null, control: true, events: { iterations: 'all', stops: true, limits: true } },
+  telegram: {
+    chatId: null,
+    control: true,
+    events: { iterations: 'all', stops: true, limits: true },
+  },
   customAgents: [],
   onboarded: false,
   dismissedHints: [],
@@ -72,15 +76,23 @@ export const DEFAULT_APP_SETTINGS: StoredAppSettings = {
 // До выбора агента путь к Claude хранился в claudePath, до управления из Telegram id чата — в digest.telegramChatId
 const storedSchema = appSettingsSchema.partial().extend({
   claudePath: z.string().trim().min(1).optional(),
-  digest: appSettingsSchema.shape.digest.extend({ telegramChatId: z.string().trim().min(1).nullable().optional() }).optional(),
+  digest: appSettingsSchema.shape.digest
+    .extend({ telegramChatId: z.string().trim().min(1).nullable().optional() })
+    .optional(),
 });
 
 export function restoreAppSettings(stored: unknown): StoredAppSettings {
   const parsed = storedSchema.safeParse(stored);
   if (!parsed.success) return DEFAULT_APP_SETTINGS;
   const { claudePath, digest: storedDigest, ...rest } = parsed.data;
-  const agentPaths = rest.agentPaths ?? { ...DEFAULT_APP_SETTINGS.agentPaths, ...(claudePath ? { claude: claudePath } : {}) };
-  const { telegramChatId, ...digest } = storedDigest ?? { ...DEFAULT_APP_SETTINGS.digest, telegramChatId: null };
+  const agentPaths = rest.agentPaths ?? {
+    ...DEFAULT_APP_SETTINGS.agentPaths,
+    ...(claudePath ? { claude: claudePath } : {}),
+  };
+  const { telegramChatId, ...digest } = storedDigest ?? {
+    ...DEFAULT_APP_SETTINGS.digest,
+    telegramChatId: null,
+  };
   const legacyChat = telegramChatId && CHAT_ID.test(telegramChatId) ? telegramChatId : null;
   const telegram = rest.telegram ?? { ...DEFAULT_APP_SETTINGS.telegram, chatId: legacyChat };
   return { ...DEFAULT_APP_SETTINGS, ...rest, agentPaths, digest, telegram };

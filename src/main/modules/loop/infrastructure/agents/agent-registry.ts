@@ -6,6 +6,7 @@ import type { ProcessRunner } from '../../../../platform/process/process-runner'
 import { DomainError } from '../../../../shared/domain-error';
 import type { SettingsRepository } from '../../../settings';
 import type { AgentRegistryPort, AgentRunnerPort } from '../../application/ports/agent-runner.port';
+
 import { ClaudeRunner } from './claude/claude.runner';
 import { CodexRunner } from './codex/codex.runner';
 import { CustomRunner } from './custom/custom.runner';
@@ -30,7 +31,8 @@ export class AgentRegistry implements AgentRegistryPort {
       case 'codex':
         return this.codex;
       case 'custom':
-        if (!agent.custom) throw new DomainError('agent-custom-missing', 'Для своего агента не указана команда');
+        if (!agent.custom)
+          throw new DomainError('agent-custom-missing', 'Для своего агента не указана команда');
         return new CustomRunner(this.processes, agent.custom);
     }
   }

@@ -17,15 +17,17 @@ export class IterationDiffQuery {
     const record = await this.iterations.findById(iterationId);
     if (!record) throw new DomainError('iteration-not-found', 'Итерация не найдена');
     const project = await this.projects.get(record.projectId);
-    const repos = new Map(project.config.repos.map((repo) => [repo.name, project.repoDir(repo)]));
-    const commits = record.commits.filter((commit) => commit.sha && repos.has(commit.repo));
+    const repos = new Map(project.config.repos.map(repo => [repo.name, project.repoDir(repo)]));
+    const commits = record.commits.filter(commit => commit.sha && repos.has(commit.repo));
     return Promise.all(
-      commits.map(async (commit) => ({
+      commits.map(async commit => ({
         repo: commit.repo,
         sha: commit.sha,
         subject: commit.subject,
         // Коммит мог исчезнуть (ребейз, сброс ветки): тогда изменения просто не показываются
-        files: await this.git.commitStats(repos.get(commit.repo) ?? project.rootDir, commit.sha).catch(() => []),
+        files: await this.git
+          .commitStats(repos.get(commit.repo) ?? project.rootDir, commit.sha)
+          .catch(() => []),
       })),
     );
   }

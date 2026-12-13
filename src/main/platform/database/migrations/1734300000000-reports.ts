@@ -19,7 +19,9 @@ export class Reports1734300000000 implements MigrationInterface {
       "cost_usd" real,
       "created_at" varchar NOT NULL
     )`);
-    await queryRunner.query(`CREATE INDEX "IDX_report_summaries_project_id" ON "report_summaries" ("project_id")`);
+    await queryRunner.query(
+      `CREATE INDEX "IDX_report_summaries_project_id" ON "report_summaries" ("project_id")`,
+    );
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {

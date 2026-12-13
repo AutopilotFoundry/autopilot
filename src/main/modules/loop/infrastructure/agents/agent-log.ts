@@ -2,7 +2,6 @@ import { createWriteStream } from 'node:fs';
 import type { WriteStream } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
-
 import { z } from 'zod';
 
 import type { AgentEvent } from '@shared/loop';
@@ -32,7 +31,7 @@ export class AgentLogWriter {
   }
 
   public close(): Promise<void> {
-    return new Promise((resolve) => this.stream.end(() => resolve()));
+    return new Promise(resolve => this.stream.end(() => resolve()));
   }
 }
 

@@ -1,11 +1,12 @@
-import { useId, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
+import { useId, useState } from 'react';
 
 import type { ProjectConfig } from '@shared/project-config';
 
 import { call, errorText } from '../lib/api';
 import { useProjects } from '../lib/queries';
+
 import { Button, IconButton, Input, Select } from './ui';
 
 type Patch = (change: (config: ProjectConfig) => ProjectConfig) => void;
@@ -15,80 +16,139 @@ interface Preset {
   name: string;
   about: string;
   models: Record<'claude' | 'codex', ProjectConfig['models']>;
-  loop: Pick<ProjectConfig['loop'], 'fixAttempts' | 'maxTaskRollbacks' | 'maxSessionCostUsd' | 'costAlertFactor'>;
+  loop: Pick<
+    ProjectConfig['loop'],
+    'fixAttempts' | 'maxTaskRollbacks' | 'maxSessionCostUsd' | 'costAlertFactor'
+  >;
 }
 
-const profile = (model: string, effort: ProjectConfig['models']['task']['effort']) => ({ model, effort });
+const profile = (model: string, effort: ProjectConfig['models']['task']['effort']) => ({
+  model,
+  effort,
+});
 
 // Режимы работы: модели, починки и пороги экономии одним кликом. Остальные настройки не трогаются
 export const PRESETS: Preset[] = [
   {
     id: 'economy',
     name: 'Экономный',
-    about: 'Модели подешевле, одна починка, задача блокируется после первого повторного отката, потолок сессии $1',
+    about:
+      'Модели подешевле, одна починка, задача блокируется после первого повторного отката, потолок сессии $1',
     models: {
-      claude: { task: profile('sonnet', 'medium'), simple: profile('haiku', 'low'), plan: profile('haiku', 'medium'), fix: profile('haiku', 'medium'), summary: profile('haiku', 'low') },
-      codex: { task: profile('gpt-5-codex', 'low'), simple: profile('gpt-5-codex', 'low'), plan: profile('gpt-5-codex', 'low'), fix: profile('gpt-5-codex', 'low'), summary: profile('gpt-5-codex', 'low') },
+      claude: {
+        task: profile('sonnet', 'medium'),
+        simple: profile('haiku', 'low'),
+        plan: profile('haiku', 'medium'),
+        fix: profile('haiku', 'medium'),
+        summary: profile('haiku', 'low'),
+      },
+      codex: {
+        task: profile('gpt-5-codex', 'low'),
+        simple: profile('gpt-5-codex', 'low'),
+        plan: profile('gpt-5-codex', 'low'),
+        fix: profile('gpt-5-codex', 'low'),
+        summary: profile('gpt-5-codex', 'low'),
+      },
     },
     loop: { fixAttempts: 1, maxTaskRollbacks: 1, maxSessionCostUsd: 1, costAlertFactor: 2 },
   },
   {
     id: 'balanced',
     name: 'Сбалансированный',
-    about: 'Сильная модель на задачи с малым усилием, средние на остальное; две починки и блокировка после двух откатов',
+    about:
+      'Сильная модель на задачи с малым усилием, средние на остальное; две починки и блокировка после двух откатов',
     models: {
-      claude: { task: profile('opus', 'low'), simple: profile('sonnet', 'medium'), plan: profile('sonnet', 'medium'), fix: profile('sonnet', 'medium'), summary: profile('haiku', 'low') },
-      codex: { task: profile('gpt-5-codex', 'medium'), simple: profile('gpt-5-codex', 'low'), plan: profile('gpt-5-codex', 'medium'), fix: profile('gpt-5-codex', 'low'), summary: profile('gpt-5-codex', 'low') },
+      claude: {
+        task: profile('opus', 'low'),
+        simple: profile('sonnet', 'medium'),
+        plan: profile('sonnet', 'medium'),
+        fix: profile('sonnet', 'medium'),
+        summary: profile('haiku', 'low'),
+      },
+      codex: {
+        task: profile('gpt-5-codex', 'medium'),
+        simple: profile('gpt-5-codex', 'low'),
+        plan: profile('gpt-5-codex', 'medium'),
+        fix: profile('gpt-5-codex', 'low'),
+        summary: profile('gpt-5-codex', 'low'),
+      },
     },
     loop: { fixAttempts: 2, maxTaskRollbacks: 2, maxSessionCostUsd: 0, costAlertFactor: 3 },
   },
   {
     id: 'quality',
     name: 'Максимум качества',
-    about: 'Сильные модели с высоким усилием, три починки, без потолка сессии. Дороже, зато меньше откатов',
+    about:
+      'Сильные модели с высоким усилием, три починки, без потолка сессии. Дороже, зато меньше откатов',
     models: {
-      claude: { task: profile('opus', 'high'), simple: profile('sonnet', 'high'), plan: profile('opus', 'medium'), fix: profile('opus', 'medium'), summary: profile('sonnet', 'low') },
-      codex: { task: profile('gpt-5-codex', 'high'), simple: profile('gpt-5-codex', 'medium'), plan: profile('gpt-5-codex', 'high'), fix: profile('gpt-5-codex', 'medium'), summary: profile('gpt-5-codex', 'low') },
+      claude: {
+        task: profile('opus', 'high'),
+        simple: profile('sonnet', 'high'),
+        plan: profile('opus', 'medium'),
+        fix: profile('opus', 'medium'),
+        summary: profile('sonnet', 'low'),
+      },
+      codex: {
+        task: profile('gpt-5-codex', 'high'),
+        simple: profile('gpt-5-codex', 'medium'),
+        plan: profile('gpt-5-codex', 'high'),
+        fix: profile('gpt-5-codex', 'medium'),
+        summary: profile('gpt-5-codex', 'low'),
+      },
     },
     loop: { fixAttempts: 3, maxTaskRollbacks: 3, maxSessionCostUsd: 0, costAlertFactor: 4 },
   },
 ];
 
-const PRESET_LOOP_KEYS = ['fixAttempts', 'maxTaskRollbacks', 'maxSessionCostUsd', 'costAlertFactor'] as const;
+const PRESET_LOOP_KEYS = [
+  'fixAttempts',
+  'maxTaskRollbacks',
+  'maxSessionCostUsd',
+  'costAlertFactor',
+] as const;
 
 function presetMatches(preset: Preset, config: ProjectConfig): boolean {
   const provider = config.agent.provider;
-  const loopMatches = PRESET_LOOP_KEYS.every((key) => preset.loop[key] === config.loop[key]);
+  const loopMatches = PRESET_LOOP_KEYS.every(key => preset.loop[key] === config.loop[key]);
   if (provider === 'custom') return loopMatches;
   return loopMatches && JSON.stringify(preset.models[provider]) === JSON.stringify(config.models);
 }
 
 export function PresetPicker({ config, patch }: { config: ProjectConfig; patch: Patch }) {
-  const active = PRESETS.find((preset) => presetMatches(preset, config));
+  const active = PRESETS.find(preset => presetMatches(preset, config));
   const apply = (preset: Preset): void =>
-    patch((current) => ({
+    patch(current => ({
       ...current,
-      models: current.agent.provider === 'custom' ? current.models : preset.models[current.agent.provider],
+      models:
+        current.agent.provider === 'custom'
+          ? current.models
+          : preset.models[current.agent.provider],
       loop: { ...current.loop, ...preset.loop },
     }));
   return (
     <div className="flex flex-col gap-2">
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-2" role="radiogroup" aria-label="Режим работы">
-        {PRESETS.map((preset) => (
+      <div
+        className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-2"
+        role="radiogroup"
+        aria-label="Режим работы">
+        {PRESETS.map(preset => (
           <button
             key={preset.id}
             type="button"
             role="radio"
             aria-checked={active?.id === preset.id}
             onClick={() => apply(preset)}
-            className="flex flex-col gap-1 rounded-lg border border-line bg-raised px-4 py-3 text-left transition-colors hover:border-line-strong aria-checked:border-ink aria-checked:bg-ink-soft"
-          >
+            className="flex flex-col gap-1 rounded-lg border border-line bg-raised px-4 py-3 text-left transition-colors hover:border-line-strong aria-checked:border-ink aria-checked:bg-ink-soft">
             <span className="text-[13.5px] font-semibold">{preset.name}</span>
             <span className="text-[12px] leading-snug text-text-3">{preset.about}</span>
           </button>
         ))}
       </div>
-      {!active ? <p className="text-[12.5px] text-text-3">Сейчас своя настройка: модели или пороги отличаются от режимов</p> : null}
+      {!active ? (
+        <p className="text-[12.5px] text-text-3">
+          Сейчас своя настройка: модели или пороги отличаются от режимов
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -96,18 +156,51 @@ export function PresetPicker({ config, patch }: { config: ProjectConfig; patch: 
 // Свои подстановки промпта: {{имя}} → значение. Удобно для ссылок, стека, правил команды
 export function VariablesEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
   const entries = Object.entries(config.variables);
-  const set = (next: [string, string][]): void => patch((current) => ({ ...current, variables: Object.fromEntries(next) }));
+  const set = (next: [string, string][]): void =>
+    patch(current => ({ ...current, variables: Object.fromEntries(next) }));
   return (
     <div className="flex flex-col gap-2">
-      {entries.length === 0 ? <p className="text-[13px] text-text-3">Переменных нет. Добавь, например, stack = «NestJS, TypeORM, React» и пиши в промпте {'{{stack}}'}</p> : null}
+      {entries.length === 0 ? (
+        <p className="text-[13px] text-text-3">
+          Переменных нет. Добавь, например, stack = «NestJS, TypeORM, React» и пиши в промпте{' '}
+          {'{{stack}}'}
+        </p>
+      ) : null}
       {entries.map(([key, value], index) => (
         <div key={index} className="grid grid-cols-[200px_minmax(0,1fr)_auto] items-start gap-2">
-          <Input aria-label="Имя" className="font-mono text-[13px]" value={key} onChange={(event) => set(entries.map((entry, i) => (i === index ? [event.target.value.replace(/[^\w]/g, ''), entry[1]] : entry)))} />
-          <Input aria-label="Значение" value={value} onChange={(event) => set(entries.map((entry, i) => (i === index ? [entry[0], event.target.value] : entry)))} />
-          <IconButton icon={Trash2} label={`Убрать ${key}`} className="hover:text-fail" onClick={() => set(entries.filter((_, i) => i !== index))} />
+          <Input
+            aria-label="Имя"
+            className="font-mono text-[13px]"
+            value={key}
+            onChange={event =>
+              set(
+                entries.map((entry, i) =>
+                  i === index ? [event.target.value.replace(/[^\w]/g, ''), entry[1]] : entry,
+                ),
+              )
+            }
+          />
+          <Input
+            aria-label="Значение"
+            value={value}
+            onChange={event =>
+              set(entries.map((entry, i) => (i === index ? [entry[0], event.target.value] : entry)))
+            }
+          />
+          <IconButton
+            icon={Trash2}
+            label={`Убрать ${key}`}
+            className="hover:text-fail"
+            onClick={() => set(entries.filter((_, i) => i !== index))}
+          />
         </div>
       ))}
-      <Button size="sm" variant="ghost" icon={Plus} className="self-start" onClick={() => set([...entries, [`var${entries.length + 1}`, '']])}>
+      <Button
+        size="sm"
+        variant="ghost"
+        icon={Plus}
+        className="self-start"
+        onClick={() => set([...entries, [`var${entries.length + 1}`, '']])}>
         Добавить переменную
       </Button>
     </div>
@@ -129,20 +222,26 @@ export function CopyFromProject({ projectId, patch }: { projectId: string; patch
   const id = useId();
   const client = useQueryClient();
   const projects = useProjects();
-  const others = (projects.data ?? []).filter((project) => project.id !== projectId && project.configError === null);
+  const others = (projects.data ?? []).filter(
+    project => project.id !== projectId && project.configError === null,
+  );
   const [source, setSource] = useState('');
   const [parts, setParts] = useState<CopyPart[]>(['models', 'loop', 'tagRules']);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  if (others.length === 0) return <p className="text-[13px] text-text-3">Других проектов пока нет</p>;
+  if (others.length === 0)
+    return <p className="text-[13px] text-text-3">Других проектов пока нет</p>;
   const copy = async (): Promise<void> => {
     setBusy(true);
     setError(null);
     try {
-      const details = await client.fetchQuery({ queryKey: ['project', source], queryFn: () => call('projects.get', { projectId: source }) });
+      const details = await client.fetchQuery({
+        queryKey: ['project', source],
+        queryFn: () => call('projects.get', { projectId: source }),
+      });
       const from = details.config;
       if (!from) throw new Error('Конфигурация проекта-источника не читается');
-      patch((current) => ({
+      patch(current => ({
         ...current,
         ...(parts.includes('models') ? { models: from.models } : {}),
         ...(parts.includes('loop') ? { loop: from.loop } : {}),
@@ -159,21 +258,32 @@ export function CopyFromProject({ projectId, patch }: { projectId: string; patch
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
-        <Select id={`${id}-source`} aria-label="Проект-источник" className="max-w-[280px]" value={source} onChange={(event) => setSource(event.target.value)}>
+        <Select
+          id={`${id}-source`}
+          aria-label="Проект-источник"
+          className="max-w-[280px]"
+          value={source}
+          onChange={event => setSource(event.target.value)}>
           <option value="">Выбери проект</option>
-          {others.map((project) => (
+          {others.map(project => (
             <option key={project.id} value={project.id}>
               {project.name}
             </option>
           ))}
         </Select>
-        {COPY_PARTS.map((part) => (
+        {COPY_PARTS.map(part => (
           <label key={part.key} className="flex items-center gap-1.5 text-[13px] text-text-2">
             <input
               type="checkbox"
               className="size-4 accent-[var(--ink)]"
               checked={parts.includes(part.key)}
-              onChange={(event) => setParts((list) => (event.target.checked ? [...list, part.key] : list.filter((item) => item !== part.key)))}
+              onChange={event =>
+                setParts(list =>
+                  event.target.checked
+                    ? [...list, part.key]
+                    : list.filter(item => item !== part.key),
+                )
+              }
             />
             {part.label}
           </label>
@@ -183,7 +293,9 @@ export function CopyFromProject({ projectId, patch }: { projectId: string; patch
         <Button disabled={!source || parts.length === 0} busy={busy} onClick={() => void copy()}>
           Скопировать в черновик
         </Button>
-        <span className="text-[12.5px] text-text-3">Скопированное появится в черновике — проверь и сохрани</span>
+        <span className="text-[12.5px] text-text-3">
+          Скопированное появится в черновике — проверь и сохрани
+        </span>
       </div>
       {error ? <p className="text-[12.5px] text-fail">{error}</p> : null}
     </div>

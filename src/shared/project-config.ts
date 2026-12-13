@@ -38,7 +38,11 @@ export type Check = z.infer<typeof checkSchema>;
 export type CheckKind = Check['kind'];
 
 export const repoConfigSchema = z.object({
-  name: z.string().trim().min(1).regex(/^[\w.-]+$/, 'Только буквы, цифры, точка, дефис и подчёркивание'),
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .regex(/^[\w.-]+$/, 'Только буквы, цифры, точка, дефис и подчёркивание'),
   // Путь относительно корня проекта; "." — сам корень
   path: z.string().trim().min(1),
   // Библиотеки проверяются первыми и пересобираются после отката: потребители видят их сборку
@@ -57,7 +61,11 @@ export const tagModelSchema = z.object({
 export type TagModel = z.infer<typeof tagModelSchema>;
 
 export const tagRuleSchema = z.object({
-  tag: z.string().trim().min(1).regex(/^[\w-]+$/),
+  tag: z
+    .string()
+    .trim()
+    .min(1)
+    .regex(/^[\w-]+$/),
   // Профиль, модель которого берёт каждый агент очереди
   profile: z.enum(MODEL_PROFILE_KEYS).optional(),
   // Свои модели метки у отдельных агентов; агент без записи берёт модель профиля
@@ -71,10 +79,23 @@ export type TagRule = z.infer<typeof tagRuleSchema>;
 export const TASK_FOCUS_KINDS = ['features', 'polish', 'hardening', 'performance'] as const;
 export type TaskFocusKind = (typeof TASK_FOCUS_KINDS)[number];
 export const TASK_FOCUS_LABELS: Record<TaskFocusKind, { label: string; prompt: string }> = {
-  features: { label: 'Новые возможности', prompt: 'новые возможности и механики, которых в проекте ещё нет' },
-  polish: { label: 'Доработка существующего', prompt: 'доработка и расширение уже существующих возможностей: недостающие детали, правила, крайние случаи' },
-  hardening: { label: 'Надёжность и безопасность', prompt: 'укрепление: баги, гонки, дыры безопасности, устойчивость к сбоям' },
-  performance: { label: 'Производительность', prompt: 'производительность: замеры, нагрузка, профилирование, оптимизация' },
+  features: {
+    label: 'Новые возможности',
+    prompt: 'новые возможности и механики, которых в проекте ещё нет',
+  },
+  polish: {
+    label: 'Доработка существующего',
+    prompt:
+      'доработка и расширение уже существующих возможностей: недостающие детали, правила, крайние случаи',
+  },
+  hardening: {
+    label: 'Надёжность и безопасность',
+    prompt: 'укрепление: баги, гонки, дыры безопасности, устойчивость к сбоям',
+  },
+  performance: {
+    label: 'Производительность',
+    prompt: 'производительность: замеры, нагрузка, профилирование, оптимизация',
+  },
 };
 
 // Проверка новых задач после итерации: дешёвая модель профиля «Отчёт» сверяет их с фокусом проекта,
@@ -101,13 +122,30 @@ export const LIMIT_RETURN_MODES = ['probe', 'stay'] as const;
 export type LimitReturnMode = (typeof LIMIT_RETURN_MODES)[number];
 
 export const loopSettingsSchema = z.object({
-  iterationTimeoutMin: z.number().int().min(5).max(24 * 60),
+  iterationTimeoutMin: z
+    .number()
+    .int()
+    .min(5)
+    .max(24 * 60),
   maxConsecutiveFails: z.number().int().min(1).max(100),
   fixAttempts: z.number().int().min(0).max(10),
-  idlePauseMin: z.number().int().min(0).max(24 * 60),
+  idlePauseMin: z
+    .number()
+    .int()
+    .min(0)
+    .max(24 * 60),
   failPauseSec: z.number().int().min(0).max(3600),
-  limitProbeMin: z.number().int().min(1).max(24 * 60),
-  branchPrefix: z.string().trim().min(1).regex(/^[\w./-]+$/).default(BRANCH_PREFIX),
+  limitProbeMin: z
+    .number()
+    .int()
+    .min(1)
+    .max(24 * 60),
+  branchPrefix: z
+    .string()
+    .trim()
+    .min(1)
+    .regex(/^[\w./-]+$/)
+    .default(BRANCH_PREFIX),
   newBranchPerRun: z.boolean(),
   preventSleep: z.boolean(),
   autoCompactTokens: z.number().int().min(20_000).max(1_000_000),
@@ -145,7 +183,12 @@ export const loopSettingsSchema = z.object({
   // После запуска ветка отправляется в origin каждого репозитория, где он есть. Выключено: это действие наружу
   pushBranch: z.boolean().default(false),
   // Агент столько минут без событий (висит на команде или ожидании): запись в журнал и уведомление; 0 — не следить
-  silenceAlertMin: z.number().int().min(0).max(24 * 60).default(15),
+  silenceAlertMin: z
+    .number()
+    .int()
+    .min(0)
+    .max(24 * 60)
+    .default(15),
   // Запрещённые команды: регулярные выражения по тексту вызова инструмента. Попавшую команду цикл обрывает
   // и продолжает сессию с объяснением запрета
   bannedCommands: z
@@ -154,7 +197,7 @@ export const loopSettingsSchema = z.object({
         .string()
         .trim()
         .min(1)
-        .refine((pattern) => isValidPattern(pattern), 'Неверное регулярное выражение'),
+        .refine(pattern => isValidPattern(pattern), 'Неверное регулярное выражение'),
     )
     .default([]),
 });
@@ -204,12 +247,17 @@ const fallbackAgentObject = z.object({
 });
 
 // Прежний вид { provider, model, effort } с одной моделью на все сессии читается как одинаковые профили
-export const fallbackAgentSchema = z.preprocess((value) => {
+export const fallbackAgentSchema = z.preprocess(value => {
   if (typeof value !== 'object' || value === null || 'models' in value) return value;
-  const legacy = z.object({ provider: z.enum(['claude', 'codex']), model: z.string(), effort: effortSchema }).safeParse(value);
+  const legacy = z
+    .object({ provider: z.enum(['claude', 'codex']), model: z.string(), effort: effortSchema })
+    .safeParse(value);
   if (!legacy.success) return value;
   const profile = { model: legacy.data.model, effort: legacy.data.effort };
-  return { provider: legacy.data.provider, models: { task: profile, simple: profile, plan: profile, fix: profile, summary: profile } };
+  return {
+    provider: legacy.data.provider,
+    models: { task: profile, simple: profile, plan: profile, fix: profile, summary: profile },
+  };
 }, fallbackAgentObject);
 export type FallbackAgent = z.infer<typeof fallbackAgentObject>;
 
@@ -222,7 +270,12 @@ export interface AgentSetup {
 }
 
 export function primaryAgent(config: ProjectConfig): AgentSetup {
-  return { provider: config.agent.provider, custom: config.agent.custom, models: config.models, extraArgs: config.agent.extraArgs };
+  return {
+    provider: config.agent.provider,
+    custom: config.agent.custom,
+    models: config.models,
+    extraArgs: config.agent.extraArgs,
+  };
 }
 
 // Ключ агента для моделей меток: встроенный — по имени, свой — по команде, она переживает перестановку очереди
@@ -231,9 +284,13 @@ export function agentKey(agent: Pick<AgentSetup, 'provider' | 'custom'>): string
 }
 
 // Модель сессии у агента: своя модель метки задачи, иначе модель профиля этого агента
-export function sessionModel(agent: AgentSetup, profile: ModelProfileKey, tagModels: TagModel[]): ModelProfile {
+export function sessionModel(
+  agent: AgentSetup,
+  profile: ModelProfileKey,
+  tagModels: TagModel[],
+): ModelProfile {
   const key = agentKey(agent);
-  return tagModels.find((item) => item.agent === key) ?? agent.models[profile];
+  return tagModels.find(item => item.agent === key) ?? agent.models[profile];
 }
 
 // Очередь агентов по порядку подмены: основной, затем запасные
@@ -256,18 +313,33 @@ export const projectConfigSchema = z.object({
   // Агентов может быть несколько, поэтому файл общий для всех; 0 итераций — не напоминать
   docs: z
     .object({
-      file: z.string().trim().min(1).regex(/^[\w./-]+$/),
+      file: z
+        .string()
+        .trim()
+        .min(1)
+        .regex(/^[\w./-]+$/),
       everyIterations: z.number().int().min(0).max(100),
     })
     .default({ file: 'CLAUDE.md', everyIterations: 5 }),
   // Какие задачи агент заводит сам при планировании и разбиении; уже стоящие в бэклоге делаются как есть
-  focus: z.array(z.enum(TASK_FOCUS_KINDS)).min(1).default([...TASK_FOCUS_KINDS]),
-  variables: z.record(z.string().regex(/^[a-zA-Z][\w]*$/, 'Имя: латиница, цифры и подчёркивание'), z.string()).default({}),
+  focus: z
+    .array(z.enum(TASK_FOCUS_KINDS))
+    .min(1)
+    .default([...TASK_FOCUS_KINDS]),
+  variables: z
+    .record(z.string().regex(/^[a-zA-Z][\w]*$/, 'Имя: латиница, цифры и подчёркивание'), z.string())
+    .default({}),
   loop: loopSettingsSchema,
   agent: z.preprocess(
     // Прежний единственный запасной агент (поле fallback) становится первым в очереди
-    (value) => {
-      if (typeof value !== 'object' || value === null || 'fallbacks' in value || !('fallback' in value)) return value;
+    value => {
+      if (
+        typeof value !== 'object' ||
+        value === null ||
+        'fallbacks' in value ||
+        !('fallback' in value)
+      )
+        return value;
       const { fallback, ...rest } = value;
       return { ...rest, fallbacks: fallback ? [fallback] : [] };
     },
@@ -305,7 +377,13 @@ export const DEFAULT_LOOP_SETTINGS: LoopSettings = {
   pauseOnBattery: false,
   costAlertFactor: 3,
   durationAlertFactor: 3,
-  backlogReview: { enabled: false, action: 'block', checkFocus: true, checkBlocked: true, rules: '' },
+  backlogReview: {
+    enabled: false,
+    action: 'block',
+    checkFocus: true,
+    checkBlocked: true,
+    rules: '',
+  },
   pushBranch: false,
   silenceAlertMin: 15,
   bannedCommands: [],

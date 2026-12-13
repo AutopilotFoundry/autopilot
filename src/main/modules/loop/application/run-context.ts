@@ -5,6 +5,7 @@ import type { EventBus } from '../../../shared/event-bus';
 import type { Iteration, IterationRepositoryPort } from '../../iteration';
 import type { LoopFilesPort, Project } from '../../project';
 import type { LoopRun } from '../domain/loop-run.entity';
+
 import { CheckBaselines } from './verification.service';
 
 export interface SteerRequest {
@@ -28,7 +29,8 @@ export class IterationAborted extends Error {
   }
 }
 
-export type PausePhase = 'idle-pause' | 'fail-pause' | 'waiting-limit' | 'waiting-schedule' | 'waiting-power';
+export type PausePhase =
+  'idle-pause' | 'fail-pause' | 'waiting-limit' | 'waiting-schedule' | 'waiting-power';
 
 export interface RunContextDeps {
   files: LoopFilesPort;

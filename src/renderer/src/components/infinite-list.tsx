@@ -6,19 +6,37 @@ const PREFETCH_MARGIN = '600px 0px';
 
 // Порции уже загруженного списка: длинный массив не рисуется целиком, следующие элементы добавляются при прокрутке.
 // Смена набора (другой фильтр или проект) начинает снова с первой порции
-export function useRevealed<T>(items: readonly T[], resetKey: unknown = null, step = REVEAL_STEP): { visible: readonly T[]; hasMore: boolean; more: () => void } {
+export function useRevealed<T>(
+  items: readonly T[],
+  resetKey: unknown = null,
+  step = REVEAL_STEP,
+): { visible: readonly T[]; hasMore: boolean; more: () => void } {
   const [count, setCount] = useState(step);
   const [key, setKey] = useState(resetKey);
   if (key !== resetKey) {
     setKey(resetKey);
     setCount(step);
   }
-  return { visible: items.slice(0, count), hasMore: items.length > count, more: () => setCount((current) => current + step) };
+  return {
+    visible: items.slice(0, count),
+    hasMore: items.length > count,
+    more: () => setCount(current => current + step),
+  };
 }
 
 // Конец списка: попав в зону видимости, просит следующую порцию. Кнопка — запасной путь для клавиатуры
 // и для случая, когда список короче окна и прокручивать нечего
-export function LoadMore({ hasMore, loading = false, onMore, className = '' }: { hasMore: boolean; loading?: boolean; onMore: () => void; className?: string }) {
+export function LoadMore({
+  hasMore,
+  loading = false,
+  onMore,
+  className = '',
+}: {
+  hasMore: boolean;
+  loading?: boolean;
+  onMore: () => void;
+  className?: string;
+}) {
   const sentinel = useRef<HTMLDivElement>(null);
   const request = useRef(onMore);
   useEffect(() => {
@@ -28,9 +46,12 @@ export function LoadMore({ hasMore, loading = false, onMore, className = '' }: {
   useEffect(() => {
     const element = sentinel.current;
     if (!element || !hasMore || loading) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) request.current();
-    }, { rootMargin: PREFETCH_MARGIN });
+    const observer = new IntersectionObserver(
+      entries => {
+        if (entries.some(entry => entry.isIntersecting)) request.current();
+      },
+      { rootMargin: PREFETCH_MARGIN },
+    );
     observer.observe(element);
     return () => observer.disconnect();
   }, [hasMore, loading]);
@@ -44,7 +65,10 @@ export function LoadMore({ hasMore, loading = false, onMore, className = '' }: {
           Загружаю…
         </span>
       ) : (
-        <button type="button" onClick={onMore} className="rounded px-2 py-1 text-[12px] text-text-3 transition-colors hover:bg-surface hover:text-text">
+        <button
+          type="button"
+          onClick={onMore}
+          className="rounded px-2 py-1 text-[12px] text-text-3 transition-colors hover:bg-surface hover:text-text">
           Показать ещё
         </button>
       )}

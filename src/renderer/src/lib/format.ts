@@ -1,6 +1,15 @@
 const timeFormat = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' });
-const dateTimeFormat = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const money = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
+const dateTimeFormat = new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+const money = new Intl.NumberFormat('ru-RU', {
+  style: 'currency',
+  currency: 'USD',
+  maximumFractionDigits: 2,
+});
 
 export function time(iso: string): string {
   return timeFormat.format(new Date(iso));
@@ -9,7 +18,9 @@ export function time(iso: string): string {
 export function dateTime(iso: string): string {
   const date = new Date(iso);
   const today = new Date();
-  return date.toDateString() === today.toDateString() ? `сегодня ${timeFormat.format(date)}` : dateTimeFormat.format(date);
+  return date.toDateString() === today.toDateString()
+    ? `сегодня ${timeFormat.format(date)}`
+    : dateTimeFormat.format(date);
 }
 
 export function duration(ms: number): string {

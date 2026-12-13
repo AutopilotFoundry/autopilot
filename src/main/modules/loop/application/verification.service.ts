@@ -54,7 +54,12 @@ export class VerificationService {
   ) {}
 
   // Замер планок: после удачной итерации повторяется для репозиториев с коммитами, и планка опускается
-  public async measureBaselines(project: Project, repos: RepoConfig[], baselines: CheckBaselines, signal: AbortSignal): Promise<string[]> {
+  public async measureBaselines(
+    project: Project,
+    repos: RepoConfig[],
+    baselines: CheckBaselines,
+    signal: AbortSignal,
+  ): Promise<string[]> {
     const notes: string[] = [];
     for (const repo of repos) {
       const dir = project.repoDir(repo);
@@ -68,25 +73,34 @@ export class VerificationService {
         } else if (check.kind === 'progressive' && !baselines.isFullyClean(key)) {
           const result = await this.run(check.fullCommand, dir, signal);
           if (result.code === 0) baselines.markFullyClean(key);
-          notes.push(`${repo.name}: ${check.name} — ${result.code === 0 ? 'целиком' : 'по изменённым файлам'}`);
+          notes.push(
+            `${repo.name}: ${check.name} — ${result.code === 0 ? 'целиком' : 'по изменённым файлам'}`,
+          );
         }
       }
     }
     return notes;
   }
 
-  public async verify(heads: RepoHead[], baselines: CheckBaselines, signal: AbortSignal): Promise<VerificationResult> {
+  public async verify(
+    heads: RepoHead[],
+    baselines: CheckBaselines,
+    signal: AbortSignal,
+  ): Promise<VerificationResult> {
     const committedRepos: RepoHead[] = [];
     for (const entry of heads) {
       const dirty = await this.git.dirtyFiles(entry.dir);
       if (dirty.length > 0) {
-        return { committedRepos, reason: `${entry.repo.name}: остались незакоммиченные правки\n${dirty.slice(0, 20).join('\n')}` };
+        return {
+          committedRepos,
+          reason: `${entry.repo.name}: остались незакоммиченные правки\n${dirty.slice(0, 20).join('\n')}`,
+        };
       }
       if ((await this.git.head(entry.dir)) !== entry.head) committedRepos.push(entry);
     }
     const ordered = [
-      ...committedRepos.filter((entry) => entry.repo.kind === 'lib'),
-      ...committedRepos.filter((entry) => entry.repo.kind === 'app'),
+      ...committedRepos.filter(entry => entry.repo.kind === 'lib'),
+      ...committedRepos.filter(entry => entry.repo.kind === 'app'),
     ];
     for (const entry of ordered) {
       for (const check of entry.repo.checks) {
@@ -97,7 +111,12 @@ export class VerificationService {
     return { committedRepos, reason: null };
   }
 
-  private async runCheck(entry: RepoHead, check: Check, baselines: CheckBaselines, signal: AbortSignal): Promise<string | null> {
+  private async runCheck(
+    entry: RepoHead,
+    check: Check,
+    baselines: CheckBaselines,
+    signal: AbortSignal,
+  ): Promise<string | null> {
     const label = `${entry.repo.name}: ${check.name}`;
     const key = CheckBaselines.key(entry.repo, check);
     switch (check.kind) {
@@ -109,7 +128,9 @@ export class VerificationService {
         const result = await this.run(check.command, entry.dir, signal);
         const count = countMatches(result.output, check.countPattern);
         const limit = baselines.count(key) ?? count;
-        return count > limit ? `${label}: ${count} ошибок, было ${limit}\n${tail(result.output)}` : null;
+        return count > limit
+          ? `${label}: ${count} ошибок, было ${limit}\n${tail(result.output)}`
+          : null;
       }
       case 'progressive': {
         if (baselines.isFullyClean(key)) {
@@ -119,7 +140,11 @@ export class VerificationService {
         // Пока в репозитории старый долг, проверяются только файлы, изменённые итерацией
         const files = await this.git.changedFiles(entry.dir, entry.head, check.globs);
         if (files.length === 0) return null;
-        const result = await this.run(`${check.changedCommand} ${files.map(shellQuote).join(' ')}`, entry.dir, signal);
+        const result = await this.run(
+          `${check.changedCommand} ${files.map(shellQuote).join(' ')}`,
+          entry.dir,
+          signal,
+        );
         return result.code === 0 ? null : failure(label, result);
       }
     }

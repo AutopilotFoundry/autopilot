@@ -36,7 +36,10 @@ export class Project {
 
   public get config(): ProjectConfig {
     if (!this.loadedConfig) {
-      throw new DomainError('config-invalid', `Конфигурация проекта не читается: ${this.configError ?? 'нет файла'}`);
+      throw new DomainError(
+        'config-invalid',
+        `Конфигурация проекта не читается: ${this.configError ?? 'нет файла'}`,
+      );
     }
     return this.loadedConfig;
   }
@@ -57,7 +60,8 @@ export class Project {
 
   private inside(path: string): string {
     const full = resolve(this.rootDir, path);
-    if (!this.contains(full)) throw new DomainError('path-outside', `Путь ${path} выходит за папку проекта`);
+    if (!this.contains(full))
+      throw new DomainError('path-outside', `Путь ${path} выходит за папку проекта`);
     return full;
   }
 }

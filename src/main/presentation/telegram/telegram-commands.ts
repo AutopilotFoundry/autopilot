@@ -6,8 +6,18 @@ import type { SettingsRepository } from '../../modules/settings';
 import { escapeHtml } from '../../platform/telegram/telegram-client';
 import type { OutgoingMessage } from '../../platform/telegram/telegram-client';
 import type { ApiRouter } from '../ipc/api-router';
+
 import { fingerprint, isTaskOp, TelegramBacklog } from './telegram-backlog';
-import { chunk, cut, expandable, haltConfirm, projectCard, projectsMessage, reportRanges, reportText } from './telegram-format';
+import {
+  chunk,
+  cut,
+  expandable,
+  haltConfirm,
+  projectCard,
+  projectsMessage,
+  reportRanges,
+  reportText,
+} from './telegram-format';
 
 // Ответ бота. Панель — одно живое сообщение с кнопками: навигация правит его на месте,
 // новая панель заменяет прежнюю, и чат не зарастает карточками
@@ -93,7 +103,11 @@ const NOTE_TEXT: Record<NoteScope | 'steer' | 'revert', string> = {
   revert: 'поправка агенту, правки итерации откатываются, задача начнётся заново',
 };
 
-const SCOPE_LABEL: Record<NoteScope, string> = { next: '📝 следующей итерации', always: '📌 всегда', plan: '🧭 при планировании' };
+const SCOPE_LABEL: Record<NoteScope, string> = {
+  next: '📝 следующей итерации',
+  always: '📌 всегда',
+  plan: '🧭 при планировании',
+};
 
 // Чего бот ждёт следующим сообщением после кнопки «➕ Задача» или «✍️ Указание»
 type Awaiting = { kind: 'task' | 'note'; projectId: string };
@@ -161,18 +175,22 @@ export class TelegramCommands {
     this.awaiting = null;
     if (awaiting) {
       const project = await this.project(awaiting.projectId);
-      if (project && awaiting.kind === 'task') return reply.open(await this.backlog.add(project, text));
+      if (project && awaiting.kind === 'task')
+        return reply.open(await this.backlog.add(project, text));
       if (project) return reply.open(this.textChoice(project, this.remember(text), text));
     }
     const projects = await this.projects();
     if (!projects) return reply.open({ text: 'Приложение не ответило, попробуй ещё раз' });
-    if (projects.length === 0) return reply.open({ text: 'Проектов пока нет: заведи первый в приложении.' });
+    if (projects.length === 0)
+      return reply.open({ text: 'Проектов пока нет: заведи первый в приложении.' });
     const id = this.remember(text);
-    const project = projects.find((item) => item.id === this.current) ?? (projects.length === 1 ? projects[0] : undefined);
+    const project =
+      projects.find(item => item.id === this.current) ??
+      (projects.length === 1 ? projects[0] : undefined);
     if (!project) {
       return reply.open({
         text: `✍️ Для какого проекта?\n<blockquote>${escapeHtml(cut(text, 300))}</blockquote>`,
-        buttons: projects.map((item) => [{ text: item.name, data: `tp:${item.id}:${id}` }]),
+        buttons: projects.map(item => [{ text: item.name, data: `tp:${item.id}:${id}` }]),
       });
     }
     return reply.open(this.textChoice(project, id, text));
@@ -185,7 +203,8 @@ export class TelegramCommands {
     this.awaiting = null;
     if (action === 'list') return this.listUpdate(reply);
     if (action === 'more') return reply.update(this.moreMessage());
-    if (action === 'help') return reply.update({ text: HELP_TEXT, buttons: [[{ text: '‹ Назад', data: 'more' }]] });
+    if (action === 'help')
+      return reply.update({ text: HELP_TEXT, buttons: [[{ text: '‹ Назад', data: 'more' }]] });
     if (action === 'ev') return this.toggleEvent(projectId, arg, reply);
     const project = await this.project(projectId);
     if (!project) return reply.toast('Проект не найден');
@@ -204,11 +223,15 @@ export class TelegramCommands {
       case 'bl':
         return reply.update(await this.backlog.list(project, arg || 'o0'));
       case 'bt':
-        return reply.update(await this.backlog.task(project, Number(arg), args[1] ?? '', args[2] ?? 'o0'));
+        return reply.update(
+          await this.backlog.task(project, Number(arg), args[1] ?? '', args[2] ?? 'o0'),
+        );
       case 'bx': {
         const op = args[3] ?? '';
         if (!isTaskOp(op)) return reply.toast('Кнопка устарела');
-        return reply.update(await this.backlog.apply(project, Number(arg), args[1] ?? '', args[2] ?? 'o0', op));
+        return reply.update(
+          await this.backlog.apply(project, Number(arg), args[1] ?? '', args[2] ?? 'o0', op),
+        );
       }
       case 'ba':
         this.awaiting = { kind: 'task', projectId: project.id };
@@ -280,30 +303,60 @@ export class TelegramCommands {
       if (result.error.code === 'repo-dirty') {
         return reply.update({
           text: `⚠️ <b>${escapeHtml(project.name)}</b>\n${escapeHtml(result.error.message)}.\n\nЗапустить поверх этих правок? Агент увидит их как часть рабочего дерева.`,
-          buttons: [[{ text: '▶️ Запустить с правками', data: `rund:${projectId}` }], [{ text: '‹ Назад', data: `card:${projectId}` }]],
+          buttons: [
+            [{ text: '▶️ Запустить с правками', data: `rund:${projectId}` }],
+            [{ text: '‹ Назад', data: `card:${projectId}` }],
+          ],
         });
       }
       return reply.update(projectCard(fresh, `Не вышло: ${result.error.message}`, single));
     };
     switch (action) {
       case 'run':
-        return after(await this.router.invoke('loop.start', { projectId, allowDirty: false }), 'Цикл запущен');
+        return after(
+          await this.router.invoke('loop.start', { projectId, allowDirty: false }),
+          'Цикл запущен',
+        );
       case 'rund':
-        return after(await this.router.invoke('loop.start', { projectId, allowDirty: true }), 'Цикл запущен поверх незакоммиченных правок');
+        return after(
+          await this.router.invoke('loop.start', { projectId, allowDirty: true }),
+          'Цикл запущен поверх незакоммиченных правок',
+        );
       case 'plan':
-        return after(await this.router.invoke('loop.planOnce', { projectId, allowDirty: false }), 'Идёт сессия планирования');
+        return after(
+          await this.router.invoke('loop.planOnce', { projectId, allowDirty: false }),
+          'Идёт сессия планирования',
+        );
       case 'stop':
-        return after(await this.router.invoke('loop.stop', { projectId, mode: 'soft' }), 'Остановится после текущей итерации');
+        return after(
+          await this.router.invoke('loop.stop', { projectId, mode: 'soft' }),
+          'Остановится после текущей итерации',
+        );
       case 'now':
-        return after(await this.router.invoke('loop.stop', { projectId, mode: 'now' }), 'Остановлен, правки итерации остались в рабочих папках');
+        return after(
+          await this.router.invoke('loop.stop', { projectId, mode: 'now' }),
+          'Остановлен, правки итерации остались в рабочих папках',
+        );
       case 'rev':
-        return after(await this.router.invoke('loop.stop', { projectId, mode: 'revert' }), 'Остановлен, правки итерации откатываются');
+        return after(
+          await this.router.invoke('loop.stop', { projectId, mode: 'revert' }),
+          'Остановлен, правки итерации откатываются',
+        );
       case 'keep':
-        return after(await this.router.invoke('loop.cancelStop', { projectId }), 'Остановка отменена, цикл продолжает');
+        return after(
+          await this.router.invoke('loop.cancelStop', { projectId }),
+          'Остановка отменена, цикл продолжает',
+        );
       case 'wake':
-        return after(await this.router.invoke('loop.skipPause', { projectId }), 'Ожидание пропущено');
+        return after(
+          await this.router.invoke('loop.skipPause', { projectId }),
+          'Ожидание пропущено',
+        );
       case 'skip':
-        return after(await this.router.invoke('loop.abortIteration', { projectId }), 'Итерация прерывается, её правки откатятся');
+        return after(
+          await this.router.invoke('loop.abortIteration', { projectId }),
+          'Итерация прерывается, её правки откатятся',
+        );
       case 'log':
         return this.log(project, reply);
       case 'report':
@@ -318,16 +371,26 @@ export class TelegramCommands {
     const result = await this.router.invoke('loop.log', { projectId: project.id, limit: 30 });
     if (!result.ok) return reply.toast(result.error.message);
     const icons = { info: '·', warn: '⚠️', error: '❌' };
-    const lines = result.value.map((line) => `${new Date(line.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })} ${icons[line.level]} ${cut(line.text, 160)}`);
+    const lines = result.value.map(
+      line =>
+        `${new Date(line.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })} ${icons[line.level]} ${cut(line.text, 160)}`,
+    );
     const recent = lines.slice(-5);
     const earlier = lines.slice(0, -5);
     await reply.update({
       text: [
         `📜 <b>${escapeHtml(project.name)}</b> · журнал`,
         ...(earlier.length > 0 ? [expandable(earlier.join('\n'))] : []),
-        recent.length > 0 ? `<blockquote>${escapeHtml(recent.join('\n'))}</blockquote>` : '<i>Журнал пуст</i>',
+        recent.length > 0
+          ? `<blockquote>${escapeHtml(recent.join('\n'))}</blockquote>`
+          : '<i>Журнал пуст</i>',
       ].join('\n'),
-      buttons: [[{ text: '‹ Проект', data: `card:${project.id}` }, { text: '🔄 Обновить', data: `log:${project.id}` }]],
+      buttons: [
+        [
+          { text: '‹ Проект', data: `card:${project.id}` },
+          { text: '🔄 Обновить', data: `log:${project.id}` },
+        ],
+      ],
     });
   }
 
@@ -335,9 +398,24 @@ export class TelegramCommands {
     const parsed = reportRangeSchema.safeParse(range);
     if (!parsed.success) return reply.toast('Кнопка устарела');
     await reply.toast('Собираю отчёт…');
-    const result = await this.router.invoke('reports.build', { projectId: project.id, range: parsed.data });
-    if (!result.ok) return reply.update({ text: escapeHtml(result.error.message), buttons: [[{ text: '‹ Назад', data: `rep:${project.id}` }]] });
-    await reply.update({ text: reportText(project.name, result.value), buttons: [[{ text: '‹ Периоды', data: `rep:${project.id}` }, { text: '‹ Проект', data: `card:${project.id}` }]] });
+    const result = await this.router.invoke('reports.build', {
+      projectId: project.id,
+      range: parsed.data,
+    });
+    if (!result.ok)
+      return reply.update({
+        text: escapeHtml(result.error.message),
+        buttons: [[{ text: '‹ Назад', data: `rep:${project.id}` }]],
+      });
+    await reply.update({
+      text: reportText(project.name, result.value),
+      buttons: [
+        [
+          { text: '‹ Периоды', data: `rep:${project.id}` },
+          { text: '‹ Проект', data: `card:${project.id}` },
+        ],
+      ],
+    });
   }
 
   // /task текст: задача в бэклог проекта открытой карточки (или проекта первым словом)
@@ -364,20 +442,31 @@ export class TelegramCommands {
       name === 'note'
         ? await this.router.invoke('notes.add', { projectId: project.id, text, scope: 'next' })
         : await this.router.invoke('loop.steer', { projectId: project.id, text, mode: 'continue' });
-    await reply.open(this.noteDone(project, result, NOTE_TEXT[name === 'note' ? 'next' : 'steer'], text));
+    await reply.open(
+      this.noteDone(project, result, NOTE_TEXT[name === 'note' ? 'next' : 'steer'], text),
+    );
   }
 
-  private async textTarget(args: string, reply: Reply, name: string): Promise<{ project: ProjectSummary; text: string } | null> {
+  private async textTarget(
+    args: string,
+    reply: Reply,
+    name: string,
+  ): Promise<{ project: ProjectSummary; text: string } | null> {
     const projects = await this.projects();
     if (!projects) {
       await reply.open({ text: 'Приложение не ответило, попробуй ещё раз' });
       return null;
     }
     const [first = '', ...rest] = args.trim().split(/\s+/);
-    const named = projects.find((project) => project.name.toLowerCase() === first.toLowerCase());
-    const project = named ?? projects.find((item) => item.id === this.current) ?? (projects.length === 1 ? projects[0] : undefined);
+    const named = projects.find(project => project.name.toLowerCase() === first.toLowerCase());
+    const project =
+      named ??
+      projects.find(item => item.id === this.current) ??
+      (projects.length === 1 ? projects[0] : undefined);
     if (!project) {
-      await reply.open({ text: `Укажи проект первым словом: /${name} <i>проект текст</i>\nПроекты: ${projects.map((item) => escapeHtml(item.name)).join(', ')}` });
+      await reply.open({
+        text: `Укажи проект первым словом: /${name} <i>проект текст</i>\nПроекты: ${projects.map(item => escapeHtml(item.name)).join(', ')}`,
+      });
       return null;
     }
     this.current = project.id;
@@ -400,15 +489,25 @@ export class TelegramCommands {
       ],
       [{ text: '🗺 Добавить задачей в бэклог', data: `tk:${project.id}:${id}` }],
     ];
-    if (project.status.phase !== 'stopped') rows.unshift([{ text: '⚡️ Поправить агента сейчас', data: `sc:${project.id}:${id}` }]);
+    if (project.status.phase !== 'stopped')
+      rows.unshift([{ text: '⚡️ Поправить агента сейчас', data: `sc:${project.id}:${id}` }]);
     return {
       text: `✍️ <b>${escapeHtml(project.name)}</b> · что сделать с текстом?\n<blockquote expandable>${escapeHtml(cut(text, 1500))}</blockquote>`,
       buttons: [...rows, [{ text: 'Отмена', data: `card:${project.id}` }]],
     };
   }
 
-  private noteDone(project: ProjectSummary, result: ApiResult<unknown>, what: string, text: string): OutgoingMessage {
-    if (!result.ok) return { text: `Не вышло: ${escapeHtml(result.error.message)}`, buttons: [[{ text: '‹ Проект', data: `card:${project.id}` }]] };
+  private noteDone(
+    project: ProjectSummary,
+    result: ApiResult<unknown>,
+    what: string,
+    text: string,
+  ): OutgoingMessage {
+    if (!result.ok)
+      return {
+        text: `Не вышло: ${escapeHtml(result.error.message)}`,
+        buttons: [[{ text: '‹ Проект', data: `card:${project.id}` }]],
+      };
     return {
       text: `✅ <b>${escapeHtml(project.name)}</b> · ${what}\n<blockquote expandable>${escapeHtml(cut(text, 1500))}</blockquote>`,
       buttons: [[{ text: '‹ Проект', data: `card:${project.id}` }]],
@@ -420,7 +519,12 @@ export class TelegramCommands {
     await reply.update(this.textChoice(project, id, this.pending.text));
   }
 
-  private async applyPending(project: ProjectSummary, action: 'tn' | 'ta' | 'tl' | 'ts' | 'tr' | 'tk', id: number, reply: Reply): Promise<void> {
+  private async applyPending(
+    project: ProjectSummary,
+    action: 'tn' | 'ta' | 'tl' | 'ts' | 'tr' | 'tk',
+    id: number,
+    reply: Reply,
+  ): Promise<void> {
     if (!this.pending || this.pending.id !== id) return reply.toast('Этот текст уже обработан');
     const text = this.pending.text;
     this.pending = null;
@@ -429,10 +533,19 @@ export class TelegramCommands {
       const mode: SteerMode = action === 'tr' ? 'revert' : 'continue';
       const result = await this.router.invoke('loop.steer', { projectId: project.id, text, mode });
       if (!result.ok) this.pending = { id, text };
-      return reply.update(this.noteDone(project, result, NOTE_TEXT[action === 'tr' ? 'revert' : 'steer'], text));
+      return reply.update(
+        this.noteDone(project, result, NOTE_TEXT[action === 'tr' ? 'revert' : 'steer'], text),
+      );
     }
-    const scopes = { tn: 'next', ta: 'always', tl: 'plan' } as const satisfies Record<'tn' | 'ta' | 'tl', NoteScope>;
-    const result = await this.router.invoke('notes.add', { projectId: project.id, text, scope: scopes[action] });
+    const scopes = { tn: 'next', ta: 'always', tl: 'plan' } as const satisfies Record<
+      'tn' | 'ta' | 'tl',
+      NoteScope
+    >;
+    const result = await this.router.invoke('notes.add', {
+      projectId: project.id,
+      text,
+      scope: scopes[action],
+    });
     if (!result.ok) this.pending = { id, text };
     await reply.update(this.noteDone(project, result, NOTE_TEXT[scopes[action]], text));
   }
@@ -441,14 +554,19 @@ export class TelegramCommands {
   private async steerChoice(project: ProjectSummary, id: number, reply: Reply): Promise<void> {
     if (!this.pending || this.pending.id !== id) return reply.toast('Этот текст уже обработан');
     const rows = [[{ text: '▶️ Продолжить с текущими правками', data: `ts:${project.id}:${id}` }]];
-    if (project.status.phase === 'working') rows.push([{ text: '↩️ Откатить правки и начать заново', data: `tr:${project.id}:${id}` }]);
+    if (project.status.phase === 'working')
+      rows.push([{ text: '↩️ Откатить правки и начать заново', data: `tr:${project.id}:${id}` }]);
     await reply.update({
       text: [
         `⚡️ <b>${escapeHtml(project.name)}</b> · поправить агента сейчас`,
         `<blockquote expandable>${escapeHtml(cut(this.pending.text, 1500))}</blockquote>`,
         'Что делать с правками текущей итерации?',
         '<i>Откат ничего не теряет: коммиты попытки уйдут в отдельную ветку, правки — в git stash.</i>',
-        ...(project.status.phase === 'working' ? [] : ['<i>Откатить можно, только пока агент работает над задачей, а не чинит проверку.</i>']),
+        ...(project.status.phase === 'working'
+          ? []
+          : [
+              '<i>Откатить можно, только пока агент работает над задачей, а не чинит проверку.</i>',
+            ]),
       ].join('\n'),
       buttons: [...rows, [{ text: '‹ Назад', data: `tp:${project.id}:${id}` }]],
     });
@@ -457,32 +575,70 @@ export class TelegramCommands {
   // Действующие указания проекта: разовые, постоянные и для планирования; каждое снимается кнопкой
   private async notesMessage(project: ProjectSummary, notice?: string): Promise<OutgoingMessage> {
     const result = await this.router.invoke('notes.list', { projectId: project.id });
-    const back = [{ text: '‹ Проект', data: `card:${project.id}` }, { text: '✍️ Новое', data: `note:${project.id}` }];
-    if (!result.ok) return { text: `Не удалось прочитать указания: ${escapeHtml(result.error.message)}`, buttons: [back] };
+    const back = [
+      { text: '‹ Проект', data: `card:${project.id}` },
+      { text: '✍️ Новое', data: `note:${project.id}` },
+    ];
+    if (!result.ok)
+      return {
+        text: `Не удалось прочитать указания: ${escapeHtml(result.error.message)}`,
+        buttons: [back],
+      };
     const notes = result.value;
     const lines = [`📌 <b>${escapeHtml(project.name)}</b> · указания агенту`, ''];
-    if (notes.length === 0) lines.push('Указаний нет. Любой текст в чат или «✍️ Новое» добавят его.');
-    notes.forEach((note, index) => lines.push(`<b>${index + 1}.</b> <i>${SCOPE_LABEL[note.scope]}</i>\n${escapeHtml(cut(note.text, 300))}`));
+    if (notes.length === 0)
+      lines.push('Указаний нет. Любой текст в чат или «✍️ Новое» добавят его.');
+    notes.forEach((note, index) =>
+      lines.push(
+        `<b>${index + 1}.</b> <i>${SCOPE_LABEL[note.scope]}</i>\n${escapeHtml(cut(note.text, 300))}`,
+      ),
+    );
     if (notice) lines.push('', `✔︎ ${escapeHtml(notice)}`);
     return {
       text: lines.join('\n'),
-      buttons: [...chunk(notes.map((note, index) => ({ text: `🗑 ${index + 1}`, data: `nr:${project.id}:${index}:${noteFingerprint(note)}` })), 4), back],
+      buttons: [
+        ...chunk(
+          notes.map((note, index) => ({
+            text: `🗑 ${index + 1}`,
+            data: `nr:${project.id}:${index}:${noteFingerprint(note)}`,
+          })),
+          4,
+        ),
+        back,
+      ],
     };
   }
 
   // Указание в кнопке — позиция и отпечаток id: если список успел поменяться, снимется только то, что видел человек
-  private async removeNote(project: ProjectSummary, index: number, print: string, reply: Reply): Promise<void> {
+  private async removeNote(
+    project: ProjectSummary,
+    index: number,
+    print: string,
+    reply: Reply,
+  ): Promise<void> {
     const list = await this.router.invoke('notes.list', { projectId: project.id });
     const note = list.ok ? list.value[index] : undefined;
-    if (!note || noteFingerprint(note) !== print) return reply.update(await this.notesMessage(project, 'Список успел измениться — вот свежий'));
-    const result = await this.router.invoke('notes.remove', { projectId: project.id, noteId: note.id });
-    await reply.update(await this.notesMessage(project, result.ok ? `Указание ${index + 1} снято` : `Не вышло: ${result.error.message}`));
+    if (!note || noteFingerprint(note) !== print)
+      return reply.update(await this.notesMessage(project, 'Список успел измениться — вот свежий'));
+    const result = await this.router.invoke('notes.remove', {
+      projectId: project.id,
+      noteId: note.id,
+    });
+    await reply.update(
+      await this.notesMessage(
+        project,
+        result.ok ? `Указание ${index + 1} снято` : `Не вышло: ${result.error.message}`,
+      ),
+    );
   }
 
   // «Ещё»: уведомления переключаются прямо здесь, справка — по кнопке
   private moreMessage(): OutgoingMessage {
     const notify = this.notifyMessage();
-    return { ...notify, buttons: [...(notify.buttons ?? []), [{ text: '❓ Как пользоваться', data: 'help' }]] };
+    return {
+      ...notify,
+      buttons: [...(notify.buttons ?? []), [{ text: '❓ Как пользоваться', data: 'help' }]],
+    };
   }
 
   private notifyMessage(): OutgoingMessage {
@@ -496,7 +652,10 @@ export class TelegramCommands {
     return {
       text: '🔔 <b>Уведомления</b>\nЧто присылать в этот чат.\n\n<b>Итоги итераций</b>\n<i>Ежедневная сводка и остальное — в настройках приложения.</i>',
       buttons: [
-        iterations.map((option) => ({ text: `${events.iterations === option.value ? '● ' : ''}${option.text}`, data: `ev:it:${option.value}` })),
+        iterations.map(option => ({
+          text: `${events.iterations === option.value ? '● ' : ''}${option.text}`,
+          data: `ev:it:${option.value}`,
+        })),
         [
           { text: `${mark(events.stops)} Остановки`, data: 'ev:stops:' },
           { text: `${mark(events.limits)} Лимиты`, data: 'ev:limits:' },
@@ -508,7 +667,8 @@ export class TelegramCommands {
   private async toggleEvent(kind: string, value: string, reply: Reply): Promise<void> {
     const current = this.settings.get();
     const events = { ...current.telegram.events };
-    if (kind === 'it' && (value === 'all' || value === 'failures' || value === 'off')) events.iterations = value;
+    if (kind === 'it' && (value === 'all' || value === 'failures' || value === 'off'))
+      events.iterations = value;
     else if (kind === 'stops') events.stops = !events.stops;
     else if (kind === 'limits') events.limits = !events.limits;
     else return reply.toast('Кнопка устарела');
@@ -517,7 +677,11 @@ export class TelegramCommands {
   }
 
   // Проект по имени (или началу имени) из аргументов, открытый карточкой или единственный; иначе — выбор кнопками
-  private async resolve(args: string, reply: Reply, action: string): Promise<ProjectSummary | null> {
+  private async resolve(
+    args: string,
+    reply: Reply,
+    action: string,
+  ): Promise<ProjectSummary | null> {
     const projects = await this.projects();
     if (!projects) {
       await reply.open({ text: 'Приложение не ответило, попробуй ещё раз' });
@@ -530,17 +694,26 @@ export class TelegramCommands {
     const target = action === 'backlog' ? 'backlog' : 'card';
     const query = args.trim().toLowerCase();
     if (query) {
-      const exact = projects.filter((project) => project.name.toLowerCase() === query);
-      const matches = exact.length > 0 ? exact : projects.filter((project) => project.name.toLowerCase().startsWith(query));
+      const exact = projects.filter(project => project.name.toLowerCase() === query);
+      const matches =
+        exact.length > 0
+          ? exact
+          : projects.filter(project => project.name.toLowerCase().startsWith(query));
       if (matches.length === 1 && matches[0]) {
         this.current = matches[0].id;
         return matches[0];
       }
       const choice = projectsMessage(matches.length > 0 ? matches : projects, target);
-      await reply.open({ ...choice, text: matches.length === 0 ? `Проект «${escapeHtml(args.trim())}» не найден. Выбери:` : 'Подходит несколько проектов, выбери:' });
+      await reply.open({
+        ...choice,
+        text:
+          matches.length === 0
+            ? `Проект «${escapeHtml(args.trim())}» не найден. Выбери:`
+            : 'Подходит несколько проектов, выбери:',
+      });
       return null;
     }
-    const current = projects.find((project) => project.id === this.current);
+    const current = projects.find(project => project.id === this.current);
     if (current) return current;
     if (projects.length === 1 && projects[0]) return projects[0];
     await reply.open(projectsMessage(projects, target));
@@ -553,7 +726,7 @@ export class TelegramCommands {
   }
 
   private async project(projectId: string): Promise<ProjectSummary | null> {
-    return (await this.projects())?.find((project) => project.id === projectId) ?? null;
+    return (await this.projects())?.find(project => project.id === projectId) ?? null;
   }
 }
 

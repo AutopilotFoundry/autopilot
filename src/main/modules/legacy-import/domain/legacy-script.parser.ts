@@ -26,7 +26,8 @@ const COMPACT_VARIABLE = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW';
 export class LegacyScriptParser {
   public parse(script: string): LegacyScript {
     const repos = this.array(script, 'REPOS');
-    if (repos.length === 0) throw new DomainError('legacy-repos', 'В loop.bash не найден список REPOS');
+    if (repos.length === 0)
+      throw new DomainError('legacy-repos', 'В loop.bash не найден список REPOS');
     const timeoutSeconds = this.number(script, 'ITERATION_TIMEOUT_S');
     const env: Record<string, string> = {};
     for (const match of script.matchAll(/\b(CLAUDE_CODE_[A-Z_]+)=(\S+)/g)) {
@@ -76,5 +77,5 @@ export class LegacyScriptParser {
 }
 
 function isEffort(value: string): value is Effort {
-  return EFFORTS.some((effort) => effort === value);
+  return EFFORTS.some(effort => effort === value);
 }

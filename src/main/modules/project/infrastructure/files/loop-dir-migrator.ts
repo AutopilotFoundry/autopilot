@@ -24,12 +24,16 @@ export class LoopDirMigrator {
     try {
       await rename(legacy, current);
     } catch (error) {
-      console.warn(`[loop-dir] ${legacy} не переименована:`, error instanceof Error ? error.message : error);
+      console.warn(
+        `[loop-dir] ${legacy} не переименована:`,
+        error instanceof Error ? error.message : error,
+      );
       return;
     }
     this.done.add(rootDir);
     await this.rewritePaths(current);
-    if (await this.git.isRepo(rootDir)) await this.git.excludeLocally(current).catch(() => undefined);
+    if (await this.git.isRepo(rootDir))
+      await this.git.excludeLocally(current).catch(() => undefined);
   }
 
   // Промпты и файлы памяти ссылаются на папку по имени: агент должен читать новые пути
@@ -40,7 +44,8 @@ export class LoopDirMigrator {
       if (!entry.isFile() || !/\.(md|json)$/.test(entry.name)) continue;
       const path = join(dir, entry.name);
       const text = await readFile(path, 'utf8');
-      if (pattern.test(text)) await writeFileAtomic(path, text.replace(pattern, `${LOOP_DIR_NAME}/`));
+      if (pattern.test(text))
+        await writeFileAtomic(path, text.replace(pattern, `${LOOP_DIR_NAME}/`));
       pattern.lastIndex = 0;
     }
   }

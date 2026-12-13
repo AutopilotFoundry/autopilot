@@ -7,6 +7,7 @@ import { DomainError } from '../../../shared/domain-error';
 import type { IterationRepositoryPort } from '../../iteration';
 import type { ProjectService } from '../../project';
 import { LoopRun } from '../domain/loop-run.entity';
+
 import { LoopEngine } from './loop-engine';
 import type { LoopEngineDeps } from './loop-engine';
 import type { RollbackService } from './rollback.service';
@@ -34,7 +35,7 @@ export class LoopSupervisor {
   }
 
   public activeCount(): number {
-    return [...this.engines.values()].filter((engine) => engine.isActive).length;
+    return [...this.engines.values()].filter(engine => engine.isActive).length;
   }
 
   public start(projectId: string, allowDirty: boolean): Promise<LoopStatus> {
@@ -75,10 +76,16 @@ export class LoopSupervisor {
     const notes: string[] = [];
     for (const iteration of await this.deps.iterations.findRunning()) {
       const pid = iteration.agentPid;
-      if (pid !== null && (await this.isAgentProcess(pid, iteration.projectId)) && terminateTree(pid, true)) {
+      if (
+        pid !== null &&
+        (await this.isAgentProcess(pid, iteration.projectId)) &&
+        terminateTree(pid, true)
+      ) {
         notes.push(`Остановлен осиротевший агент итерации ${iteration.number} (pid ${pid})`);
       }
-      iteration.finish('interrupted', new Date().toISOString(), { reason: 'Приложение закрылось посреди итерации' });
+      iteration.finish('interrupted', new Date().toISOString(), {
+        reason: 'Приложение закрылось посреди итерации',
+      });
       await this.deps.iterations.save(iteration);
     }
     for (const run of await this.deps.engine.journal.list()) {
@@ -87,7 +94,9 @@ export class LoopSupervisor {
         notes.push(`Продолжен цикл проекта ${run.projectId}`);
       } catch (error) {
         await this.deps.engine.journal.remove(run.projectId);
-        notes.push(`Цикл проекта ${run.projectId} не продолжен: ${error instanceof Error ? error.message : String(error)}`);
+        notes.push(
+          `Цикл проекта ${run.projectId} не продолжен: ${error instanceof Error ? error.message : String(error)}`,
+        );
       }
     }
     return notes;
@@ -96,10 +105,13 @@ export class LoopSupervisor {
   public async workingTree(projectId: string): Promise<RepoTreeState[]> {
     const project = await this.deps.projects.get(projectId);
     return Promise.all(
-      project.config.repos.map(async (repo) => {
+      project.config.repos.map(async repo => {
         const dir = project.repoDir(repo);
         if (!(await this.deps.git.isRepo(dir))) return { repo: repo.name, branch: null, dirty: [] };
-        const [branch, dirty] = await Promise.all([this.deps.git.currentBranch(dir), this.deps.git.dirtyFiles(dir)]);
+        const [branch, dirty] = await Promise.all([
+          this.deps.git.currentBranch(dir),
+          this.deps.git.dirtyFiles(dir),
+        ]);
         return { repo: repo.name, branch, dirty };
       }),
     );
@@ -107,15 +119,19 @@ export class LoopSupervisor {
 
   // Правки, оставленные жёстким стопом, уходят в git stash: работа не теряется, а цикл стартует с чистого дерева
   public async stashDirty(projectId: string): Promise<RepoTreeState[]> {
-    if (this.isActive(projectId)) throw new DomainError('loop-active', 'Пока цикл идёт, рабочие папки трогать нельзя');
+    if (this.isActive(projectId))
+      throw new DomainError('loop-active', 'Пока цикл идёт, рабочие папки трогать нельзя');
     const project = await this.deps.projects.get(projectId);
     const heads = await Promise.all(
-      project.config.repos.map(async (repo) => {
+      project.config.repos.map(async repo => {
         const dir = project.repoDir(repo);
         return { repo, dir, head: await this.deps.git.head(dir) };
       }),
     );
-    await this.deps.rollback.stashDirty(heads, `autopilot: правки остановленной итерации ${new Date().toLocaleString('ru-RU')}`);
+    await this.deps.rollback.stashDirty(
+      heads,
+      `autopilot: правки остановленной итерации ${new Date().toLocaleString('ru-RU')}`,
+    );
     return this.workingTree(projectId);
   }
 
