@@ -29,6 +29,7 @@ import type {
   ModelProfiles,
   ProjectConfig,
   RepoConfig,
+  Subagent,
   TagRule,
   TaskFocusKind,
 } from '@shared/project-config';
@@ -1740,6 +1741,180 @@ export function BacklogReviewEditor({ config, patch }: { config: ProjectConfig; 
           </Field>
         </>
       ) : null}
+    </div>
+  );
+}
+
+// Готовые субагенты для быстрого старта: добавляются копией и правятся как свои
+const SUBAGENT_TEMPLATES: Subagent[] = [
+  {
+    name: 'reviewer',
+    description:
+      'Перед коммитом: проверить свежие правки на ошибки, гонки и нарушения правил проекта',
+    prompt:
+      'Ты ревьюер. Прочитай изменения (git diff), найди ошибки логики, гонки, утечки и нарушения правил из документа проекта. Ответь списком находок с файлом и строкой, без правок кода.',
+    tools: ['Read', 'Grep', 'Glob', 'Bash'],
+    models: [],
+  },
+  {
+    name: 'explorer',
+    description: 'Найти в кодовой базе, где и как устроено нужное, не засоряя основной контекст',
+    prompt:
+      'Ты разведчик. Найди файлы и места, относящиеся к вопросу, и коротко объясни, как это устроено. Код не меняй.',
+    tools: ['Read', 'Grep', 'Glob'],
+    models: [],
+  },
+];
+
+// Субагенты проекта: описываются один раз, модель — отдельно у каждого агента очереди.
+// Claude Code получает их своими субагентами, агенты без такой поддержки — ролями в промпте
+export function SubagentsEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
+  const id = useId();
+  const chain = agentChain(config);
+  const update = (index: number, change: Partial<Subagent>): void =>
+    patch(current => ({
+      ...current,
+      subagents: current.subagents.map((item, i) => (i === index ? { ...item, ...change } : item)),
+    }));
+  const add = (template: Subagent | null): void =>
+    patch(current => {
+      const taken = new Set(current.subagents.map(item => item.name));
+      const base = template ?? {
+        name: 'helper',
+        description: '',
+        prompt: '',
+        tools: [],
+        models: [],
+      };
+      let name = base.name;
+      for (let suffix = 2; taken.has(name); suffix += 1) name = `${base.name}-${suffix}`;
+      return { ...current, subagents: [...current.subagents, { ...base, name }] };
+    });
+  const unused = SUBAGENT_TEMPLATES.filter(
+    template => !config.subagents.some(item => item.name === template.name),
+  );
+  return (
+    <div className="flex flex-col gap-3">
+      {config.subagents.map((subagent, index) => (
+        <div
+          key={index}
+          className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-4">
+          <div className="grid grid-cols-[200px_minmax(0,1fr)_auto] items-start gap-3">
+            <Field label="Имя" htmlFor={`${id}-${index}-name`} hint="латиница и дефис">
+              <Input
+                id={`${id}-${index}-name`}
+                className="font-mono text-[13px]"
+                value={subagent.name}
+                onChange={event =>
+                  update(index, {
+                    name: event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''),
+                  })
+                }
+              />
+            </Field>
+            <Field
+              label="Когда звать"
+              htmlFor={`${id}-${index}-description`}
+              hint="По этому описанию агент решает, поручить ли работу субагенту">
+              <Input
+                id={`${id}-${index}-description`}
+                value={subagent.description}
+                onChange={event => update(index, { description: event.target.value })}
+              />
+            </Field>
+            <IconButton
+              icon={Trash2}
+              label={`Убрать субагента ${subagent.name}`}
+              className="mt-7 hover:text-fail"
+              onClick={() =>
+                patch(current => ({
+                  ...current,
+                  subagents: current.subagents.filter((_, i) => i !== index),
+                }))
+              }
+            />
+          </div>
+          <Field label="Инструкция" htmlFor={`${id}-${index}-prompt`}>
+            <Textarea
+              id={`${id}-${index}-prompt`}
+              rows={3}
+              value={subagent.prompt}
+              onChange={event => update(index, { prompt: event.target.value })}
+            />
+          </Field>
+          <Field
+            label="Инструменты"
+            htmlFor={`${id}-${index}-tools`}
+            hint="Через пробел, например Read Grep Bash; пусто — все инструменты агента. Действует у Claude">
+            <Input
+              id={`${id}-${index}-tools`}
+              className="font-mono text-[13px]"
+              value={subagent.tools.join(' ')}
+              onChange={event =>
+                update(index, { tools: event.target.value.split(/\s+/).filter(Boolean) })
+              }
+            />
+          </Field>
+          <div className="flex flex-col gap-1.5 border-t border-line pt-3">
+            <p className="text-[12.5px] text-text-3">
+              Модель по агентам очереди. Пусто — модель, которой идёт сессия
+            </p>
+            {chain.map((agent, position) => {
+              const key = agentKey(agent);
+              const own = subagent.models.find(item => item.agent === key);
+              const native = agent.provider === 'claude';
+              return (
+                <div
+                  key={position}
+                  className="grid grid-cols-[minmax(0,1fr)_200px] items-center gap-3">
+                  <p className="truncate text-[13px] text-text-2">
+                    {agentTitle(agent)}
+                    <span className="text-text-3">
+                      {position === 0 ? ' · основной' : ` · запасной ${position}`}
+                      {native ? '' : ' · роль в промпте'}
+                    </span>
+                  </p>
+                  {native ? (
+                    <Input
+                      aria-label={`Модель субагента ${subagent.name}: ${agentTitle(agent)}`}
+                      list={`${id}-models`}
+                      className="font-mono text-[13px]"
+                      value={own?.model ?? ''}
+                      placeholder="как у сессии"
+                      onChange={event => {
+                        const model = event.target.value;
+                        const others = subagent.models.filter(item => item.agent !== key);
+                        update(index, {
+                          models: model.trim() ? [...others, { agent: key, model }] : others,
+                        });
+                      }}
+                    />
+                  ) : (
+                    <span className="text-[12px] text-text-3">
+                      своих субагентов нет — выполнит сам
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      <datalist id={`${id}-models`}>
+        {MODEL_SUGGESTIONS.claude.map(model => (
+          <option key={model} value={model} />
+        ))}
+      </datalist>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="ghost" icon={Plus} onClick={() => add(null)}>
+          Добавить субагента
+        </Button>
+        {unused.map(template => (
+          <Button key={template.name} size="sm" variant="ghost" onClick={() => add(template)}>
+            + {template.name}
+          </Button>
+        ))}
+      </div>
     </div>
   );
 }

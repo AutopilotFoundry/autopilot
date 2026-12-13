@@ -211,6 +211,7 @@ const COPY_PARTS = [
   { key: 'models', label: 'Модели' },
   { key: 'loop', label: 'Цикл и лимиты' },
   { key: 'tagRules', label: 'Метки задач' },
+  { key: 'subagents', label: 'Субагенты' },
   { key: 'agent', label: 'Агент и окружение' },
   { key: 'variables', label: 'Переменные' },
 ] as const;
@@ -246,6 +247,7 @@ export function CopyFromProject({ projectId, patch }: { projectId: string; patch
         ...(parts.includes('models') ? { models: from.models } : {}),
         ...(parts.includes('loop') ? { loop: from.loop } : {}),
         ...(parts.includes('tagRules') ? { tagRules: from.tagRules } : {}),
+        ...(parts.includes('subagents') ? { subagents: from.subagents } : {}),
         ...(parts.includes('agent') ? { agent: from.agent } : {}),
         ...(parts.includes('variables') ? { variables: from.variables } : {}),
       }));

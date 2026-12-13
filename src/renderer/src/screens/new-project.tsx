@@ -45,6 +45,7 @@ function configFor(inspection: FolderInspection): ProjectConfig {
     })),
     models: DEFAULT_MODELS,
     tagRules: DEFAULT_TAG_RULES,
+    subagents: [],
     docs: { file: 'CLAUDE.md', everyIterations: 5 },
     focus: [...TASK_FOCUS_KINDS],
     variables: {},

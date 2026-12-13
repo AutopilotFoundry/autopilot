@@ -18,6 +18,7 @@ import {
   LoopTuningEditor,
   ModelsEditor,
   ReposEditor,
+  SubagentsEditor,
   TagRulesEditor,
 } from '../components/config-editors';
 import { ConfirmDialog } from '../components/confirm';
@@ -81,6 +82,14 @@ const BASIC: Section[] = [
       'Метка в начале задачи, например [ui], меняет профиль, модель у любого агента очереди или включает браузер.',
     reset: config => ({ ...config, tagRules: DEFAULT_TAG_RULES }),
     render: ({ config, patch }) => <TagRulesEditor config={config} patch={patch} />,
+  },
+  {
+    id: 'subagents',
+    title: 'Субагенты',
+    about:
+      'Помощники, которым агент поручает часть задачи: ревью, поиск, тесты. Модель — отдельно у каждого агента очереди.',
+    reset: config => ({ ...config, subagents: [] }),
+    render: ({ config, patch }) => <SubagentsEditor config={config} patch={patch} />,
   },
   {
     id: 'limits',
