@@ -13,9 +13,9 @@ import {
   AttachmentChip,
   useAttachments,
 } from '../components/attachments';
-import { LoadMore } from '../components/infinite-list';
 import { CommitPatchDialog, IterationReviewBar } from '../components/iteration-review';
 import { OutcomeBadge, OutcomeMark } from '../components/marks';
+import { Pagination } from '../components/pagination';
 import { SplitView, usePane } from '../components/resizable';
 import type { PaneOptions } from '../components/resizable';
 import { CHART_WINDOWS, fittingWindow, StripChart } from '../components/strip-chart';
@@ -27,7 +27,7 @@ import {
   keys,
   useAction,
   useIterationCounts,
-  useIterationPages,
+  useIterationPage,
   useIterations,
   useLoopLog,
   useNotes,
@@ -59,8 +59,16 @@ export function OverviewScreen() {
   const [filter, setFilter] = useState<IterationOutcome | null>(null);
   const [query, setQuery] = useState('');
   const needle = useDebounced(query.trim(), 250);
-  const pages = useIterationPages(projectId, filter, needle);
-  const paged = useMemo(() => pages.data?.pages.flat() ?? [], [pages.data]);
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(25);
+  // Другой фильтр или поиск — с первой страницы
+  const [pageKey, setPageKey] = useState(`${filter}|${needle}`);
+  if (pageKey !== `${filter}|${needle}`) {
+    setPageKey(`${filter}|${needle}`);
+    setPage(0);
+  }
+  const pages = useIterationPage(projectId, filter, needle, page, pageSize);
+  const paged = useMemo(() => pages.data?.items ?? [], [pages.data]);
   const selected =
     list.find(record => record.id === search.iteration) ??
     paged.find(record => record.id === search.iteration) ??
@@ -125,7 +133,15 @@ export function OverviewScreen() {
             <IterationList
               projectId={projectId}
               records={paged}
-              pages={pages}
+              loaded={pages.isSuccess}
+              page={page}
+              pageSize={pageSize}
+              total={pages.data?.total ?? 0}
+              onPage={setPage}
+              onPageSize={size => {
+                setPageSize(size);
+                setPage(0);
+              }}
               filter={filter}
               onFilter={setFilter}
               query={query}
@@ -323,7 +339,12 @@ const FILTERS: { outcome: IterationOutcome | null; label: string }[] = [
 function IterationList({
   projectId,
   records,
-  pages,
+  loaded,
+  page,
+  pageSize,
+  total,
+  onPage,
+  onPageSize,
   filter,
   onFilter,
   query,
@@ -334,7 +355,12 @@ function IterationList({
 }: {
   projectId: string;
   records: IterationRecord[];
-  pages: ReturnType<typeof useIterationPages>;
+  loaded: boolean;
+  page: number;
+  pageSize: number;
+  total: number;
+  onPage: (page: number) => void;
+  onPageSize: (size: number) => void;
   filter: IterationOutcome | null;
   onFilter: (outcome: IterationOutcome | null) => void;
   query: string;
@@ -384,7 +410,7 @@ function IterationList({
           );
         })}
       </div>
-      {pages.isSuccess && records.length === 0 ? (
+      {loaded && records.length === 0 ? (
         <p className="px-4 py-6 text-center text-[13px] text-text-3">Таких итераций нет</p>
       ) : null}
       <ol className="divide-y divide-line">
@@ -432,10 +458,12 @@ function IterationList({
           );
         })}
       </ol>
-      <LoadMore
-        hasMore={pages.hasNextPage}
-        loading={pages.isFetchingNextPage || pages.isPending}
-        onMore={() => void pages.fetchNextPage()}
+      <Pagination
+        page={page}
+        total={total}
+        size={pageSize}
+        onPage={onPage}
+        onSize={onPageSize}
         className="border-t border-line"
       />
     </div>
