@@ -109,6 +109,8 @@ bin/autopilot.mjs      # CLI: list, status, start, stop [--now|--revert], note [
 - Пуш и слияние агентом (`loop.agentPush`, `loop.agentMerge`, по умолчанию выключены): `GitGuardPolicy` даёт шаблоны,
   по которым `AgentSessionService` обрывает команду у любого агента, и правила `Bash(git push:*)` для Claude.
   Отправку ветки после запуска делает сам цикл (`loop.pushBranch`).
+- Память цикла (`config.memory.compactTokens`, по умолчанию 12 000, 0 — выключено): `MemoryCompactor` (модуль
+  report) после законченной итерации сжимает разросшиеся decisions/analysis через `InsightsService.compact`.
 - Документация (`config.docs`: `scope` auto или listed, `files`, `optimize`, `everyIterations`, по умолчанию 10):
   раз в N итераций промпт получает `docsUpkeepAddendum`. Смена агента добавляет его файл (`withAgentDocs`).
 
