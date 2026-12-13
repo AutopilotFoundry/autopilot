@@ -1,29 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- Знак AutopIlot: кольцо-стрелка цикла вокруг подсказки терминала >_ на ночной плитке со звёздами.
-       Читается сразу: агент пишет код по кругу, пока ты спишь. Плитка 824 по сетке иконок macOS, поля прозрачные -->
+  <!-- Знак AutopIlot: буква A носом вверх, вместо перекладины второй шеврон набора высоты.
+       Чёрный знак на огненной плитке. Плитка 824 по сетке иконок macOS, поля прозрачные -->
   <defs>
-    <linearGradient id="night" x1="0" y1="0" x2="0.35" y2="1">
-      <stop offset="0" stop-color="#1a1646"/>
-      <stop offset="1" stop-color="#07081a"/>
+    <linearGradient id="fire" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff9a3c"/>
+      <stop offset="1" stop-color="#e0400a"/>
     </linearGradient>
-    <linearGradient id="loop" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#ffd25a"/>
-      <stop offset="1" stop-color="#ff6a2b"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0" stop-color="#ff9a3c" stop-opacity="0.22"/>
-      <stop offset="1" stop-color="#ff9a3c" stop-opacity="0"/>
-    </radialGradient>
   </defs>
-  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#night)"/>
-  <rect x="100.5" y="100.5" width="823" height="823" rx="185.5" fill="none" stroke="#ffffff" stroke-opacity="0.08"/>
-  <circle cx="512" cy="520" r="330" fill="url(#glow)"/>
-  <path d="M215 205 l9 23 23 9 -23 9 -9 23 -9 -23 -23 -9 23 -9z" fill="#ffe7a8"/>
-  <path d="M760 214 l13 33 33 13 -33 13 -13 33 -13 -33 -33 -13 33 -13z" fill="#fff3d1"/>
-  <circle cx="842" cy="812" r="9" fill="#ffe7a8" fill-opacity="0.7"/>
-  <circle cx="190" cy="790" r="6" fill="#ffe7a8" fill-opacity="0.5"/>
-  <path d="M746.9 434.5 A250 250 0 1 1 555.4 273.8" fill="none" stroke="url(#loop)" stroke-width="66" stroke-linecap="round"/>
-  <path d="M642 289 L566 200 L542 348 Z" fill="#ffb347" stroke="#ffb347" stroke-width="18" stroke-linejoin="round"/>
-  <path d="M408 448 L486 520 L408 592" fill="none" stroke="#f4f1ff" stroke-width="54" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M530 600 H618" fill="none" stroke="#7cf2c8" stroke-width="54" stroke-linecap="round"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#fire)"/>
+  <rect x="100.5" y="100.5" width="823" height="823" rx="185.5" fill="none" stroke="#ffffff" stroke-opacity="0.12"/>
+  <g transform="translate(100 100) scale(8.24)">
+    <path d="M50 16 L84 82 L69 82 L50 45 L31 82 L16 82 Z" fill="#0a0a0d"/>
+    <path d="M41 77 L50 68 L59 77" fill="none" stroke="#0a0a0d" stroke-width="7" stroke-linecap="square" stroke-opacity="0.45"/>
+  </g>
 </svg>
