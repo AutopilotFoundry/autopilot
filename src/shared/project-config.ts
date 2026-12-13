@@ -1,0 +1,248 @@
+import { z } from 'zod';
+
+// Конфигурация проекта лежит в <корень>/.ai-loop/config.json; папку цикла приложение скрывает от git проекта
+
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+export const effortSchema = z.enum(EFFORTS);
+export type Effort = z.infer<typeof effortSchema>;
+
+export const modelProfileSchema = z.object({
+  model: z.string().trim().min(1),
+  effort: effortSchema,
+});
+export type ModelProfile = z.infer<typeof modelProfileSchema>;
+
+export const MODEL_PROFILE_KEYS = ['task', 'simple', 'plan', 'fix', 'summary'] as const;
+export type ModelProfileKey = (typeof MODEL_PROFILE_KEYS)[number];
+
+export const checkSchema = z.discriminatedUnion('kind', [
+  // Команда должна завершиться с кодом 0
+  z.object({ kind: z.literal('command'), name: z.string().min(1), command: z.string().min(1) }),
+  // Число совпадений шаблона в выводе команды не растёт: планка долга опускается вместе с ним
+  z.object({
+    kind: z.literal('ratchet'),
+    name: z.string().min(1),
+    command: z.string().min(1),
+    countPattern: z.string().min(1),
+  }),
+  // Пока полная команда красная, проверяются только изменённые итерацией файлы; став зелёной, она проверяется целиком
+  z.object({
+    kind: z.literal('progressive'),
+    name: z.string().min(1),
+    fullCommand: z.string().min(1),
+    changedCommand: z.string().min(1),
+    globs: z.array(z.string().min(1)).min(1),
+  }),
+]);
+export type Check = z.infer<typeof checkSchema>;
+export type CheckKind = Check['kind'];
+
+export const repoConfigSchema = z.object({
+  name: z.string().trim().min(1).regex(/^[\w.-]+$/, 'Только буквы, цифры, точка, дефис и подчёркивание'),
+  // Путь относительно корня проекта; "." — сам корень
+  path: z.string().trim().min(1),
+  // Библиотеки проверяются первыми и пересобираются после отката: потребители видят их сборку
+  kind: z.enum(['app', 'lib']),
+  checks: z.array(checkSchema),
+  rebuildCommand: z.string().trim().optional(),
+});
+export type RepoConfig = z.infer<typeof repoConfigSchema>;
+
+export const tagRuleSchema = z.object({
+  tag: z.string().trim().min(1).regex(/^[\w-]+$/),
+  profile: z.enum(MODEL_PROFILE_KEYS).optional(),
+  // Задача с этой меткой получает браузер (--chrome) и MCP серверы
+  chrome: z.boolean().default(false),
+});
+export type TagRule = z.infer<typeof tagRuleSchema>;
+
+// Виды задач, которые агент заводит сам. Фокус проекта ограничивает их: выключенный вид агент не заводит
+export const TASK_FOCUS_KINDS = ['features', 'polish', 'hardening', 'performance'] as const;
+export type TaskFocusKind = (typeof TASK_FOCUS_KINDS)[number];
+export const TASK_FOCUS_LABELS: Record<TaskFocusKind, { label: string; prompt: string }> = {
+  features: { label: 'Новые возможности', prompt: 'новые возможности и механики, которых в проекте ещё нет' },
+  polish: { label: 'Доработка существующего', prompt: 'доработка и расширение уже существующих возможностей: недостающие детали, правила, крайние случаи' },
+  hardening: { label: 'Надёжность и безопасность', prompt: 'укрепление: баги, гонки, дыры безопасности, устойчивость к сбоям' },
+  performance: { label: 'Производительность', prompt: 'производительность: замеры, нагрузка, профилирование, оптимизация' },
+};
+
+// Проверка новых задач после итерации: дешёвая модель профиля «Отчёт» сверяет их с фокусом проекта,
+// заблокированными задачами и своими правилами человека
+export const BACKLOG_REVIEW_ACTIONS = ['block', 'flag'] as const;
+export type BacklogReviewAction = (typeof BACKLOG_REVIEW_ACTIONS)[number];
+export const backlogReviewSchema = z
+  .object({
+    enabled: z.boolean(),
+    // block — отклонённая задача уходит в blocked.md с причиной; flag — остаётся, человек получает предупреждение
+    action: z.enum(BACKLOG_REVIEW_ACTIONS),
+    checkFocus: z.boolean(),
+    checkBlocked: z.boolean(),
+    // Свои правила проверки, например «не заводить задачи на документацию»
+    rules: z.string().max(4000),
+  })
+  .default({ enabled: false, action: 'block', checkFocus: true, checkBlocked: true, rules: '' });
+export type BacklogReviewSettings = z.infer<typeof backlogReviewSchema>;
+
+export const loopSettingsSchema = z.object({
+  iterationTimeoutMin: z.number().int().min(5).max(24 * 60),
+  maxConsecutiveFails: z.number().int().min(1).max(100),
+  fixAttempts: z.number().int().min(0).max(10),
+  idlePauseMin: z.number().int().min(0).max(24 * 60),
+  failPauseSec: z.number().int().min(0).max(3600),
+  limitProbeMin: z.number().int().min(1).max(24 * 60),
+  branchPrefix: z.string().trim().min(1).regex(/^[\w./-]+$/),
+  newBranchPerRun: z.boolean(),
+  preventSleep: z.boolean(),
+  autoCompactTokens: z.number().int().min(20_000).max(1_000_000),
+  // Лимиты одного запуска: дойдя до них, цикл останавливается сам. 0 — без лимита.
+  // Значения по умолчанию держат совместимость с config.json, записанными до появления лимитов
+  maxIterationsPerRun: z.number().int().min(0).max(10_000).default(0),
+  maxCostPerRunUsd: z.number().min(0).max(100_000).default(0),
+  // Потолок расхода одной сессии агента (Claude Code останавливает сессию сам); 0 — без потолка
+  maxSessionCostUsd: z.number().min(0).max(10_000).default(0),
+  // Задача, откатившаяся столько раз подряд, помечается заблокированной, и цикл берёт следующую: не жжём токены
+  // об одну и ту же стену. 0 — решает агент по failures.md
+  maxTaskRollbacks: z.number().int().min(0).max(20).default(2),
+  // Рабочее окно: вне него цикл ждёт начала окна. Время местное, окно может переходить через полночь
+  schedule: z
+    .object({
+      enabled: z.boolean(),
+      from: z.string().regex(/^\d{2}:\d{2}$/),
+      to: z.string().regex(/^\d{2}:\d{2}$/),
+      // Дни недели: 0 — воскресенье … 6 — суббота
+      days: z.array(z.number().int().min(0).max(6)),
+    })
+    .default({ enabled: false, from: '23:00', to: '08:00', days: [0, 1, 2, 3, 4, 5, 6] }),
+  // Ноутбук без зарядки: новая итерация не начинается, пока питание не вернётся
+  pauseOnBattery: z.boolean().default(false),
+  // Итерация дороже медианы недавних во столько раз считается подозрительно дорогой; 0 — не следить
+  costAlertFactor: z.number().min(0).max(50).default(3),
+  // Итерация идёт дольше медианы недавних во столько раз: запись в журнал и уведомление; 0 — не следить
+  durationAlertFactor: z.number().min(0).max(50).default(3),
+  backlogReview: backlogReviewSchema,
+  // После запуска ветка отправляется в origin каждого репозитория, где он есть. Выключено: это действие наружу
+  pushBranch: z.boolean().default(false),
+  // Агент столько минут без событий (висит на команде или ожидании): запись в журнал и уведомление; 0 — не следить
+  silenceAlertMin: z.number().int().min(0).max(24 * 60).default(15),
+  // Запрещённые команды: регулярные выражения по тексту вызова инструмента. Попавшую команду цикл обрывает
+  // и продолжает сессию с объяснением запрета
+  bannedCommands: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .refine((pattern) => isValidPattern(pattern), 'Неверное регулярное выражение'),
+    )
+    .default([]),
+});
+
+// Шаблон запрещённой команды: проверка общая для схемы и формы настроек
+export function isValidPattern(pattern: string): boolean {
+  try {
+    new RegExp(pattern);
+    return true;
+  } catch {
+    return false;
+  }
+}
+export type LoopSettings = z.infer<typeof loopSettingsSchema>;
+
+// Агент цикла: Claude Code, Codex или любой CLI, который принимает промпт на stdin
+export const AGENT_PROVIDERS = ['claude', 'codex', 'custom'] as const;
+export const agentProviderSchema = z.enum(AGENT_PROVIDERS);
+export type AgentProvider = z.infer<typeof agentProviderSchema>;
+
+// Свой CLI: команда и аргументы с подстановками {model}, {effort}, {cwd}; промпт приходит на stdin, ответ — stdout
+export const customAgentSchema = z.object({
+  command: z.string().trim().min(1),
+  args: z.array(z.string()),
+});
+export type CustomAgent = z.infer<typeof customAgentSchema>;
+
+// Запасной агент: подменяет основного, пока у того действует лимит подписки
+export const fallbackAgentSchema = z.object({
+  provider: z.enum(['claude', 'codex']),
+  model: z.string().trim().min(1),
+  effort: effortSchema,
+});
+export type FallbackAgent = z.infer<typeof fallbackAgentSchema>;
+
+export const projectConfigSchema = z.object({
+  version: z.literal(1),
+  name: z.string().trim().min(1).max(80),
+  idea: z.string(),
+  goals: z.string(),
+  // Рабочая папка агента относительно корня; остальные репозитории подключаются через --add-dir
+  workDir: z.string().trim().min(1),
+  repos: z.array(repoConfigSchema).min(1),
+  models: z.object({
+    task: modelProfileSchema,
+    simple: modelProfileSchema,
+    plan: modelProfileSchema,
+    fix: modelProfileSchema,
+    // Пересказ отчёта: короткий ответ без инструментов, хватает самой дешёвой модели
+    summary: modelProfileSchema.default({ model: 'haiku', effort: 'low' }),
+  }),
+  tagRules: z.array(tagRuleSchema),
+  // Свои подстановки для промптов: {{имя}} заменяется значением. Встроенные имена ({{repos}} и др.) не перекрываются
+  // Документ проекта, который агент время от времени сверяет с кодом: архитектура, команды, правила.
+  // Агентов может быть несколько, поэтому файл общий для всех; 0 итераций — не напоминать
+  docs: z
+    .object({
+      file: z.string().trim().min(1).regex(/^[\w./-]+$/),
+      everyIterations: z.number().int().min(0).max(100),
+    })
+    .default({ file: 'CLAUDE.md', everyIterations: 5 }),
+  // Какие задачи агент заводит сам при планировании и разбиении; уже стоящие в бэклоге делаются как есть
+  focus: z.array(z.enum(TASK_FOCUS_KINDS)).min(1).default([...TASK_FOCUS_KINDS]),
+  variables: z.record(z.string().regex(/^[a-zA-Z][\w]*$/, 'Имя: латиница, цифры и подчёркивание'), z.string()).default({}),
+  loop: loopSettingsSchema,
+  agent: z.object({
+    // По умолчанию Claude: config.json, записанные до выбора агента, читаются как раньше
+    provider: agentProviderSchema.default('claude'),
+    custom: customAgentSchema.nullable().default(null),
+    fallback: fallbackAgentSchema.nullable().default(null),
+    env: z.record(z.string()),
+    extraArgs: z.array(z.string()),
+  }),
+});
+export type ProjectConfig = z.infer<typeof projectConfigSchema>;
+
+export const DEFAULT_LOOP_SETTINGS: LoopSettings = {
+  iterationTimeoutMin: 90,
+  maxConsecutiveFails: 6,
+  fixAttempts: 2,
+  idlePauseMin: 15,
+  failPauseSec: 60,
+  limitProbeMin: 30,
+  branchPrefix: 'night',
+  newBranchPerRun: true,
+  preventSleep: true,
+  autoCompactTokens: 200_000,
+  maxIterationsPerRun: 0,
+  maxCostPerRunUsd: 0,
+  maxSessionCostUsd: 0,
+  maxTaskRollbacks: 2,
+  schedule: { enabled: false, from: '23:00', to: '08:00', days: [0, 1, 2, 3, 4, 5, 6] },
+  pauseOnBattery: false,
+  costAlertFactor: 3,
+  durationAlertFactor: 3,
+  backlogReview: { enabled: false, action: 'block', checkFocus: true, checkBlocked: true, rules: '' },
+  pushBranch: false,
+  silenceAlertMin: 15,
+  bannedCommands: [],
+};
+
+export const DEFAULT_MODELS: ProjectConfig['models'] = {
+  task: { model: 'opus', effort: 'low' },
+  simple: { model: 'sonnet', effort: 'medium' },
+  plan: { model: 'sonnet', effort: 'medium' },
+  fix: { model: 'sonnet', effort: 'medium' },
+  summary: { model: 'haiku', effort: 'low' },
+};
+
+export const DEFAULT_TAG_RULES: TagRule[] = [
+  { tag: 'sonnet', profile: 'simple', chrome: false },
+  { tag: 'ui', chrome: true },
+];

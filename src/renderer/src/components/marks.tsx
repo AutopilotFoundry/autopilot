@@ -1,0 +1,43 @@
+import type { IterationOutcome, LoopPhase } from '@shared/loop';
+import { OUTCOME, PHASE, TONE_SOFT, TONE_VAR } from '../lib/vocabulary';
+
+// Отметка итога: форма кодирует итог так же, как цвет, чтобы различать без цвета
+export function OutcomeMark({ outcome, size = 12 }: { outcome: IterationOutcome; size?: number }) {
+  const color = TONE_VAR[OUTCOME[outcome].tone];
+  const half = size / 2;
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden className="shrink-0">
+      {outcome === 'committed' ? <rect x={half - 2} y={1} width={4} height={size - 2} rx={1} fill={color} /> : null}
+      {outcome === 'rolled-back' ? (
+        <path d={`M${half} ${size - 1} L${size - 1} 2 L1 2 Z`} fill={color} />
+      ) : null}
+      {outcome === 'backlog-updated' ? <rect x={1.5} y={1.5} width={size - 3} height={size - 3} rx={1.5} transform={`rotate(45 ${half} ${half})`} fill="none" stroke={color} strokeWidth={1.8} /> : null}
+      {outcome === 'empty' ? <circle cx={half} cy={half} r={half - 1.5} fill="none" stroke={color} strokeWidth={1.6} /> : null}
+      {outcome === 'interrupted' ? (
+        <path d={`M2 2 L${size - 2} ${size - 2} M${size - 2} 2 L2 ${size - 2}`} stroke={color} strokeWidth={1.8} strokeLinecap="round" />
+      ) : null}
+      {outcome === 'running' ? <circle cx={half} cy={half} r={half - 1} fill={color} className="animate-pulse" /> : null}
+    </svg>
+  );
+}
+
+export function OutcomeBadge({ outcome }: { outcome: IterationOutcome }) {
+  const meta = OUTCOME[outcome];
+  return (
+    <span title={meta.hint} className={`inline-flex h-6 items-center gap-1.5 rounded-full px-2 text-[12px] font-medium ${TONE_SOFT[meta.tone]}`}>
+      <OutcomeMark outcome={outcome} size={10} />
+      {meta.label}
+    </span>
+  );
+}
+
+export function PhaseDot({ phase, className = '' }: { phase: LoopPhase; className?: string }) {
+  const meta = PHASE[phase];
+  const live = phase !== 'stopped' && phase !== 'idle-pause';
+  return (
+    <span className={`relative inline-flex size-2.5 shrink-0 ${className}`} aria-hidden>
+      {live ? <span className="absolute inset-0 animate-ping rounded-full opacity-40" style={{ background: TONE_VAR[meta.tone] }} /> : null}
+      <span className="relative size-2.5 rounded-full" style={{ background: phase === 'stopped' ? 'transparent' : TONE_VAR[meta.tone], boxShadow: phase === 'stopped' ? `inset 0 0 0 1.5px ${TONE_VAR[meta.tone]}` : undefined }} />
+    </span>
+  );
+}

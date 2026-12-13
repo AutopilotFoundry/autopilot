@@ -1,0 +1,222 @@
+import 'reflect-metadata';
+
+import { join } from 'node:path';
+
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, shell } from 'electron';
+
+import type { EnvironmentInfo } from '@shared/api';
+import { API_INVOKE_CHANNEL, LOOP_EVENT_CHANNEL } from '@shared/ipc';
+
+import { createApp } from './app';
+import type { AutopilotApp } from './app';
+import { scheduleDevCaptures } from './presentation/desktop/dev-capture';
+import { createMainWindow, denyPermissions, isAppUrl } from './presentation/desktop/main-window';
+import { DigestScheduler } from './presentation/desktop/digest-scheduler';
+import { MiniWindow } from './presentation/desktop/mini-window';
+import { LoopTray } from './presentation/desktop/tray';
+import { DigestDelivery } from './platform/notify/digest-delivery';
+import { ApiRouter } from './presentation/ipc/api-router';
+import { ControlSocket, controlSocketPath } from './presentation/ipc/control-socket';
+import { IterationDiffQuery } from './presentation/ipc/iteration-diff.query';
+import { ProjectSummaryQuery } from './presentation/ipc/project-summary.query';
+
+app.setName('AutopIlot');
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  void app.whenReady().then(bootstrap).catch(fatal);
+}
+
+let window: BrowserWindow | null = null;
+
+function resourcesDir(): string {
+  return app.isPackaged ? join(process.resourcesPath, 'resources') : join(app.getAppPath(), 'resources');
+}
+
+function showWindow(projectId: string | null): void {
+  if (!window || window.isDestroyed()) window = createMainWindow(join(resourcesDir(), 'icon.png'));
+  if (projectId) window.webContents.send(LOOP_EVENT_CHANNEL, { type: 'navigate', projectId });
+  window.show();
+  window.focus();
+}
+
+async function bootstrap(): Promise<void> {
+  denyPermissions();
+  const autopilot = await createApp(showWindow);
+  nativeTheme.themeSource = autopilot.settings.get().theme;
+  const mini = new MiniWindow(join(__dirname, '../preload/index.js'));
+  const toggleMini = (): void => mini.toggle(autopilot.settings.get().miniWindow.alwaysOnTop);
+  const digest = new DigestScheduler(autopilot.settings, autopilot.report.digest, new DigestDelivery());
+  digest.start();
+  const summaries = new ProjectSummaryQuery(autopilot.projects.service, autopilot.projects.files, autopilot.iterations.repository, autopilot.loop.supervisor);
+  const router = new ApiRouter({
+    projects: autopilot.projects.service,
+    summaries,
+    files: autopilot.projects.files,
+    iterations: autopilot.iterations.repository,
+    loops: autopilot.loop.supervisor,
+    legacy: autopilot.legacy,
+    settings: autopilot.settings,
+    reports: autopilot.report.service,
+    insights: autopilot.report.insights,
+    review: autopilot.loop.review,
+    diffs: new IterationDiffQuery(autopilot.iterations.repository, autopilot.projects.service, autopilot.git),
+    desktop: {
+      ...desktopActions(autopilot),
+      toggleMini,
+      sendDigestNow: () => digest.sendNow(),
+      // Папка данных приложения: база, сокет CLI; открывается только она, путь не приходит из окна
+      openDataFolder: async () => {
+        const error = await shell.openPath(app.getPath('userData'));
+        if (error) throw new Error(error);
+      },
+    },
+  });
+
+  // Вызовы API принимаются только от страницы самого приложения
+  ipcMain.handle(API_INVOKE_CHANNEL, (event, channel: unknown, input: unknown) => {
+    if (!event.senderFrame || !isAppUrl(event.senderFrame.url)) {
+      return { ok: false, error: { code: 'forbidden', message: 'Вызов не из окна приложения' } };
+    }
+    return router.handle(typeof channel === 'string' ? channel : '', input);
+  });
+
+  const quit = createQuit(autopilot);
+  const tray = new LoopTray(resourcesDir(), {
+    open: showWindow,
+    softStop: (projectId) => autopilot.loop.supervisor.stop(projectId, 'soft'),
+    toggleMini,
+    quit: () => void quit(),
+  });
+  const refreshTray = throttle(() => void summaries.list().then((list) => tray.update(list)), 500);
+
+  autopilot.bus.subscribe((event) => {
+    for (const target of BrowserWindow.getAllWindows()) {
+      if (!target.isDestroyed()) target.webContents.send(LOOP_EVENT_CHANNEL, event);
+    }
+    if (event.type === 'status') refreshTray();
+  });
+
+  const socket = new ControlSocket(controlSocketPath(app.getPath('userData')), router);
+  socket.listen();
+  // Меню приложения — привычка macOS; на Windows и Linux окно обходится без строки меню
+  Menu.setApplicationMenu(process.platform === 'darwin' || !app.isPackaged ? applicationMenu(quit) : null);
+  if (!app.isPackaged) app.dock?.setIcon(nativeImage.createFromPath(join(resourcesDir(), 'icon.png')));
+
+  showWindow(null);
+  if (autopilot.settings.get().miniWindow.enabled) mini.open(autopilot.settings.get().miniWindow.alwaysOnTop);
+  scheduleDevCaptures(() => window, app.isPackaged);
+  for (const note of await autopilot.loop.supervisor.recoverAfterCrash()) console.warn(`[recovery] ${note}`);
+  refreshTray();
+
+  app.on('second-instance', () => showWindow(null));
+  app.on('activate', () => showWindow(null));
+  // Закрытое окно не останавливает циклы: приложение остаётся в строке меню
+  app.on('window-all-closed', () => {
+    if (!autopilot.settings.get().keepRunningInTray && autopilot.loop.supervisor.activeCount() === 0) void quit();
+  });
+  app.on('will-quit', () => {
+    digest.stop();
+    socket.close();
+    tray.destroy();
+    void autopilot.dataSource.destroy();
+  });
+}
+
+// Выход при работающих циклах останавливает их немедленно, но только с согласия человека
+function createQuit(autopilot: AutopilotApp): () => Promise<void> {
+  let confirmed = false;
+  const quit = async (): Promise<void> => {
+    if (autopilot.loop.supervisor.activeCount() > 0) {
+      const choice = await dialog.showMessageBox({
+        type: 'warning',
+        buttons: ['Остановить и выйти', 'Отмена'],
+        defaultId: 1,
+        cancelId: 1,
+        message: 'Циклы ещё работают',
+        detail: 'Выход немедленно остановит их: текущие итерации прервутся, правки останутся в рабочих папках.',
+      });
+      if (choice.response !== 0) return;
+      autopilot.loop.supervisor.stopAll('now');
+    }
+    confirmed = true;
+    app.quit();
+  };
+  app.on('before-quit', (event) => {
+    if (confirmed) return;
+    event.preventDefault();
+    void quit();
+  });
+  return quit;
+}
+
+function desktopActions(autopilot: AutopilotApp) {
+  return {
+    async pickFolder(title: string): Promise<string | null> {
+      const result = await dialog.showOpenDialog({ title, properties: ['openDirectory', 'createDirectory'] });
+      return result.canceled ? null : (result.filePaths[0] ?? null);
+    },
+    async openPath(path: string): Promise<void> {
+      const error = await shell.openPath(path);
+      if (error) throw new Error(error);
+    },
+    // Тема окна и системных элементов (меню, диалоги, полосы прокрутки) из настроек
+    applyTheme(theme: 'system' | 'light' | 'dark'): void {
+      nativeTheme.themeSource = theme;
+    },
+    async environment(): Promise<EnvironmentInfo> {
+      const { agents } = autopilot.loop;
+      const [claude, codex, gitVersion] = await Promise.all([agents.claude.version(), agents.codex.version(), autopilot.git.version(app.getPath('userData'))]);
+      return {
+        agents: [
+          { provider: 'claude', version: claude },
+          { provider: 'codex', version: codex },
+        ],
+        gitVersion,
+        shellPath: autopilot.environment.variables.PATH ?? '',
+        platform: process.platform === 'darwin' || process.platform === 'win32' || process.platform === 'linux' ? process.platform : 'other',
+      };
+    },
+  };
+}
+
+function applicationMenu(quit: () => Promise<void>): Menu {
+  return Menu.buildFromTemplate([
+    {
+      label: 'AutopIlot',
+      submenu: [
+        { role: 'about', label: 'О программе AutopIlot' },
+        { type: 'separator' },
+        { role: 'hide', label: 'Скрыть AutopIlot' },
+        { label: 'Выйти из AutopIlot', accelerator: 'Cmd+Q', click: () => void quit() },
+      ],
+    },
+    { role: 'editMenu', label: 'Правка' },
+    // Перезагрузка и инструменты разработчика только при разработке; ⌘0 и ⌘1…9 остаются окну для переходов
+    {
+      label: 'Вид',
+      submenu: app.isPackaged
+        ? [{ role: 'togglefullscreen', label: 'Во весь экран' }]
+        : [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Во весь экран' }],
+    },
+    { role: 'windowMenu', label: 'Окно' },
+  ]);
+}
+
+// Вызов не чаще раза в заданный интервал: статусы приходят пачками
+function throttle(action: () => void, ms: number): () => void {
+  let timer: NodeJS.Timeout | null = null;
+  return () => {
+    if (timer) return;
+    timer = setTimeout(() => {
+      timer = null;
+      action();
+    }, ms);
+  };
+}
+
+function fatal(error: unknown): void {
+  dialog.showErrorBox('AutopIlot не запустился', error instanceof Error ? (error.stack ?? error.message) : String(error));
+  app.exit(1);
+}

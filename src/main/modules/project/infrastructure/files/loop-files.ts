@@ -1,0 +1,161 @@
+import { appendFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { z } from 'zod';
+
+import { agentNoteSchema, LOOP_FILE_KEYS } from '@shared/loop';
+import type { AgentEvent, AgentNote, LoopFileKey, LoopLogLine } from '@shared/loop';
+
+import { isMissingFile, writeFileAtomic } from '../../../../platform/files/atomic-write';
+import type { LoopFileContent, LoopFilesPort } from '../../application/ports/loop-files.port';
+import type { Project } from '../../domain/project.entity';
+
+export const LOOP_FILE_NAMES: Record<LoopFileKey, string> = {
+  backlog: 'backlog.md',
+  prompt: 'prompt.md',
+  fixPrompt: 'fix-prompt.md',
+  decisions: 'decisions.md',
+  analysis: 'analysis.md',
+  failures: 'failures.md',
+  done: 'done.md',
+  blocked: 'blocked.md',
+};
+
+// Очередь указаний человека агенту: JSON, потому что у каждого указания своя область действия
+export const NOTES_FILE_NAME = 'notes.json';
+
+const LOG_FILE = 'loop.jsonl';
+const FAILURES_ARCHIVE = 'failures-archive.md';
+
+const logLineSchema = z.object({ at: z.string(), level: z.enum(['info', 'warn', 'error']), text: z.string() });
+
+// Разбор сохранённого потока агента — его даёт модуль цикла, файлы только хранят
+export type AgentLogParser = (content: string) => AgentEvent[];
+
+export class LoopFiles implements LoopFilesPort {
+  public constructor(private readonly parseAgentLog: AgentLogParser) {}
+
+  public async ensureLayout(project: Project): Promise<void> {
+    await mkdir(project.logsDir, { recursive: true });
+    await Promise.all(LOOP_FILE_KEYS.map((key) => writeFile(this.path(project, key), '', { flag: 'a' })));
+  }
+
+  public async read(project: Project, key: LoopFileKey): Promise<LoopFileContent> {
+    const file = this.path(project, key);
+    try {
+      const [content, info] = await Promise.all([readFile(file, 'utf8'), stat(file)]);
+      return { content, mtimeMs: info.mtimeMs };
+    } catch (error) {
+      if (isMissingFile(error)) return { content: '', mtimeMs: null };
+      throw error;
+    }
+  }
+
+  public async write(project: Project, key: LoopFileKey, content: string): Promise<number> {
+    const file = this.path(project, key);
+    await writeFileAtomic(file, content);
+    return (await stat(file)).mtimeMs;
+  }
+
+  public async append(project: Project, key: LoopFileKey, content: string): Promise<void> {
+    if (!content) return;
+    await mkdir(project.loopDir, { recursive: true });
+    await appendFile(this.path(project, key), content, 'utf8');
+  }
+
+  // Испорченный руками файл не роняет цикл: неразборчивые записи пропускаются
+  public async readNotes(project: Project): Promise<AgentNote[]> {
+    const content = await readFile(join(project.loopDir, NOTES_FILE_NAME), 'utf8').catch((error: unknown) => {
+      if (isMissingFile(error)) return '[]';
+      throw error;
+    });
+    const list = z.array(z.unknown()).safeParse(safeJson(content));
+    if (!list.success) return [];
+    return list.data.flatMap((entry) => {
+      const parsed = agentNoteSchema.safeParse(entry);
+      return parsed.success ? [parsed.data] : [];
+    });
+  }
+
+  public async writeNotes(project: Project, notes: AgentNote[]): Promise<void> {
+    await mkdir(project.loopDir, { recursive: true });
+    await writeFileAtomic(join(project.loopDir, NOTES_FILE_NAME), `${JSON.stringify(notes, null, 2)}\n`);
+  }
+
+  public async appendLog(project: Project, line: LoopLogLine): Promise<void> {
+    await mkdir(project.logsDir, { recursive: true });
+    await appendFile(join(project.logsDir, LOG_FILE), `${JSON.stringify(line)}\n`, 'utf8');
+  }
+
+  public async readLog(project: Project, limit: number): Promise<LoopLogLine[]> {
+    const content = await readFile(join(project.logsDir, LOG_FILE), 'utf8').catch((error: unknown) => {
+      if (isMissingFile(error)) return '';
+      throw error;
+    });
+    return content
+      .split('\n')
+      .filter((line) => line.trim())
+      .slice(-limit)
+      .flatMap((line) => {
+        const parsed = logLineSchema.safeParse(safeJson(line));
+        return parsed.success ? [parsed.data] : [];
+      });
+  }
+
+  // Причины откатов прошлого запуска уходят в архив логов: агент читает только свежие
+  public async archiveFailures(project: Project): Promise<void> {
+    const { content } = await this.read(project, 'failures');
+    if (!content.trim()) return;
+    await mkdir(project.logsDir, { recursive: true });
+    await appendFile(join(project.logsDir, FAILURES_ARCHIVE), content, 'utf8');
+    await this.write(project, 'failures', '');
+  }
+
+  public iterationLogPath(project: Project, iteration: number, suffix: string): string {
+    return join(project.logsDir, `${this.iterationPrefix(iteration)}${suffix}.jsonl`);
+  }
+
+  // События итерации: основная сессия, затем её починки; нумерация сквозная
+  public async readIterationEvents(project: Project, iteration: number): Promise<AgentEvent[]> {
+    const prefix = this.iterationPrefix(iteration);
+    const names = await readdir(project.logsDir).catch((error: unknown) => {
+      if (isMissingFile(error)) return [];
+      throw error;
+    });
+    const sessions = names
+      .filter((name) => name === `${prefix}.jsonl` || (name.startsWith(`${prefix}-`) && name.endsWith('.jsonl')))
+      .sort((a, b) => a.length - b.length || a.localeCompare(b));
+    const contents = await Promise.all(sessions.map((name) => readFile(join(project.logsDir, name), 'utf8')));
+    const events: AgentEvent[] = [];
+    contents.forEach((content, index) => {
+      if (index > 0) events.push({ seq: 0, at: '', kind: 'loop', text: `Починка ${index}`, tool: null, isError: false });
+      events.push(...this.parseAgentLog(content));
+    });
+    return events.map((event, index) => ({ ...event, seq: index + 1 }));
+  }
+
+  public async length(project: Project, key: LoopFileKey): Promise<number> {
+    return (await this.read(project, key)).content.length;
+  }
+
+  public async readSince(project: Project, key: LoopFileKey, offset: number): Promise<string> {
+    const { content } = await this.read(project, key);
+    return offset <= content.length ? content.slice(offset) : content;
+  }
+
+  private iterationPrefix(iteration: number): string {
+    return `iteration-${String(iteration).padStart(3, '0')}`;
+  }
+
+  private path(project: Project, key: LoopFileKey): string {
+    return join(project.loopDir, LOOP_FILE_NAMES[key]);
+  }
+}
+
+function safeJson(line: string): unknown {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return null;
+  }
+}

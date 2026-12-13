@@ -1,0 +1,281 @@
+import type { LoopStatus, StopMode } from '@shared/loop';
+
+import type { Notifier, PowerSource, SleepGuard } from '../../../platform/desktop/desktop';
+import type { GitClient } from '../../../platform/git/git.client';
+import { DomainError } from '../../../shared/domain-error';
+import type { Project, ProjectService } from '../../project';
+import type { SettingsRepository } from '../../settings';
+import { LoopRun } from '../domain/loop-run.entity';
+import type { BranchPolicy } from '../domain/polices/branch.policy';
+import type { RunBudgetPolicy } from '../domain/polices/run-budget.policy';
+import type { SchedulePolicy } from '../domain/polices/schedule.policy';
+import type { IterationRunner } from './iteration-runner.service';
+import type { AgentRegistryPort } from './ports/agent-runner.port';
+import type { ForeignLoopDetectorPort } from './ports/foreign-loop-detector.port';
+import type { ActiveRun, RunJournalPort } from './ports/run-journal.port';
+import { RunAborted, RunContext } from './run-context';
+import type { RunContextDeps } from './run-context';
+import type { VerificationService } from './verification.service';
+
+export interface LoopEngineDeps extends RunContextDeps {
+  projects: ProjectService;
+  git: GitClient;
+  agents: AgentRegistryPort;
+  verification: VerificationService;
+  iterationRunner: IterationRunner;
+  journal: RunJournalPort;
+  foreignLoops: ForeignLoopDetectorPort;
+  branches: BranchPolicy;
+  budget: RunBudgetPolicy;
+  settings: SettingsRepository;
+  notifier: Notifier;
+  sleepGuard: SleepGuard;
+  power: PowerSource;
+  schedule: SchedulePolicy;
+  // Конец запуска: бесплатная сводка в уведомлении
+  onRunFinished: (projectId: string, startedAt: string) => void;
+  openProject: (projectId: string) => void;
+}
+
+export interface StartOptions {
+  // Запустить поверх незакоммиченных правок: агент доведёт их как прерванную задачу
+  allowDirty: boolean;
+  // Одна сессия планирования и выход
+  planOnly: boolean;
+  // Продолжение запуска, оборванного падением приложения: та же ветка, тот же расход
+  resume: ActiveRun | null;
+}
+
+// Цикл одного проекта: держит состояние запуска и крутит итерации, пока его не остановят
+export class LoopEngine {
+  private readonly run: LoopRun;
+  private context: RunContext | null = null;
+
+  public constructor(
+    private readonly projectId: string,
+    private readonly deps: LoopEngineDeps,
+  ) {
+    this.run = new LoopRun(projectId);
+  }
+
+  public get status(): LoopStatus {
+    return this.run.snapshot();
+  }
+
+  public get isActive(): boolean {
+    return this.run.isActive;
+  }
+
+  public async start(options: StartOptions): Promise<LoopStatus> {
+    const project = await this.deps.projects.get(this.projectId);
+    await this.preflight(project, options);
+    this.run.begin(this.deps.clock.now().toISOString(), options.resume);
+    this.context = new RunContext(project, this.run, this.deps);
+    this.context.publishStatus();
+    void this.loop(this.context, options);
+    return this.status;
+  }
+
+  public requestStop(mode: StopMode): LoopStatus {
+    if (!this.run.isActive || !this.context) return this.status;
+    this.run.requestStop();
+    // Пауза и ожидание лимита не держат мягкий стоп: цикл выходит сразу
+    this.context.skipPause();
+    if (mode === 'now') {
+      this.run.enter('stopping');
+      this.context.abort();
+    }
+    // Откат итерации идёт обычным путём прерывания, а цикл после него не продолжается: стоп уже запрошен.
+    // Если итерации нет (пауза, ожидание), откатывать нечего и это обычный стоп
+    if (mode === 'revert' && this.context.abortIteration()) {
+      this.run.enter('stopping');
+      void this.context.log('warn', 'Цикл останавливается, правки текущей итерации откатываются');
+    }
+    this.context.publishStatus();
+    return this.status;
+  }
+
+  // Прервать только текущую итерацию: её правки откатятся, а цикл возьмёт следующую
+  public abortIteration(): LoopStatus {
+    if (!this.run.isActive || !this.context) return this.status;
+    if (!this.context.abortIteration()) throw new DomainError('no-iteration', 'Сейчас итерация не идёт: цикл в паузе или в ожидании');
+    void this.context.log('warn', 'Итерация прерывается по просьбе человека');
+    return this.status;
+  }
+
+  // Поправка человека: текущая сессия агента останавливается и продолжается с указанием
+  public steer(text: string): LoopStatus {
+    if (!this.run.isActive || !this.context) throw new DomainError('loop-stopped', 'Цикл не запущен');
+    if (!this.context.steer(text)) throw new DomainError('no-session', 'Сейчас агент не работает: идёт проверка, пауза или ожидание');
+    void this.context.log('warn', `Человек поправляет агента: ${text.split('\n')[0] ?? ''}`);
+    return this.status;
+  }
+
+  public cancelStop(): LoopStatus {
+    this.run.cancelStop();
+    this.context?.publishStatus();
+    return this.status;
+  }
+
+  public skipPause(): LoopStatus {
+    this.context?.skipPause();
+    return this.status;
+  }
+
+  private async preflight(project: Project, options: StartOptions): Promise<void> {
+    if (this.run.isActive) throw new DomainError('loop-active', 'Цикл уже запущен');
+    for (const repo of project.config.repos) {
+      const dir = project.repoDir(repo);
+      if (!(await this.deps.git.isRepo(dir))) throw new DomainError('repo-missing', `${repo.name}: ${dir} не git репозиторий`);
+      if (!options.allowDirty && (await this.deps.git.dirtyFiles(dir)).length > 0) {
+        throw new DomainError('repo-dirty', `В ${repo.name} есть незакоммиченные правки`);
+      }
+    }
+    const foreign = await this.deps.foreignLoops.find(project.rootDir);
+    if (foreign) throw new DomainError('foreign-loop', `В проекте уже работает другой цикл: ${foreign}. Два цикла помешают друг другу`);
+    const agent = this.deps.agents.runnerFor(project.config.agent);
+    if (!(await agent.version())) {
+      throw new DomainError('agent-missing', `${agent.label} не найден: проверь путь к CLI в настройках приложения или проекта`);
+    }
+  }
+
+  private async loop(context: RunContext, options: StartOptions): Promise<void> {
+    let message: string | null = null;
+    let releaseSleep: (() => void) | null = null;
+    try {
+      await this.deps.files.ensureLayout(context.project);
+      if (context.project.config.loop.preventSleep) releaseSleep = this.deps.sleepGuard.hold();
+      await this.prepareBranch(context, options.resume);
+      // Разовое планирование не продолжается после падения: в журнал попадают только настоящие запуски
+      if (!options.planOnly) await this.saveJournal(context);
+      await context.log('info', 'Замер планки проверок');
+      for (const note of await this.deps.verification.measureBaselines(context.project, context.project.config.repos, context.baselines, context.signal)) {
+        await context.log('info', note);
+      }
+      await this.deps.iterationRunner.archiveFinished(context);
+
+      while (!this.run.stopRequested) {
+        // Конфигурация и промпты перечитываются перед каждой итерацией: правки действуют без перезапуска
+        context.project = await this.deps.projects.get(this.projectId);
+        const settings = context.project.config.loop;
+        if (this.run.consecutiveFails >= settings.maxConsecutiveFails) {
+          message = `${settings.maxConsecutiveFails} неудач подряд, цикл остановлен`;
+          break;
+        }
+        const exhausted = this.deps.budget.exhausted(this.run.spent, settings);
+        if (exhausted) {
+          message = exhausted;
+          break;
+        }
+        if (!(await this.waitForWorkingConditions(context))) break;
+        const { decision, costUsd } = await this.deps.iterationRunner.run(context, options.planOnly ? 'plan' : 'task');
+        this.run.recordIteration(costUsd, decision?.countsAsFailure ?? false);
+        if (options.planOnly) break;
+        await this.saveJournal(context);
+        if (decision && decision.pauseMs > 0 && !this.run.stopRequested) {
+          await context.log('info', `Пауза ${Math.round(decision.pauseMs / 60_000)} мин`);
+          await context.wait(decision.outcome === 'empty' ? 'idle-pause' : 'fail-pause', decision.pauseMs);
+        }
+      }
+    } catch (error) {
+      message = error instanceof RunAborted ? 'Остановлен немедленно' : `Цикл упал: ${error instanceof Error ? error.message : String(error)}`;
+    } finally {
+      await this.pushBranch(context).catch((error: unknown) => context.log('error', `Ветка не отправлена: ${error instanceof Error ? error.message : String(error)}`));
+      releaseSleep?.();
+      await this.deps.journal.remove(this.projectId);
+      this.run.end(message);
+      this.context = null;
+      await context.log(message?.startsWith('Цикл упал') ? 'error' : 'info', `Цикл завершён${message ? `: ${message}` : ''}`);
+      context.publishStatus();
+      const startedAt = this.run.snapshot().startedAt;
+      if (startedAt && !options.planOnly) this.deps.onRunFinished(this.projectId, startedAt);
+      if (this.deps.settings.get().notifyOnStop) {
+        this.deps.notifier.notify(`${context.project.name}: цикл остановлен`, message ?? 'Остановлен по запросу', () =>
+          this.deps.openProject(this.projectId),
+        );
+      }
+    }
+  }
+
+  // Новая итерация начинается только в рабочем окне и, если так настроено, от сети.
+  // false — пока ждали, человек остановил цикл
+  private async waitForWorkingConditions(context: RunContext): Promise<boolean> {
+    const POWER_POLL_MS = 60_000;
+    for (;;) {
+      if (this.run.stopRequested) return false;
+      const settings = context.project.config.loop;
+      const now = this.deps.clock.now();
+      if (!this.deps.schedule.isOpen(settings.schedule, now)) {
+        const opening = this.deps.schedule.nextOpening(settings.schedule, now);
+        if (!opening) throw new DomainError('schedule-empty', 'В расписании не выбран ни один день');
+        await context.log('info', `Вне рабочего окна, продолжу в ${opening.toLocaleString('ru-RU', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`);
+        await context.wait('waiting-schedule', opening.getTime() - now.getTime());
+        continue;
+      }
+      if (settings.pauseOnBattery && this.deps.power.onBattery()) {
+        await context.wait('waiting-power', POWER_POLL_MS);
+        continue;
+      }
+      return true;
+    }
+  }
+
+  private async prepareBranch(context: RunContext, resume: ActiveRun | null): Promise<void> {
+    const { project } = context;
+    const repos = project.config.repos.map((repo) => ({ repo, dir: project.repoDir(repo) }));
+    if (resume?.branch) {
+      // Продолжение после падения: возвращаемся в ветку запуска там, где она есть
+      for (const { dir } of repos) {
+        if ((await this.deps.git.currentBranch(dir)) !== resume.branch && (await this.deps.git.branchExists(dir, resume.branch))) {
+          await this.deps.git.switchBranch(dir, resume.branch);
+        }
+      }
+      this.run.onBranch(resume.branch);
+      await context.log('info', `Цикл продолжен после перезапуска приложения, ветка ${resume.branch}`);
+      return;
+    }
+    if (!project.config.loop.newBranchPerRun) {
+      const first = repos[0];
+      const branch = first ? await this.deps.git.currentBranch(first.dir) : null;
+      this.run.onBranch(branch);
+      await context.log('info', `Работа в текущих ветках${branch ? ` (${branch})` : ''}`);
+      return;
+    }
+    const branch = await this.freeRunBranch(project.config.loop.branchPrefix, repos.map(({ dir }) => dir));
+    for (const { dir } of repos) await this.deps.git.createBranch(dir, branch);
+    this.run.onBranch(branch);
+    await context.log('info', `Ветка ${branch} во всех репозиториях`);
+  }
+
+  // Имя ветки, которого ещё нет ни в одном репозитории проекта
+  private async freeRunBranch(prefix: string, dirs: string[]): Promise<string> {
+    const now = this.deps.clock.now();
+    for (let attempt = 1; ; attempt += 1) {
+      const branch = this.deps.branches.runBranch(prefix, now, attempt);
+      const taken = await Promise.all(dirs.map((dir) => this.deps.git.branchExists(dir, branch)));
+      if (!taken.includes(true)) return branch;
+    }
+  }
+
+  // Отправка ветки запуска в origin по настройке; репозитории без origin пропускаются
+  private async pushBranch(context: RunContext): Promise<void> {
+    const branch = this.run.branch;
+    if (!branch || !context.project.maybeConfig?.loop.pushBranch) return;
+    for (const repo of context.project.config.repos) {
+      const dir = context.project.repoDir(repo);
+      if (!(await this.deps.git.hasRemote(dir, 'origin'))) continue;
+      await this.deps.git.push(dir, 'origin', branch);
+      await context.log('info', `${repo.name}: ветка ${branch} отправлена в origin`);
+    }
+  }
+
+  private async saveJournal(context: RunContext): Promise<void> {
+    const status = this.run.snapshot();
+    await this.deps.journal.save({
+      projectId: this.projectId,
+      branch: this.run.branch,
+      startedAt: status.startedAt ?? context.now(),
+      spending: this.run.spent,
+    });
+  }
+}

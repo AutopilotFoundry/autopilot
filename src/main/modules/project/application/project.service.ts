@@ -1,0 +1,155 @@
+import { randomUUID } from 'node:crypto';
+import { stat } from 'node:fs/promises';
+import { resolve } from 'node:path';
+
+import type { CreateProjectInput, FolderInspection } from '@shared/api';
+import type { AgentNote, LoopFileKey, NoteScope } from '@shared/loop';
+import type { ProjectConfig } from '@shared/project-config';
+
+import type { Trash } from '../../../platform/desktop/desktop';
+import type { GitClient } from '../../../platform/git/git.client';
+import { DomainError } from '../../../shared/domain-error';
+import type { EventBus } from '../../../shared/event-bus';
+import type { ProjectConfigPolicy } from '../domain/project-config.policy';
+import type { Project } from '../domain/project.entity';
+import { DEFAULT_BACKLOG, DEFAULT_FIX_PROMPT, DEFAULT_PROMPT } from '../domain/prompt-templates';
+import type { ConfigStorePort } from './ports/config-store.port';
+import type { FolderInspectorPort } from './ports/folder-inspector.port';
+import type { LoopFileContent, LoopFilesPort } from './ports/loop-files.port';
+import type { ProjectRepositoryPort } from './ports/project-repository.port';
+
+// Цикл проекта может работать: пока он идёт, проект нельзя отключить
+export interface LoopActivity {
+  isActive(projectId: string): boolean;
+}
+
+// Проекты: подключение папок, конфигурация и файлы цикла
+export class ProjectService {
+  public constructor(
+    private readonly projects: ProjectRepositoryPort,
+    private readonly configs: ConfigStorePort,
+    private readonly files: LoopFilesPort,
+    private readonly inspector: FolderInspectorPort,
+    private readonly policy: ProjectConfigPolicy,
+    private readonly git: GitClient,
+    private readonly bus: EventBus,
+    private readonly loops: LoopActivity,
+    private readonly trash: Trash,
+  ) {}
+
+  public list(): Promise<Project[]> {
+    return this.projects.list();
+  }
+
+  public async get(projectId: string): Promise<Project> {
+    const project = await this.projects.findById(projectId);
+    if (!project) throw new DomainError('project-not-found', 'Проект не найден: возможно, его отключили');
+    return project;
+  }
+
+  public inspectFolder(path: string): Promise<FolderInspection> {
+    return this.inspector.inspect(resolve(path));
+  }
+
+  public defaultPrompts(): { prompt: string; fixPrompt: string; backlog: string } {
+    return { prompt: DEFAULT_PROMPT, fixPrompt: DEFAULT_FIX_PROMPT, backlog: DEFAULT_BACKLOG };
+  }
+
+  public async create(input: CreateProjectInput): Promise<Project> {
+    const rootDir = resolve(input.rootDir);
+    await this.assertFreeFolder(rootDir);
+    if (await this.configs.exists(rootDir)) {
+      throw new DomainError('config-exists', 'В папке уже есть .ai-loop/config.json: подключи проект вместо создания');
+    }
+    const config = this.policy.parse(input.config);
+    await this.configs.write(rootDir, config);
+    const project = await this.projects.add(rootDir);
+    await this.files.ensureLayout(project);
+    await Promise.all([
+      this.files.write(project, 'prompt', input.prompt),
+      this.files.write(project, 'fixPrompt', input.fixPrompt),
+      this.files.write(project, 'backlog', input.backlog),
+    ]);
+    await this.hideLoopDir(project);
+    return project;
+  }
+
+  public async attach(rootDirInput: string): Promise<Project> {
+    const rootDir = resolve(rootDirInput);
+    await this.assertFreeFolder(rootDir);
+    const loaded = await this.configs.read(rootDir);
+    if (!loaded.config) throw new DomainError('config-invalid', `Конфигурация не читается: ${loaded.error}`);
+    this.policy.assertConsistent(loaded.config);
+    const project = await this.projects.add(rootDir);
+    await this.files.ensureLayout(project);
+    await this.hideLoopDir(project);
+    return project;
+  }
+
+  public async updateConfig(projectId: string, input: ProjectConfig): Promise<Project> {
+    const project = await this.get(projectId);
+    const config = this.policy.parse(input);
+    await this.configs.write(project.rootDir, config);
+    this.bus.publish({ type: 'config', projectId });
+    const updated = await this.get(projectId);
+    await this.hideLoopDir(updated);
+    return updated;
+  }
+
+  // Отключение убирает проект из приложения; папка .ai-loop остаётся на диске, если не просили удалить всё
+  // С purge папка .ai-loop (бэклог, промпты, память, логи) уходит в системную корзину. Записи в базе — итерации,
+  // отчёты, журнал запусков — удаляются каскадом вместе с проектом. Код и git ветки репозиториев не трогаются
+  public async remove(projectId: string, purge: boolean): Promise<void> {
+    if (this.loops.isActive(projectId)) throw new DomainError('loop-active', 'Сначала останови цикл проекта');
+    const project = await this.get(projectId);
+    if (purge) await this.trash.move(project.loopDir);
+    await this.projects.remove(projectId);
+  }
+
+  public async readFile(projectId: string, key: LoopFileKey): Promise<LoopFileContent> {
+    return this.files.read(await this.get(projectId), key);
+  }
+
+  public async listNotes(projectId: string): Promise<AgentNote[]> {
+    return this.files.readNotes(await this.get(projectId));
+  }
+
+  public async addNote(projectId: string, text: string, scope: NoteScope): Promise<AgentNote[]> {
+    const project = await this.get(projectId);
+    const notes = [...(await this.files.readNotes(project)), { id: randomUUID(), text: text.trim(), scope, createdAt: new Date().toISOString() }];
+    await this.files.writeNotes(project, notes);
+    this.bus.publish({ type: 'notes', projectId });
+    return notes;
+  }
+
+  public async removeNote(projectId: string, noteId: string): Promise<AgentNote[]> {
+    const project = await this.get(projectId);
+    const notes = (await this.files.readNotes(project)).filter((note) => note.id !== noteId);
+    await this.files.writeNotes(project, notes);
+    this.bus.publish({ type: 'notes', projectId });
+    return notes;
+  }
+
+  // Файл могли изменить агент или цикл, пока человек его правил: запись поверх чужой версии отклоняется
+  public async writeFile(projectId: string, key: LoopFileKey, content: string, baseMtimeMs: number | null): Promise<number> {
+    const project = await this.get(projectId);
+    const current = await this.files.read(project, key);
+    if (current.mtimeMs !== null && baseMtimeMs !== null && Math.abs(current.mtimeMs - baseMtimeMs) > 1) {
+      throw new DomainError('file-changed', 'Файл изменился, пока ты его правил: открой свежую версию и внеси правку заново');
+    }
+    const mtimeMs = await this.files.write(project, key, content);
+    this.bus.publish({ type: 'files', projectId, keys: [key] });
+    return mtimeMs;
+  }
+
+  private async assertFreeFolder(rootDir: string): Promise<void> {
+    const info = await stat(rootDir).catch(() => null);
+    if (!info?.isDirectory()) throw new DomainError('folder-missing', `Папка ${rootDir} не найдена`);
+    if (await this.projects.findByRoot(rootDir)) throw new DomainError('project-exists', 'Эта папка уже подключена');
+  }
+
+  // Папка цикла скрывается от git через .git/info/exclude, иначе проверка увидит в ней незакоммиченные правки
+  private async hideLoopDir(project: Project): Promise<void> {
+    if (await this.git.isRepo(project.rootDir)) await this.git.excludeLocally(project.loopDir);
+  }
+}

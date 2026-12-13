@@ -1,0 +1,75 @@
+import type { AgentEvent } from '@shared/loop';
+import type { CustomAgent } from '@shared/project-config';
+
+import type { ProcessRunner } from '../../../../../platform/process/process-runner';
+import type {
+  AgentRunnerPort,
+  AgentSessionRequest,
+  AgentSessionResult,
+  CompletionRequest,
+  CompletionResult,
+} from '../../../application/ports/agent-runner.port';
+import type { AgentOutputParser } from '../cli-session';
+import { clip, LineBuffer, runCliSession } from '../cli-session';
+
+// Любой CLI агент: команда из конфигурации проекта, аргументы с подстановками {model}, {effort}, {cwd}.
+// Промпт приходит на stdin, каждая строка stdout становится сообщением в ленте сессии
+export class CustomRunner implements AgentRunnerPort {
+  public readonly label: string;
+
+  public constructor(
+    private readonly processes: ProcessRunner,
+    private readonly agent: CustomAgent,
+  ) {
+    this.label = agent.command;
+  }
+
+  public run(request: AgentSessionRequest): Promise<AgentSessionResult> {
+    const args = [...this.agent.args.map((arg) => this.substitute(arg, request.model, request.effort, request.cwd)), ...request.extraArgs];
+    return runCliSession(this.processes, { binary: this.agent.command, args, input: request.prompt, parser: (emit) => new PlainTextParser(emit) }, request);
+  }
+
+  public async probe(model: string, cwd: string): Promise<string> {
+    const args = this.agent.args.map((arg) => this.substitute(arg, model, 'low', cwd));
+    const result = await this.processes.run(this.agent.command, args, { cwd, input: 'Ответь одним словом: ok', timeoutMs: 120_000 });
+    return result.output;
+  }
+
+  public async complete(request: CompletionRequest): Promise<CompletionResult> {
+    const args = this.agent.args.map((arg) => this.substitute(arg, request.model, request.effort, request.cwd));
+    const result = await this.processes.run(this.agent.command, args, { cwd: request.cwd, input: request.prompt, timeoutMs: 180_000 });
+    return { text: result.output.trim(), costUsd: null };
+  }
+
+  // Свой CLI может не знать --version: агент считается найденным, если команда запускается
+  public async version(): Promise<string | null> {
+    const result = await this.processes.run(this.agent.command, ['--version'], { cwd: process.cwd(), timeoutMs: 15_000 });
+    return result.code === null ? null : result.output.trim().split('\n')[0] || this.agent.command;
+  }
+
+  private substitute(arg: string, model: string, effort: string, cwd: string): string {
+    return arg.replaceAll('{model}', model).replaceAll('{effort}', effort).replaceAll('{cwd}', cwd);
+  }
+}
+
+class PlainTextParser implements AgentOutputParser {
+  public readonly usage = { costUsd: null, turns: null };
+  // Произвольный вывод не сообщает итог: сессия кончается выходом процесса
+  public readonly finished = false;
+  public readonly sessionId = null;
+  private readonly lines: LineBuffer;
+
+  public constructor(emit: (event: AgentEvent) => void) {
+    this.lines = new LineBuffer((line) => {
+      if (line.trim()) emit({ seq: 0, at: new Date().toISOString(), kind: 'text', text: clip(line), tool: null, isError: false });
+    });
+  }
+
+  public push(chunk: string): void {
+    this.lines.push(chunk);
+  }
+
+  public flush(): void {
+    this.lines.flush();
+  }
+}

@@ -1,0 +1,148 @@
+import type { Check, RepoConfig } from '@shared/project-config';
+
+import type { GitClient } from '../../../platform/git/git.client';
+import type { ProcessRunner, RunResult } from '../../../platform/process/process-runner';
+import type { Project } from '../../project';
+
+const CHECK_TIMEOUT_MS = 30 * 60_000;
+const REASON_TAIL_LINES = 40;
+
+// Репозиторий на старте итерации: с этим HEAD сравниваются коммиты и к нему откатывается работа
+export interface RepoHead {
+  repo: RepoConfig;
+  dir: string;
+  head: string;
+}
+
+// Планки проверок на время запуска: храповик помнит число ошибок, прогрессивная — что стала зелёной целиком
+export class CheckBaselines {
+  private readonly counts = new Map<string, number>();
+  private readonly fullyClean = new Set<string>();
+
+  public static key(repo: RepoConfig, check: Check): string {
+    return `${repo.name}\u0000${check.name}`;
+  }
+
+  public count(key: string): number | undefined {
+    return this.counts.get(key);
+  }
+
+  public setCount(key: string, value: number): void {
+    this.counts.set(key, value);
+  }
+
+  public isFullyClean(key: string): boolean {
+    return this.fullyClean.has(key);
+  }
+
+  public markFullyClean(key: string): void {
+    this.fullyClean.add(key);
+  }
+}
+
+export interface VerificationResult {
+  committedRepos: RepoHead[];
+  // Причина провала для человека и для сессии починки; null — всё зелёное
+  reason: string | null;
+}
+
+// Проверка итерации: незакоммиченные правки — провал; затем проверки репозиториев с новыми коммитами, библиотеки первыми
+export class VerificationService {
+  public constructor(
+    private readonly git: GitClient,
+    private readonly processes: ProcessRunner,
+  ) {}
+
+  // Замер планок: после удачной итерации повторяется для репозиториев с коммитами, и планка опускается
+  public async measureBaselines(project: Project, repos: RepoConfig[], baselines: CheckBaselines, signal: AbortSignal): Promise<string[]> {
+    const notes: string[] = [];
+    for (const repo of repos) {
+      const dir = project.repoDir(repo);
+      for (const check of repo.checks) {
+        const key = CheckBaselines.key(repo, check);
+        if (check.kind === 'ratchet') {
+          const result = await this.run(check.command, dir, signal);
+          const count = countMatches(result.output, check.countPattern);
+          baselines.setCount(key, count);
+          notes.push(`${repo.name}: ${check.name} — планка ${count}`);
+        } else if (check.kind === 'progressive' && !baselines.isFullyClean(key)) {
+          const result = await this.run(check.fullCommand, dir, signal);
+          if (result.code === 0) baselines.markFullyClean(key);
+          notes.push(`${repo.name}: ${check.name} — ${result.code === 0 ? 'целиком' : 'по изменённым файлам'}`);
+        }
+      }
+    }
+    return notes;
+  }
+
+  public async verify(heads: RepoHead[], baselines: CheckBaselines, signal: AbortSignal): Promise<VerificationResult> {
+    const committedRepos: RepoHead[] = [];
+    for (const entry of heads) {
+      const dirty = await this.git.dirtyFiles(entry.dir);
+      if (dirty.length > 0) {
+        return { committedRepos, reason: `${entry.repo.name}: остались незакоммиченные правки\n${dirty.slice(0, 20).join('\n')}` };
+      }
+      if ((await this.git.head(entry.dir)) !== entry.head) committedRepos.push(entry);
+    }
+    const ordered = [
+      ...committedRepos.filter((entry) => entry.repo.kind === 'lib'),
+      ...committedRepos.filter((entry) => entry.repo.kind === 'app'),
+    ];
+    for (const entry of ordered) {
+      for (const check of entry.repo.checks) {
+        const reason = await this.runCheck(entry, check, baselines, signal);
+        if (reason) return { committedRepos, reason };
+      }
+    }
+    return { committedRepos, reason: null };
+  }
+
+  private async runCheck(entry: RepoHead, check: Check, baselines: CheckBaselines, signal: AbortSignal): Promise<string | null> {
+    const label = `${entry.repo.name}: ${check.name}`;
+    const key = CheckBaselines.key(entry.repo, check);
+    switch (check.kind) {
+      case 'command': {
+        const result = await this.run(check.command, entry.dir, signal);
+        return result.code === 0 ? null : failure(label, result);
+      }
+      case 'ratchet': {
+        const result = await this.run(check.command, entry.dir, signal);
+        const count = countMatches(result.output, check.countPattern);
+        const limit = baselines.count(key) ?? count;
+        return count > limit ? `${label}: ${count} ошибок, было ${limit}\n${tail(result.output)}` : null;
+      }
+      case 'progressive': {
+        if (baselines.isFullyClean(key)) {
+          const result = await this.run(check.fullCommand, entry.dir, signal);
+          return result.code === 0 ? null : failure(label, result);
+        }
+        // Пока в репозитории старый долг, проверяются только файлы, изменённые итерацией
+        const files = await this.git.changedFiles(entry.dir, entry.head, check.globs);
+        if (files.length === 0) return null;
+        const result = await this.run(`${check.changedCommand} ${files.map(shellQuote).join(' ')}`, entry.dir, signal);
+        return result.code === 0 ? null : failure(label, result);
+      }
+    }
+  }
+
+  private run(command: string, cwd: string, signal: AbortSignal): Promise<RunResult> {
+    return this.processes.shell(command, { cwd, timeoutMs: CHECK_TIMEOUT_MS, signal });
+  }
+}
+
+function failure(label: string, result: RunResult): string {
+  return `${label}${result.timedOut ? ' (таймаут)' : ''}\n${tail(result.output)}`;
+}
+
+function tail(text: string): string {
+  return text.trimEnd().split('\n').slice(-REASON_TAIL_LINES).join('\n');
+}
+
+function countMatches(output: string, pattern: string): number {
+  return output.match(new RegExp(pattern, 'g'))?.length ?? 0;
+}
+
+// Имена файлов из git передаются оболочке в одинарных кавычках
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`;
+}

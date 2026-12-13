@@ -1,0 +1,79 @@
+import type { DataSource, Repository } from 'typeorm';
+
+import type { AppSettings } from '@shared/api';
+
+import type { SecretBox } from '../../../platform/desktop/secret-box';
+import { DomainError } from '../../../shared/domain-error';
+import { appSettingsSchema, DEFAULT_APP_SETTINGS, restoreAppSettings, withSecrets } from '../domain/app-settings';
+import type { StoredAppSettings } from '../domain/app-settings';
+import { SettingOrmEntity } from './setting-orm.entity';
+
+const APP_KEY = 'app';
+const TELEGRAM_TOKEN_KEY = 'secret:telegram-token';
+
+// Настройки читаются на каждом шаге цикла (путь к CLI, уведомления), поэтому держатся в памяти после загрузки
+export class SettingsRepository {
+  private readonly repository: Repository<SettingOrmEntity>;
+  private current: StoredAppSettings = DEFAULT_APP_SETTINGS;
+  private sealedToken: string | null = null;
+
+  public constructor(
+    dataSource: DataSource,
+    private readonly secrets: SecretBox,
+  ) {
+    this.repository = dataSource.getRepository(SettingOrmEntity);
+  }
+
+  public async load(): Promise<void> {
+    const [row, token] = await Promise.all([this.repository.findOneBy({ key: APP_KEY }), this.repository.findOneBy({ key: TELEGRAM_TOKEN_KEY })]);
+    this.current = row ? restoreAppSettings(parseJson(row.value)) : DEFAULT_APP_SETTINGS;
+    this.sealedToken = token?.value ?? null;
+  }
+
+  public get(): AppSettings {
+    return withSecrets(this.current, this.sealedToken !== null);
+  }
+
+  public async save(input: unknown): Promise<AppSettings> {
+    const settings = appSettingsSchema.parse(input);
+    await this.repository.save({ key: APP_KEY, value: JSON.stringify(settings) });
+    this.current = settings;
+    return this.get();
+  }
+
+  public async setTelegramToken(token: string | null): Promise<AppSettings> {
+    if (token === null) {
+      await this.repository.delete({ key: TELEGRAM_TOKEN_KEY });
+      this.sealedToken = null;
+      return this.get();
+    }
+    if (!this.secrets.available()) {
+      throw new DomainError('secrets-unavailable', 'Системное хранилище секретов недоступно: токен не сохранён');
+    }
+    const sealed = this.secrets.seal(token.trim());
+    await this.repository.save({ key: TELEGRAM_TOKEN_KEY, value: sealed });
+    this.sealedToken = sealed;
+    return this.get();
+  }
+
+  // Служебные значения приложения (например, день последней сводки) рядом с настройками
+  public async getValue(key: string): Promise<string | null> {
+    return (await this.repository.findOneBy({ key: `state:${key}` }))?.value ?? null;
+  }
+
+  public async setValue(key: string, value: string): Promise<void> {
+    await this.repository.save({ key: `state:${key}`, value });
+  }
+
+  public telegramToken(): string | null {
+    return this.sealedToken ? this.secrets.open(this.sealedToken) : null;
+  }
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}

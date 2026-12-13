@@ -1,0 +1,124 @@
+import { z } from 'zod';
+
+import type { AgentEvent, AgentEventKind } from '@shared/loop';
+
+import type { AgentOutputParser } from '../cli-session';
+import { clip, LineBuffer } from '../cli-session';
+
+// События `codex exec --json`: из потока берутся завершённые элементы и итог хода; остальное пропускается
+const item = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('agent_message'), text: z.string() }),
+  z.object({ type: z.literal('reasoning'), text: z.string() }),
+  z.object({
+    type: z.literal('command_execution'),
+    command: z.string(),
+    aggregated_output: z.string().optional(),
+    exit_code: z.number().nullable().optional(),
+  }),
+  z.object({ type: z.literal('file_change'), changes: z.array(z.object({ path: z.string(), kind: z.string() })) }),
+  z.object({ type: z.literal('mcp_tool_call'), server: z.string(), tool: z.string() }),
+  z.object({ type: z.literal('web_search'), query: z.string() }),
+  z.object({ type: z.literal('error'), message: z.string() }),
+]);
+
+const line = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('thread.started') }),
+  z.object({ type: z.literal('item.completed'), item: z.unknown() }),
+  z.object({ type: z.literal('turn.completed') }),
+  z.object({ type: z.literal('turn.failed'), error: z.object({ message: z.string() }) }),
+  z.object({ type: z.literal('error'), message: z.string() }),
+]);
+
+type Draft = Omit<AgentEvent, 'seq'>;
+
+function draft(kind: AgentEventKind, text: string, tool: string | null = null, isError = false): Draft {
+  return { at: new Date().toISOString(), kind, text: clip(text), tool, isError };
+}
+
+export class CodexStreamParser implements AgentOutputParser {
+  // Codex не сообщает стоимость; ходы считаются по завершённым ходам
+  public readonly usage: { costUsd: number | null; turns: number | null } = { costUsd: null, turns: null };
+  // `codex exec` делает один ход: его завершение или отказ — итог сессии
+  public finished = false;
+  // Продолжение сессии цикл у Codex не использует: поправка начинает сессию заново
+  public readonly sessionId = null;
+  private readonly lines: LineBuffer;
+
+  public constructor(private readonly emit: (event: AgentEvent) => void) {
+    this.lines = new LineBuffer((text) => this.handle(text));
+  }
+
+  public push(chunk: string): void {
+    this.lines.push(chunk);
+  }
+
+  public flush(): void {
+    this.lines.flush();
+  }
+
+  private handle(raw: string): void {
+    let json: unknown;
+    try {
+      json = JSON.parse(raw);
+    } catch {
+      // Не JSON: сообщение CLI вне потока (ошибка запуска, лимит)
+      if (raw.trim()) this.publish(draft('system', raw.trim()));
+      return;
+    }
+    const parsed = line.safeParse(json);
+    if (!parsed.success) return;
+    const entry = parsed.data;
+    switch (entry.type) {
+      case 'thread.started':
+        this.publish(draft('system', 'Сессия Codex начата'));
+        return;
+      case 'turn.completed':
+        this.finished = true;
+        this.usage.turns = (this.usage.turns ?? 0) + 1;
+        return;
+      case 'turn.failed':
+        this.finished = true;
+        this.publish(draft('result', entry.error.message, null, true));
+        return;
+      case 'error':
+        this.publish(draft('stderr', entry.message, null, true));
+        return;
+      case 'item.completed':
+        this.handleItem(entry.item);
+        return;
+    }
+  }
+
+  private handleItem(raw: unknown): void {
+    const parsed = item.safeParse(raw);
+    if (!parsed.success) return;
+    const entry = parsed.data;
+    switch (entry.type) {
+      case 'agent_message':
+        this.publish(draft('text', entry.text));
+        return;
+      case 'reasoning':
+        return;
+      case 'command_execution':
+        this.publish(draft('tool', entry.command, 'shell'));
+        if (entry.aggregated_output) this.publish(draft('tool-result', entry.aggregated_output, null, (entry.exit_code ?? 0) !== 0));
+        return;
+      case 'file_change':
+        this.publish(draft('tool', entry.changes.map((change) => `${change.kind} ${change.path}`).join(', '), 'edit'));
+        return;
+      case 'mcp_tool_call':
+        this.publish(draft('tool', `${entry.server}.${entry.tool}`, 'mcp'));
+        return;
+      case 'web_search':
+        this.publish(draft('tool', entry.query, 'search'));
+        return;
+      case 'error':
+        this.publish(draft('stderr', entry.message, null, true));
+        return;
+    }
+  }
+
+  private publish(event: Draft): void {
+    this.emit({ ...event, seq: 0 });
+  }
+}

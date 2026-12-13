@@ -1,0 +1,212 @@
+import type { AgentEvent, LoopEvent } from '@shared/loop';
+
+import type { Notifier } from '../../../platform/desktop/desktop';
+
+import type { EventBus } from '../../../shared/event-bus';
+import type { Iteration } from '../../iteration';
+import { CONFIG_FILE_NAME, LOOP_FILE_NAMES, NOTES_FILE_NAME } from '../../project';
+import type { AgentProfile } from '../domain/polices/agent-profile.policy';
+import type { CommandBanPolicy } from '../domain/polices/command-ban.policy';
+import type { LimitPolicy } from '../domain/polices/limit.policy';
+import type { AgentRegistryPort, AgentRunnerPort } from './ports/agent-runner.port';
+import { steerRestartAddendum, steerResumePrompt } from './prompt-renderer';
+import { ProtectedFilesSnapshot } from './protected-files.snapshot';
+import type { RunContext } from './run-context';
+
+const SILENCE_CHECK_MS = 30_000;
+const MAX_ACTION_TEXT = 200;
+
+export type SessionOutcome = 'done' | 'stopped';
+
+export interface SessionRequest {
+  iteration: Iteration;
+  profile: AgentProfile;
+  prompt: string;
+  logPath: string;
+}
+
+// Одна сессия агента. Лимит подписки обрывает её посреди работы: правки остаются, сессия ждёт сброса
+// и повторяется в тот же лог. 'stopped' — человек остановил цикл, пока ждали лимит
+export class AgentSessionService {
+  public constructor(
+    private readonly agents: AgentRegistryPort,
+    private readonly limits: LimitPolicy,
+    private readonly bans: CommandBanPolicy,
+    private readonly bus: EventBus,
+    private readonly notifier: Notifier,
+    private readonly openProject: (projectId: string) => void,
+  ) {}
+
+  // Лимит основного агента: если задан запасной, сессия сразу повторяется им, и следующие сессии идут на него,
+  // пока не пройдёт интервал проверки лимита. Без запасного или при лимите у обоих — ожидание сброса
+  public async run(context: RunContext, request: SessionRequest): Promise<SessionOutcome> {
+    for (;;) {
+      const config = context.project.config;
+      const fallback = config.agent.fallback;
+      const onFallback = fallback !== null && context.primaryLimited();
+      const runner = onFallback && fallback ? this.agents.builtIn(fallback.provider) : this.agents.runnerFor(config.agent);
+      const model = onFallback && fallback ? fallback.model : request.profile.model;
+      const effort = onFallback && fallback ? fallback.effort : request.profile.effort;
+      request.iteration.workedBy(runner.label);
+      const transcript = await this.runOnce(context, request, runner, model, effort);
+      const limit = this.limits.detect(transcript);
+      if (!limit) return 'done';
+      if (fallback && !onFallback) {
+        context.markPrimaryLimited(config.loop.limitProbeMin * 60_000);
+        await context.log('warn', `Лимит ${runner.label}: ${limit}. Сессия продолжится запасным агентом (${fallback.provider}, ${fallback.model})`);
+        continue;
+      }
+      await context.log('warn', `Лимит подписки ${runner.label}: ${limit}. Жду сброса`);
+      if (!(await this.waitForLimitReset(context, request.profile.model))) return 'stopped';
+      context.clearPrimaryLimit();
+      await context.log('info', 'Лимит сброшен, продолжаю');
+    }
+  }
+
+  // Возвращает весь текст сессии: по нему узнаётся лимит подписки.
+  // Поправка человека или запрещённая команда останавливают сессию, и она продолжается с указанием: у Claude —
+  // той же сессией (--resume, контекст сохраняется), у агентов без продолжения — заново с указанием в конце промпта
+  private async runOnce(context: RunContext, { iteration, profile, prompt, logPath }: SessionRequest, runner: AgentRunnerPort, model: string, effort: string): Promise<string> {
+    const project = context.project;
+    const config = project.config;
+    const snapshot = await ProtectedFilesSnapshot.take(project);
+    const stopAccepting = this.acceptHumanEdits(context, snapshot);
+    const silence = this.watchSilence(context);
+    let input = prompt;
+    let resumeSessionId: string | null = null;
+    let transcript = '';
+    try {
+      for (;;) {
+        const signal = context.beginSession();
+        const result = await runner.run({
+          cwd: project.workDir,
+          prompt: input,
+          resumeSessionId,
+          model,
+          effort,
+          chrome: profile.chrome,
+          addDirs: config.repos.map((repo) => project.repoDir(repo)).filter((dir) => dir !== project.workDir),
+          env: this.sessionEnv(config),
+          extraArgs: config.agent.extraArgs,
+          maxBudgetUsd: config.loop.maxSessionCostUsd > 0 ? config.loop.maxSessionCostUsd : null,
+          logPath,
+          timeoutMs: config.loop.iterationTimeoutMin * 60_000,
+          signal,
+          onEvent: (event) => {
+            silence.heard(event);
+            this.trackTool(context, event);
+            this.enforceBans(context, event);
+            this.bus.publish({ type: 'agent', projectId: project.id, iterationId: iteration.id, event });
+          },
+          onSpawn: (pid) => {
+            iteration.attachAgent(pid);
+            void context.saveIteration(iteration);
+          },
+        });
+        const steer = context.endSession();
+        context.run.clearTools();
+        context.publishStatus();
+        iteration.attachAgent(null);
+        iteration.addUsage(result.costUsd, result.turns);
+        await context.saveIteration(iteration);
+        transcript += result.transcript;
+        if (steer !== null && !context.signal.aborted) {
+          resumeSessionId = result.sessionId;
+          input = resumeSessionId ? steerResumePrompt(steer) : prompt + steerRestartAddendum(steer);
+          await context.log('info', resumeSessionId ? 'Сессия продолжается с поправкой' : 'Агент не умеет продолжать сессию: она начата заново с поправкой');
+          continue;
+        }
+        if (result.aborted) context.throwIfAborted();
+        if (result.hungOnExit) await context.log('warn', 'Агент не вышел после итога сессии: процесс остановлен, итерация продолжается');
+        if (result.timedOut) await context.log('warn', `Сессия прервана по таймауту ${config.loop.iterationTimeoutMin} мин`);
+        return transcript;
+      }
+    } finally {
+      silence.stop();
+      stopAccepting();
+      const restored = await snapshot.restore();
+      if (restored.length > 0) {
+        await context.log('warn', `Сессия меняла ${restored.join(', ')}: правка отменена, эти файлы меняет только человек`);
+      }
+    }
+  }
+
+  // Окно сжатия контекста — настройка Claude Code; другим агентам передаётся только окружение проекта
+  private sessionEnv(config: RunContext['project']['config']): Record<string, string> {
+    if (config.agent.provider !== 'claude') return { ...config.agent.env };
+    return { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(config.loop.autoCompactTokens), ...config.agent.env };
+  }
+
+  // Правки человека через приложение во время сессии не считаются правками агента
+  private acceptHumanEdits(context: RunContext, snapshot: ProtectedFilesSnapshot): () => void {
+    return this.bus.subscribe((event: LoopEvent) => {
+      if (!('projectId' in event) || event.projectId !== context.project.id) return;
+      if (event.type === 'config') void snapshot.accept(context.project, CONFIG_FILE_NAME);
+      if (event.type === 'files') {
+        if (event.keys.includes('prompt')) void snapshot.accept(context.project, LOOP_FILE_NAMES.prompt);
+        if (event.keys.includes('fixPrompt')) void snapshot.accept(context.project, LOOP_FILE_NAMES.fixPrompt);
+      }
+      if (event.type === 'notes') void snapshot.accept(context.project, NOTES_FILE_NAME);
+    });
+  }
+
+  // Прибор в шапке показывает текущую команду агента и сколько она идёт
+  private trackTool(context: RunContext, event: AgentEvent): void {
+    if (event.kind === 'tool') {
+      context.run.toolStarted({ tool: event.tool ?? 'инструмент', text: event.text, since: event.at });
+      context.publishStatus();
+    } else if (event.kind === 'tool-result') {
+      context.run.toolFinished();
+      context.publishStatus();
+    }
+  }
+
+  // Запрещённая команда: сессия останавливается вместе с командой и продолжается с объяснением запрета
+  private enforceBans(context: RunContext, event: AgentEvent): void {
+    if (event.kind !== 'tool') return;
+    const pattern = this.bans.match(event.text, context.project.config.loop.bannedCommands);
+    if (pattern === null) return;
+    const steer = `Команда «${event.text}» запрещена правилом проекта (шаблон \`${pattern}\`) и остановлена. Не запускай её и похожие на неё, продолжи задачу без неё.`;
+    if (context.steer(steer)) void context.log('warn', `Запрещённая команда остановлена: ${event.text}`);
+  }
+
+  // Сторож тишины: агент долго не присылает событий — висит на долгой команде, ожидании или завис сам.
+  // Сессию он не обрывает (долгий прогон бывает законным), а сообщает один раз на каждый период тишины
+  private watchSilence(context: RunContext): { heard: (event: AgentEvent) => void; stop: () => void } {
+    const limitMs = context.project.config.loop.silenceAlertMin * 60_000;
+    if (limitMs <= 0) return { heard: () => undefined, stop: () => undefined };
+    let lastAt = Date.now();
+    let lastAction = '';
+    let alerted = false;
+    const timer = setInterval(() => {
+      if (alerted || Date.now() - lastAt < limitMs) return;
+      alerted = true;
+      const minutes = Math.round((Date.now() - lastAt) / 60_000);
+      const text = `Агент молчит ${minutes} мин${lastAction ? `, последнее действие: ${lastAction}` : ''}`;
+      void context.log('warn', text);
+      const project = context.project;
+      this.notifier.notify(`${project.name}: агент молчит`, text, () => this.openProject(project.id));
+    }, SILENCE_CHECK_MS);
+    return {
+      heard: (event) => {
+        lastAt = Date.now();
+        alerted = false;
+        if (event.kind === 'tool') lastAction = `${event.tool ?? 'инструмент'} ${event.text}`.slice(0, MAX_ACTION_TEXT);
+      },
+      stop: () => clearInterval(timer),
+    };
+  }
+
+  // Раз в заданный интервал короткий запрос к той же модели: ответ без текста лимита значит, что можно продолжать
+  private async waitForLimitReset(context: RunContext, model: string): Promise<boolean> {
+    const interval = context.project.config.loop.limitProbeMin * 60_000;
+    while (!context.run.stopRequested) {
+      await context.wait('waiting-limit', interval);
+      if (context.run.stopRequested) return false;
+      const agent = this.agents.runnerFor(context.project.config.agent);
+      if (!this.limits.detect(await agent.probe(model, context.project.workDir))) return true;
+      await context.log('info', 'Лимит ещё действует');
+    }
+    return false;
+  }
+}
