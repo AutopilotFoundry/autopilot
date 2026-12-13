@@ -1,0 +1,141 @@
+import type { RepoTreeState } from '@shared/api';
+import type { LoopStatus, StopMode } from '@shared/loop';
+
+import type { GitClient } from '../../../platform/git/git.client';
+import { processCommand, terminateTree } from '../../../platform/process/process-tree';
+import { DomainError } from '../../../shared/domain-error';
+import type { IterationRepositoryPort } from '../../iteration';
+import type { ProjectService } from '../../project';
+import { LoopRun } from '../domain/loop-run.entity';
+import { LoopEngine } from './loop-engine';
+import type { LoopEngineDeps } from './loop-engine';
+import type { RollbackService } from './rollback.service';
+
+export interface LoopSupervisorDeps {
+  engine: LoopEngineDeps;
+  projects: ProjectService;
+  iterations: IterationRepositoryPort;
+  git: GitClient;
+  rollback: RollbackService;
+}
+
+// Циклы всех проектов: каждый крутится независимо, состояние живёт в памяти процесса
+export class LoopSupervisor {
+  private readonly engines = new Map<string, LoopEngine>();
+
+  public constructor(private readonly deps: LoopSupervisorDeps) {}
+
+  public status(projectId: string): LoopStatus {
+    return this.engines.get(projectId)?.status ?? new LoopRun(projectId).snapshot();
+  }
+
+  public isActive(projectId: string): boolean {
+    return this.engines.get(projectId)?.isActive ?? false;
+  }
+
+  public activeCount(): number {
+    return [...this.engines.values()].filter((engine) => engine.isActive).length;
+  }
+
+  public start(projectId: string, allowDirty: boolean): Promise<LoopStatus> {
+    return this.engine(projectId).start({ allowDirty, planOnly: false, resume: null });
+  }
+
+  public planOnce(projectId: string, allowDirty: boolean): Promise<LoopStatus> {
+    return this.engine(projectId).start({ allowDirty, planOnly: true, resume: null });
+  }
+
+  public abortIteration(projectId: string): LoopStatus {
+    return this.engine(projectId).abortIteration();
+  }
+
+  public steer(projectId: string, text: string): LoopStatus {
+    return this.engine(projectId).steer(text);
+  }
+
+  public stop(projectId: string, mode: StopMode): LoopStatus {
+    return this.engine(projectId).requestStop(mode);
+  }
+
+  public cancelStop(projectId: string): LoopStatus {
+    return this.engine(projectId).cancelStop();
+  }
+
+  public skipPause(projectId: string): LoopStatus {
+    return this.engine(projectId).skipPause();
+  }
+
+  public stopAll(mode: StopMode): void {
+    for (const engine of this.engines.values()) engine.requestStop(mode);
+  }
+
+  // Восстановление после падения приложения: процессы агентов оборванных итераций добиваются,
+  // итерации получают итог «оборвано», а запуски из журнала продолжаются в своих ветках
+  public async recoverAfterCrash(): Promise<string[]> {
+    const notes: string[] = [];
+    for (const iteration of await this.deps.iterations.findRunning()) {
+      const pid = iteration.agentPid;
+      if (pid !== null && (await this.isAgentProcess(pid, iteration.projectId)) && terminateTree(pid, true)) {
+        notes.push(`Остановлен осиротевший агент итерации ${iteration.number} (pid ${pid})`);
+      }
+      iteration.finish('interrupted', new Date().toISOString(), { reason: 'Приложение закрылось посреди итерации' });
+      await this.deps.iterations.save(iteration);
+    }
+    for (const run of await this.deps.engine.journal.list()) {
+      try {
+        await this.engine(run.projectId).start({ allowDirty: true, planOnly: false, resume: run });
+        notes.push(`Продолжен цикл проекта ${run.projectId}`);
+      } catch (error) {
+        await this.deps.engine.journal.remove(run.projectId);
+        notes.push(`Цикл проекта ${run.projectId} не продолжен: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    return notes;
+  }
+
+  public async workingTree(projectId: string): Promise<RepoTreeState[]> {
+    const project = await this.deps.projects.get(projectId);
+    return Promise.all(
+      project.config.repos.map(async (repo) => {
+        const dir = project.repoDir(repo);
+        if (!(await this.deps.git.isRepo(dir))) return { repo: repo.name, branch: null, dirty: [] };
+        const [branch, dirty] = await Promise.all([this.deps.git.currentBranch(dir), this.deps.git.dirtyFiles(dir)]);
+        return { repo: repo.name, branch, dirty };
+      }),
+    );
+  }
+
+  // Правки, оставленные жёстким стопом, уходят в git stash: работа не теряется, а цикл стартует с чистого дерева
+  public async stashDirty(projectId: string): Promise<RepoTreeState[]> {
+    if (this.isActive(projectId)) throw new DomainError('loop-active', 'Пока цикл идёт, рабочие папки трогать нельзя');
+    const project = await this.deps.projects.get(projectId);
+    const heads = await Promise.all(
+      project.config.repos.map(async (repo) => {
+        const dir = project.repoDir(repo);
+        return { repo, dir, head: await this.deps.git.head(dir) };
+      }),
+    );
+    await this.deps.rollback.stashDirty(heads, `autopilot: правки остановленной итерации ${new Date().toLocaleString('ru-RU')}`);
+    return this.workingTree(projectId);
+  }
+
+  // Процесс с этим pid — всё ещё агент проекта, а не чужая программа, получившая освободившийся pid
+  private async isAgentProcess(pid: number, projectId: string): Promise<boolean> {
+    const command = processCommand(pid);
+    if (!command) return false;
+    const project = await this.deps.projects.get(projectId).catch(() => null);
+    const config = project?.maybeConfig;
+    if (!config) return false;
+    const binary = this.deps.engine.agents.binaryName(config.agent);
+    return binary.length > 0 && command.includes(binary);
+  }
+
+  private engine(projectId: string): LoopEngine {
+    let engine = this.engines.get(projectId);
+    if (!engine) {
+      engine = new LoopEngine(projectId, this.deps.engine);
+      this.engines.set(projectId, engine);
+    }
+    return engine;
+  }
+}

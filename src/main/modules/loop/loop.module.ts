@@ -1,0 +1,111 @@
+import type { DataSource } from 'typeorm';
+
+import type { Notifier, PowerSource, SleepGuard } from '../../platform/desktop/desktop';
+import type { GitClient } from '../../platform/git/git.client';
+import type { ProcessRunner } from '../../platform/process/process-runner';
+import type { Clock } from '../../shared/clock';
+import type { EventBus } from '../../shared/event-bus';
+import type { IterationModule } from '../iteration';
+import type { ProjectModule } from '../project';
+import type { SettingsRepository } from '../settings';
+import { AgentSessionService } from './application/agent-session.service';
+import { IterationRunner } from './application/iteration-runner.service';
+import { LoopSupervisor } from './application/loop-supervisor';
+import { PromptRenderer } from './application/prompt-renderer';
+import { RollbackService } from './application/rollback.service';
+import { ReviewService } from './application/review.service';
+import { VerificationService } from './application/verification.service';
+import { AgentProfilePolicy } from './domain/polices/agent-profile.policy';
+import { BacklogArchivePolicy } from './domain/polices/backlog-archive.policy';
+import { BranchPolicy } from './domain/polices/branch.policy';
+import { IterationOutcomePolicy } from './domain/polices/iteration-outcome.policy';
+import { BacklogReviewPolicy } from './domain/polices/backlog-review.policy';
+import { CommandBanPolicy } from './domain/polices/command-ban.policy';
+import { DurationAnomalyPolicy } from './domain/polices/duration-anomaly.policy';
+import { LimitPolicy } from './domain/polices/limit.policy';
+import { RunBudgetPolicy } from './domain/polices/run-budget.policy';
+import { SchedulePolicy } from './domain/polices/schedule.policy';
+import { TaskBlockPolicy } from './domain/polices/task-block.policy';
+import { DocsUpkeepPolicy } from './domain/polices/docs-upkeep.policy';
+import { CostAnomalyPolicy } from './domain/polices/cost-anomaly.policy';
+import { AgentRegistry } from './infrastructure/agents/agent-registry';
+import { ProcessForeignLoopDetector } from './infrastructure/foreign-loop.detector';
+import { RunJournalRepository } from './infrastructure/persistence/run-journal.repository';
+
+export interface LoopModuleDeps {
+  dataSource: DataSource;
+  projects: ProjectModule;
+  iterations: IterationModule;
+  settings: SettingsRepository;
+  git: GitClient;
+  processes: ProcessRunner;
+  bus: EventBus;
+  clock: Clock;
+  notifier: Notifier;
+  sleepGuard: SleepGuard;
+  power: PowerSource;
+  onRunFinished: (projectId: string, startedAt: string) => void;
+  // Открыть проект в окне: по клику на уведомление
+  openProject: (projectId: string) => void;
+}
+
+// Сборка цикла: политики, сервисы и адаптеры. Наружу выходят супервизор и агенты (их версии видны в настройках)
+export function createLoopModule(deps: LoopModuleDeps) {
+  const agents = new AgentRegistry(deps.processes, deps.settings);
+  const branches = new BranchPolicy();
+  const verification = new VerificationService(deps.git, deps.processes);
+  const rollback = new RollbackService(deps.git, deps.processes, branches);
+  const iterationRunner = new IterationRunner({
+    iterations: deps.iterations.repository,
+    files: deps.projects.files,
+    git: deps.git,
+    sessions: new AgentSessionService(agents, new LimitPolicy(), new CommandBanPolicy(), deps.bus, deps.notifier, deps.openProject),
+    verification,
+    rollback,
+    prompts: new PromptRenderer(),
+    profiles: new AgentProfilePolicy(),
+    outcomes: new IterationOutcomePolicy(),
+    archive: new BacklogArchivePolicy(),
+    taskBlock: new TaskBlockPolicy(),
+    costs: new CostAnomalyPolicy(),
+    durations: new DurationAnomalyPolicy(),
+    backlogReview: new BacklogReviewPolicy(),
+    agents,
+    docs: new DocsUpkeepPolicy(),
+    settings: deps.settings,
+    notifier: deps.notifier,
+    openProject: deps.openProject,
+  });
+  const supervisor = new LoopSupervisor({
+    projects: deps.projects.service,
+    iterations: deps.iterations.repository,
+    git: deps.git,
+    rollback,
+    engine: {
+      projects: deps.projects.service,
+      files: deps.projects.files,
+      iterations: deps.iterations.repository,
+      bus: deps.bus,
+      clock: deps.clock,
+      git: deps.git,
+      agents,
+      verification,
+      iterationRunner,
+      journal: new RunJournalRepository(deps.dataSource),
+      foreignLoops: new ProcessForeignLoopDetector(deps.processes),
+      branches,
+      budget: new RunBudgetPolicy(),
+      settings: deps.settings,
+      notifier: deps.notifier,
+      sleepGuard: deps.sleepGuard,
+      power: deps.power,
+      schedule: new SchedulePolicy(),
+      onRunFinished: deps.onRunFinished,
+      openProject: deps.openProject,
+    },
+  });
+  const review = new ReviewService(deps.projects.service, deps.iterations.repository, deps.git, () => supervisor, deps.clock);
+  return { supervisor, agents, review };
+}
+
+export type LoopModule = ReturnType<typeof createLoopModule>;

@@ -1,0 +1,69 @@
+import type { AgentEvent } from '@shared/loop';
+import type { ProjectConfig } from '@shared/project-config';
+
+export interface AgentSessionRequest {
+  cwd: string;
+  prompt: string;
+  model: string;
+  effort: string;
+  // Браузер и MCP серверы только задачам, которым они нужны (Claude); другие агенты метку игнорируют
+  chrome: boolean;
+  addDirs: string[];
+  env: Record<string, string>;
+  extraArgs: string[];
+  // Потолок расхода одной сессии; его соблюдает Claude Code, другие агенты лимит не поддерживают
+  maxBudgetUsd: number | null;
+  // Продолжить прерванную сессию агента с её контекстом; null — новая сессия
+  resumeSessionId: string | null;
+  logPath: string;
+  timeoutMs: number;
+  signal: AbortSignal;
+  onEvent: (event: AgentEvent) => void;
+  onSpawn: (pid: number) => void;
+}
+
+export interface AgentSessionResult {
+  exitCode: number | null;
+  timedOut: boolean;
+  aborted: boolean;
+  // Агент прислал итог, но процесс не вышел и был остановлен
+  hungOnExit: boolean;
+  // Сессия, которую можно продолжить (--resume у Claude); null — агент продолжение не поддерживает
+  sessionId: string | null;
+  // Весь текст сессии: по нему узнаётся лимит подписки
+  transcript: string;
+  // Расход сообщает не каждый агент
+  costUsd: number | null;
+  turns: number | null;
+}
+
+// Один агент: сессия над задачей, короткий запрос для проверки лимита, версия CLI
+export interface AgentRunnerPort {
+  readonly label: string;
+  run(request: AgentSessionRequest): Promise<AgentSessionResult>;
+  probe(model: string, cwd: string): Promise<string>;
+  // Короткий ответ на вопрос без инструментов и без доступа к файлам: пересказ отчёта
+  complete(request: CompletionRequest): Promise<CompletionResult>;
+  version(): Promise<string | null>;
+}
+
+export interface CompletionRequest {
+  prompt: string;
+  model: string;
+  effort: string;
+  cwd: string;
+}
+
+export interface CompletionResult {
+  text: string;
+  costUsd: number | null;
+}
+
+// Выбор агента по конфигурации проекта
+export interface AgentRegistryPort {
+  runnerFor(agent: ProjectConfig['agent']): AgentRunnerPort;
+  // Встроенный агент по имени: запасной при лимите основного
+  builtIn(provider: 'claude' | 'codex'): AgentRunnerPort;
+  // Имя исполняемого файла агента проекта: осиротевший процесс добивается, только если его команда с ним совпадает
+  binaryName(agent: ProjectConfig['agent']): string;
+}
