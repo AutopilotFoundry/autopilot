@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
 
+import crossSpawn from 'cross-spawn';
+
 import { terminateTree } from './process-tree';
 import { IS_WINDOWS } from './shell-environment';
 import type { ShellEnvironment } from './shell-environment';
@@ -43,7 +45,9 @@ export class ProcessRunner {
       let aborted = false;
       let settled = false;
 
-      const child = spawn(file, args, {
+      // На Windows CLI из npm — обёртки .cmd: spawn не ищет их по PATHEXT и не запускает без cmd.exe.
+      // cross-spawn находит файл по PATH и экранирует аргументы для cmd.exe
+      const child = (IS_WINDOWS ? crossSpawn : spawn)(file, args, {
         cwd: options.cwd,
         env: { ...this.environment.variables, ...options.env },
         // Своя группа процессов на macOS и Linux; на Windows detached открыл бы отдельную консоль
