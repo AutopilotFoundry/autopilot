@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, Outlet, useParams } from '@tanstack/react-router';
 import { CircleStop, FastForward, FolderOpen, Lightbulb, MessageSquareReply, Play, SkipForward, Terminal, Undo2 } from 'lucide-react';
 import type { ProjectDetails } from '@shared/api';
-import type { LoopStatus } from '@shared/loop';
+import type { LoopStatus, SteerMode } from '@shared/loop';
 import { ConfirmDialog } from '../components/confirm';
 import { OutcomeMark, PhaseDot } from '../components/marks';
 import { Banner, Button, IconButton, Textarea } from '../components/ui';
@@ -157,6 +157,11 @@ function Instrument({ details }: { details: ProjectDetails }) {
   );
 }
 
+const STEER_OPTIONS: { mode: SteerMode; title: string; about: string }[] = [
+  { mode: 'continue', title: 'Продолжить с текущими правками', about: 'Claude продолжит ту же сессию и помнит сделанное; другие агенты начнут заново поверх правок' },
+  { mode: 'revert', title: 'Откатить правки и начать заново', about: 'Коммиты попытки уйдут в отдельную ветку, правки — в git stash; задача начнётся с чистого дерева' },
+];
+
 function LoopControls({ projectId, status, disabled }: { projectId: string; status: LoopStatus; disabled: boolean }) {
   const [hardStop, setHardStop] = useState(false);
   // Чем запускаться после ответа про незакоммиченные правки: циклом или разовым планированием
@@ -164,6 +169,7 @@ function LoopControls({ projectId, status, disabled }: { projectId: string; stat
   const [abortConfirm, setAbortConfirm] = useState(false);
   const [steerOpen, setSteerOpen] = useState(false);
   const [steerText, setSteerText] = useState('');
+  const [steerMode, setSteerMode] = useState<SteerMode>('continue');
   const [stashConfirm, setStashConfirm] = useState(false);
   const start = useAction('loop.start');
   const plan = useAction('loop.planOnce');
@@ -317,16 +323,35 @@ function LoopControls({ projectId, status, disabled }: { projectId: string; stat
         confirmDisabled={!steerText.trim()}
         onConfirm={() =>
           steer.mutate(
-            { projectId, text: steerText },
+            { projectId, text: steerText, mode: steerMode },
             {
               onSettled: () => setSteerOpen(false),
-              onSuccess: () => setSteerText(''),
+              onSuccess: () => {
+                setSteerText('');
+                setSteerMode('continue');
+              },
             },
           )
         }
       >
-        <p>Агент остановится вместе с текущей командой и продолжит ту же сессию с твоим указанием: задачу и сделанное он помнит.</p>
+        <p>Агент остановится вместе с текущей командой и получит твоё указание.</p>
         <Textarea aria-label="Указание агенту" className="mt-3" rows={4} autoFocus placeholder="Например: 200 ботов не надо, хватит 100" value={steerText} onChange={(event) => setSteerText(event.target.value)} />
+        <div className="mt-3 flex flex-col gap-2" role="radiogroup" aria-label="Что делать с правками итерации">
+          {STEER_OPTIONS.map((option) => (
+            <button
+              key={option.mode}
+              type="button"
+              role="radio"
+              aria-checked={steerMode === option.mode}
+              disabled={option.mode === 'revert' && status.phase !== 'working'}
+              onClick={() => setSteerMode(option.mode)}
+              className="flex flex-col gap-0.5 rounded-lg border border-line bg-raised px-3 py-2 text-left transition-colors hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-50 aria-checked:border-ink aria-checked:bg-ink-soft"
+            >
+              <span className="text-[13px] font-medium">{option.title}</span>
+              <span className="text-[12px] text-text-3">{option.mode === 'revert' && status.phase !== 'working' ? 'Только пока агент работает над задачей, а не чинит проверку' : option.about}</span>
+            </button>
+          ))}
+        </div>
       </ConfirmDialog>
       <ConfirmDialog
         open={abortConfirm}
