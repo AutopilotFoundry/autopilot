@@ -1,4 +1,5 @@
 import type { ApiResult, ProjectSummary, TelegramIterationEvents } from '@shared/api';
+import { isImageFile } from '@shared/loop';
 import type { AgentNote, NoteScope, SteerMode } from '@shared/loop';
 import { reportRangeSchema } from '@shared/report';
 
@@ -69,6 +70,8 @@ export const HELP_TEXT = [
   '🗺 <b>Бэклог</b> — очередь задач агента. Открой задачу номером: отметь готовой, отправь в блок, сделай следующей или удали. «➕ Задача» добавляет новую.',
   '',
   '✍️ <b>Указание агенту</b> — просто напиши текст в чат. Бот спросит, что с ним сделать: поправить агента сейчас (с текущими правками или откатив их), учесть на следующей итерации, держать всегда или добавить задачей.',
+  '',
+  '📎 <b>Фото и файлы</b> — пришли скриншот, альбом или документ с подписью: бот предложит то же, что и для текста, а вложения получит агент.',
   '',
   '📌 <b>Указания</b> — в карточке проекта: все действующие указания, каждое снимается кнопкой.',
   '',
@@ -142,6 +145,17 @@ const CONFIRM_TEXT: Partial<
   },
 };
 
+// Файл из сообщения Telegram, ещё не сохранённый в проект
+export interface IncomingFile {
+  name: string;
+  data: Buffer;
+}
+
+function filesLine(count: number): string {
+  if (count === 0) return '';
+  return `\n📎 вложений: ${count}`;
+}
+
 // Чего бот ждёт следующим сообщением после кнопки «➕ Задача» или «✍️ Указание»
 type Awaiting = { kind: 'task' | 'note'; projectId: string };
 
@@ -151,7 +165,7 @@ export class TelegramCommands {
   // Проект открытой карточки: команды без имени проекта относятся к нему
   private current: string | null = null;
   // Текст без команды ждёт выбора, что с ним сделать; номер отсекает кнопки под старыми текстами
-  private pending: { id: number; text: string } | null = null;
+  private pending: { id: number; text: string; files: IncomingFile[] } | null = null;
   private pendingSeq = 0;
   private awaiting: Awaiting | null = null;
 
@@ -199,7 +213,8 @@ export class TelegramCommands {
   }
 
   // Текст без команды: кнопка меню, ответ на «➕ Задача» / «✍️ Указание» или свободный текст — что с ним сделать, решает человек
-  public async text(text: string, reply: Reply): Promise<void> {
+  // files — фото и документы сообщения (альбом целиком); они сохраняются в проект, когда ясно, куда их отдать
+  public async text(text: string, reply: Reply, files: IncomingFile[] = []): Promise<void> {
     if (text === MENU.projects) return this.status('', reply);
     if (text === MENU.backlog) return this.command('backlog', '', reply);
     if (text === MENU.more || text === LEGACY_MENU.notify) return reply.open(this.moreMessage());
@@ -209,24 +224,25 @@ export class TelegramCommands {
     if (awaiting) {
       const project = await this.project(awaiting.projectId);
       if (project && awaiting.kind === 'task')
-        return reply.open(await this.backlog.add(project, text));
-      if (project) return reply.open(this.textChoice(project, this.remember(text), text));
+        return reply.open(await this.addTask(project, text, files));
+      if (project)
+        return reply.open(this.textChoice(project, this.remember(text, files), text, files.length));
     }
     const projects = await this.projects();
     if (!projects) return reply.open({ text: 'Приложение не ответило, попробуй ещё раз' });
     if (projects.length === 0)
       return reply.open({ text: 'Проектов пока нет: заведи первый в приложении.' });
-    const id = this.remember(text);
+    const id = this.remember(text, files);
     const project =
       projects.find(item => item.id === this.current) ??
       (projects.length === 1 ? projects[0] : undefined);
     if (!project) {
       return reply.open({
-        text: `✍️ Для какого проекта?\n<blockquote>${escapeHtml(cut(text, 300))}</blockquote>`,
+        text: `✍️ Для какого проекта?${filesLine(files.length)}\n<blockquote>${escapeHtml(cut(text || 'без подписи', 300))}</blockquote>`,
         buttons: projects.map(item => [{ text: item.name, data: `tp:${item.id}:${id}` }]),
       });
     }
-    return reply.open(this.textChoice(project, id, text));
+    return reply.open(this.textChoice(project, id, text, files.length));
   }
 
   public async callback(data: string, reply: Reply): Promise<void> {
@@ -296,9 +312,9 @@ export class TelegramCommands {
     return reply.open({ ...MENU_KEYBOARD, text: HELP_TEXT });
   }
 
-  private remember(text: string): number {
+  private remember(text: string, files: IncomingFile[] = []): number {
     this.pendingSeq += 1;
-    this.pending = { id: this.pendingSeq, text };
+    this.pending = { id: this.pendingSeq, text, files };
     return this.pendingSeq;
   }
 
@@ -529,7 +545,12 @@ export class TelegramCommands {
     };
   }
 
-  private textChoice(project: ProjectSummary, id: number, text: string): OutgoingMessage {
+  private textChoice(
+    project: ProjectSummary,
+    id: number,
+    text: string,
+    files = 0,
+  ): OutgoingMessage {
     const rows = [
       [{ text: '📝 На следующей итерации', data: `tn:${project.id}:${id}` }],
       [
@@ -541,7 +562,7 @@ export class TelegramCommands {
     if (project.status.phase !== 'stopped')
       rows.unshift([{ text: '⚡️ Поправить агента сейчас', data: `sc:${project.id}:${id}` }]);
     return {
-      text: `✍️ <b>${escapeHtml(project.name)}</b> · что сделать с текстом?\n<blockquote expandable>${escapeHtml(cut(text, 1500))}</blockquote>`,
+      text: `✍️ <b>${escapeHtml(project.name)}</b> · что сделать с ${files > 0 ? 'сообщением' : 'текстом'}?${filesLine(files)}\n<blockquote expandable>${escapeHtml(cut(text || 'без подписи', 1500))}</blockquote>`,
       buttons: [...rows, [{ text: 'Отмена', data: `card:${project.id}` }]],
     };
   }
@@ -565,7 +586,7 @@ export class TelegramCommands {
 
   private async pendingFor(project: ProjectSummary, id: number, reply: Reply): Promise<void> {
     if (!this.pending || this.pending.id !== id) return reply.toast('Этот текст уже обработан');
-    await reply.update(this.textChoice(project, id, this.pending.text));
+    await reply.update(this.textChoice(project, id, this.pending.text, this.pending.files.length));
   }
 
   private async applyPending(
@@ -575,13 +596,27 @@ export class TelegramCommands {
     reply: Reply,
   ): Promise<void> {
     if (!this.pending || this.pending.id !== id) return reply.toast('Этот текст уже обработан');
-    const text = this.pending.text;
+    const pending = this.pending;
+    const text = pending.text;
     this.pending = null;
-    if (action === 'tk') return reply.update(await this.backlog.add(project, text));
+    if (action === 'tk') return reply.update(await this.addTask(project, text, pending.files));
+    if (pending.files.length > 0) await reply.toast('Сохраняю вложения…');
+    const saved = await this.saveFiles(project, pending.files);
+    if (!saved.ok) {
+      this.pending = pending;
+      return reply.update(this.noteDone(project, saved, '', text));
+    }
+    const attachments = saved.value.map(item => item.file);
+    const body = text || 'Смотри вложения';
     if (action === 'ts' || action === 'tr') {
       const mode: SteerMode = action === 'tr' ? 'revert' : 'continue';
-      const result = await this.router.invoke('loop.steer', { projectId: project.id, text, mode });
-      if (!result.ok) this.pending = { id, text };
+      const result = await this.router.invoke('loop.steer', {
+        projectId: project.id,
+        text: body,
+        mode,
+        attachments,
+      });
+      if (!result.ok) this.pending = pending;
       return reply.update(
         this.noteDone(project, result, NOTE_TEXT[action === 'tr' ? 'revert' : 'steer'], text),
       );
@@ -592,11 +627,46 @@ export class TelegramCommands {
     >;
     const result = await this.router.invoke('notes.add', {
       projectId: project.id,
-      text,
+      text: body,
       scope: scopes[action],
+      attachments,
     });
-    if (!result.ok) this.pending = { id, text };
+    if (!result.ok) this.pending = pending;
     await reply.update(this.noteDone(project, result, NOTE_TEXT[scopes[action]], text));
+  }
+
+  // Файлы из чата — во вложения проекта; первая ошибка останавливает сохранение
+  private async saveFiles(
+    project: ProjectSummary,
+    files: IncomingFile[],
+  ): Promise<ApiResult<{ file: string; ref: string; name: string }[]>> {
+    const saved: { file: string; ref: string; name: string }[] = [];
+    for (const item of files) {
+      const result = await this.router.invoke('attachments.save', {
+        projectId: project.id,
+        name: item.name,
+        data: item.data.toString('base64'),
+      });
+      if (!result.ok) return result;
+      saved.push({ ...result.value, name: item.name });
+    }
+    return { ok: true, value: saved };
+  }
+
+  // Задача из чата: вложения встают в её текст ссылками, как при добавлении в окне приложения
+  private async addTask(
+    project: ProjectSummary,
+    text: string,
+    files: IncomingFile[],
+  ): Promise<OutgoingMessage> {
+    const saved = await this.saveFiles(project, files);
+    if (!saved.ok) return this.noteDone(project, saved, '', text);
+    const lines = saved.value.map(
+      item =>
+        `${isImageFile(item.file) ? '!' : ''}[${item.name.replace(/[[\]]/g, '')}](${item.ref})`,
+    );
+    const [title = '', ...rest] = (text.trim() || 'Задача по вложениям').split('\n');
+    return this.backlog.add(project, [title, ...rest, ...lines].join('\n'));
   }
 
   // Поправка на ходу: продолжить с правками итерации или откатить их и начать задачу заново — как в окне приложения

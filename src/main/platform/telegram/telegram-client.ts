@@ -7,6 +7,9 @@ const REQUEST_TIMEOUT_MS = 15_000;
 // Длинный опрос: Telegram держит запрос до этого времени, пока не придёт сообщение
 export const POLL_TIMEOUT_SEC = 25;
 export const MESSAGE_LIMIT = 4000;
+const DOWNLOAD_TIMEOUT_MS = 60_000;
+// Больше бот скачать не может: ограничение Bot API
+export const DOWNLOAD_LIMIT_BYTES = 20 * 1024 * 1024;
 
 const userSchema = z.object({
   id: z.number(),
@@ -14,12 +17,28 @@ const userSchema = z.object({
   first_name: z.string().optional(),
 });
 const chatSchema = z.object({ id: z.number(), type: z.string() });
+const photoSizeSchema = z.object({
+  file_id: z.string(),
+  file_size: z.number().optional(),
+  width: z.number(),
+  height: z.number(),
+});
+const documentSchema = z.object({
+  file_id: z.string(),
+  file_name: z.string().optional(),
+  file_size: z.number().optional(),
+});
 const messageSchema = z.object({
   message_id: z.number(),
   date: z.number(),
   chat: chatSchema,
   from: userSchema.optional(),
   text: z.string().optional(),
+  caption: z.string().optional(),
+  // Альбом приходит отдельными сообщениями с общим media_group_id
+  media_group_id: z.string().optional(),
+  photo: z.array(photoSizeSchema).optional(),
+  document: documentSchema.optional(),
 });
 const callbackSchema = z.object({
   id: z.string(),
@@ -121,6 +140,22 @@ export class TelegramClient {
       if (error instanceof TelegramApiError && error.message.includes('not modified')) return;
       throw error;
     }
+  }
+
+  // Файл из чата: Bot API отдаёт путь, по нему файл скачивается. Больше 20 МБ бот скачать не может
+  public async download(token: string, fileId: string): Promise<Buffer> {
+    const file = await this.call(
+      token,
+      'getFile',
+      { file_id: fileId },
+      z.object({ file_path: z.string().optional() }),
+    );
+    if (!file.file_path) throw new TelegramApiError(0, 'Telegram не отдал файл: он больше 20 МБ');
+    const response = await fetch(`${API}/file/bot${token}/${file.file_path}`, {
+      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+    });
+    if (!response.ok) throw new TelegramApiError(response.status, 'Telegram не отдал файл');
+    return Buffer.from(await response.arrayBuffer());
   }
 
   public async answerCallback(token: string, callbackId: string, text?: string): Promise<void> {
