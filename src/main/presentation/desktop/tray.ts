@@ -40,7 +40,7 @@ export class LoopTray {
     const image = nativeImage.createFromPath(join(resourcesDir, isMac ? 'trayTemplate.png' : 'tray.png'));
     if (isMac) image.setTemplateImage(true);
     this.tray = new Tray(image);
-    this.tray.setToolTip('AutopIlot');
+    this.tray.setToolTip('Autopilot');
     this.update([]);
   }
 
@@ -48,7 +48,7 @@ export class LoopTray {
     const active = projects.filter((project) => project.status.phase !== 'stopped');
     // Число работающих циклов рядом со значком умеет показывать только macOS
     if (process.platform === 'darwin') this.tray.setTitle(active.length > 0 ? String(active.length) : '');
-    this.tray.setToolTip(active.length > 0 ? `AutopIlot: работает циклов — ${active.length}` : 'AutopIlot');
+    this.tray.setToolTip(active.length > 0 ? `Autopilot: работает циклов — ${active.length}` : 'Autopilot');
     const items: MenuItemConstructorOptions[] = projects.map((project) => ({
       label: `${project.name} — ${PHASE_LABELS[project.status.phase]}${project.status.iteration ? ` · №${project.status.iteration}` : ''}`,
       submenu: [
@@ -64,7 +64,7 @@ export class LoopTray {
       Menu.buildFromTemplate([
         ...(items.length > 0 ? items : [{ label: 'Проектов нет', enabled: false }]),
         { type: 'separator' },
-        { label: 'Открыть AutopIlot', click: () => this.actions.open(null) },
+        { label: 'Открыть Autopilot', click: () => this.actions.open(null) },
         { label: 'Мини-окно', click: () => this.actions.toggleMini() },
         { label: 'Выйти', click: () => this.actions.quit() },
       ]),

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-// Конфигурация проекта лежит в <корень>/.ai-loop/config.json; папку цикла приложение скрывает от git проекта
+// Конфигурация проекта лежит в <корень>/.autopilot/config.json; папку цикла приложение скрывает от git проекта
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export const effortSchema = z.enum(EFFORTS);

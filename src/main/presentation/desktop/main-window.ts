@@ -18,7 +18,7 @@ export function createMainWindow(iconPath: string): BrowserWindow {
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 18 } } : { autoHideMenuBar: true }),
     // Иконка окна нужна Linux: macOS и Windows берут её из сборки
     icon: iconPath,
-    title: 'AutopIlot',
+    title: 'Autopilot',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,

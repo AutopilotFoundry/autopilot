@@ -80,8 +80,24 @@ export interface DigestSettings {
   enabled: boolean;
   time: string;
   withSummary: boolean;
-  telegramChatId: string | null;
   webhookUrl: string | null;
+}
+
+export type TelegramIterationEvents = 'all' | 'failures' | 'off';
+
+// Управление из Telegram: привязанный чат, приём команд и какие события туда приходят
+export interface TelegramSettings {
+  chatId: string | null;
+  control: boolean;
+  events: { iterations: TelegramIterationEvents; stops: boolean; limits: boolean };
+}
+
+// Привязка чата: ссылка открывает бота с кодом, нажатие «Start» привязывает чат. Код живёт несколько минут
+export interface TelegramLink {
+  url: string;
+  code: string;
+  botName: string;
+  expiresAt: string;
 }
 
 export interface AppSettings {
@@ -97,6 +113,7 @@ export interface AppSettings {
   // Задан ли токен Telegram бота; сам токен в окно не отдаётся
   telegramTokenSet: boolean;
   miniWindow: { enabled: boolean; alwaysOnTop: boolean };
+  telegram: TelegramSettings;
   // Онбординг первого запуска пройден
   onboarded: boolean;
   // Закрытые подсказки первой настройки проекта
@@ -123,7 +140,7 @@ export interface ApiContract {
   'projects.create': { input: CreateProjectInput; output: ProjectSummary };
   'projects.attach': { input: { rootDir: string }; output: ProjectSummary };
   'projects.updateConfig': { input: { projectId: string; config: ProjectConfig }; output: ProjectDetails };
-  // purge: вместе с проектом в корзину уходит его папка .ai-loop
+  // purge: вместе с проектом в корзину уходит его папка .autopilot
   'projects.remove': { input: { projectId: string; purge: boolean }; output: null };
   'projects.previewLegacy': { input: { sourceDir: string; rootDir: string }; output: LegacyImportPreview };
   'projects.importLegacy': { input: { sourceDir: string; rootDir: string }; output: ProjectSummary };
@@ -164,6 +181,8 @@ export interface ApiContract {
   'analytics.project': { input: { projectId: string; days: number }; output: ProjectAnalytics };
   'app.setTelegramToken': { input: { token: string | null }; output: AppSettings };
   'app.sendDigestNow': { input: null; output: { sent: number } };
+  'app.telegramLink': { input: null; output: TelegramLink };
+  'app.telegramUnlink': { input: null; output: AppSettings };
   'app.toggleMini': { input: null; output: null };
   'app.openDataFolder': { input: null; output: null };
   'app.settings': { input: null; output: AppSettings };

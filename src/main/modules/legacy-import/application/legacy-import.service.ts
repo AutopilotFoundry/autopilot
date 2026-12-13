@@ -77,7 +77,7 @@ export class LegacyImportService {
       }
       await this.iterations.saveMany(history.map((record) => ({ ...record, projectId: project.id })));
     } catch (error) {
-      // Проект без истории не регистрируется; папка .ai-loop остаётся, её можно подключить или удалить
+      // Проект без истории не регистрируется; папка .autopilot остаётся, её можно подключить или удалить
       await this.projects.remove(project.id, false);
       throw error;
     }

@@ -1,8 +1,9 @@
 import { access, copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-// Прежние имена приложения и их базы: AI Loop, затем Kymo. Берётся самая свежая из найденных
-const PREVIOUS_DATABASES = [join('Kymo', 'kymo.db'), join('AI Loop', 'ai-loop.db')];
+// Прежние имена приложения и их базы: AI Loop, Kymo, затем AutopIlot (на Linux папка с другим регистром — другая папка).
+// Берётся первая найденная, от новых к старым
+const PREVIOUS_DATABASES = [join('AutopIlot', 'autopilot.db'), join('Kymo', 'kymo.db'), join('AI Loop', 'ai-loop.db')];
 
 // При первом запуске под новым именем база прежней версии копируется вместе с журналом WAL.
 // Старая папка остаётся нетронутой: к ней можно вернуться

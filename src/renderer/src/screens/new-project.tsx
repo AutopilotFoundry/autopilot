@@ -139,7 +139,7 @@ export function NewProjectScreen() {
               <div>
                 <h2 className="text-[16px] font-semibold">Где живёт проект</h2>
                 <p className="mt-1 max-w-[66ch] text-[13.5px] leading-relaxed text-text-2">
-                  Корень — git репозиторий или папка, в которой лежат несколько репозиториев проекта. Файлы цикла появятся в нём в папке .ai-loop и не попадут в git.
+                  Корень — git репозиторий или папка, в которой лежат несколько репозиториев проекта. Файлы цикла появятся в нём в папке .autopilot и не попадут в git.
                 </p>
               </div>
               <Hint id="setup.folder" title="С чего начать">
@@ -199,7 +199,7 @@ export function NewProjectScreen() {
                     </Button>
                   }
                 >
-                  Найден .ai-loop/config.json: проект можно подключить как есть.
+                  Найден .autopilot/config.json: проект можно подключить как есть.
                   {attach.error ? <span className="mt-1 block text-fail">{errorText(attach.error)}</span> : null}
                 </Banner>
               ) : null}

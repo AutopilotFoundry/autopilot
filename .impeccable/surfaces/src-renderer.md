@@ -5,7 +5,7 @@ primary_target: "src/renderer"
 related_targets: []
 ---
 
-Scope: всё приложение AutopIlot (бывший AI Loop; Electron, React). Mode: operate.
+Scope: всё приложение Autopilot (бывший AI Loop; Electron, React). Mode: operate.
 Audience/job: один разработчик заглядывает урывками, чтобы понять состояние долгого автономного цикла и вмешаться.
 
 ## Direction contract

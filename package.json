@@ -1,7 +1,7 @@
 {
   "name": "autopilot",
   "version": "0.1.3",
-  "description": "AutopIlot — пульт автономного цикла разработки: Claude Code, Codex или любой CLI агент",
+  "description": "Autopilot — пульт автономного цикла разработки: Claude Code, Codex или любой CLI агент",
   "private": true,
   "main": "out/main/index.js",
   "bin": {
@@ -22,7 +22,7 @@
   },
   "build": {
     "appId": "dev.leroyalle.autopilot",
-    "productName": "AutopIlot",
+    "productName": "Autopilot",
     "directories": {
       "output": "dist"
     },
@@ -81,7 +81,7 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "shortcutName": "AutopIlot"
+      "shortcutName": "Autopilot"
     },
     "linux": {
       "icon": "resources/icon.png",

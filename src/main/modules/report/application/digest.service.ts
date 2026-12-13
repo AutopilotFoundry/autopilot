@@ -21,7 +21,7 @@ export class DigestService {
       sections.push(this.section(project.name, report));
     }
     if (sections.length === 0) return null;
-    return [`AutopIlot · сводка за сутки`, '', ...sections].join('\n');
+    return [`Autopilot · сводка за сутки`, '', ...sections].join('\n');
   }
 
   private section(name: string, report: ProjectReport): string {

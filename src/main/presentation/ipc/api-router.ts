@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { ApiChannel, ApiOutput, ApiResult, AppSettings, EnvironmentInfo } from '@shared/api';
+import type { ApiChannel, ApiOutput, ApiResult, AppSettings, EnvironmentInfo, TelegramLink } from '@shared/api';
 import { loopFileKeySchema, noteScopeSchema, STOP_MODES } from '@shared/loop';
 import { projectConfigSchema } from '@shared/project-config';
 
@@ -25,6 +25,7 @@ export interface DesktopActions {
   toggleMini(): void;
   openDataFolder(): Promise<void>;
   sendDigestNow(): Promise<number>;
+  telegramLink(): Promise<TelegramLink>;
 }
 
 export interface ApiRouterDeps {
@@ -64,6 +65,11 @@ export class ApiRouter {
 
   public async handle(channel: string, input: unknown): Promise<ApiResult<unknown>> {
     if (!isChannel(this.handlers, channel)) return { ok: false, error: { code: 'unknown-channel', message: `Нет вызова ${channel}` } };
+    return this.invoke(channel, input);
+  }
+
+  // Типизированный вызов для пультов внутри приложения (Telegram): те же обработчики и та же проверка входа
+  public async invoke<C extends ApiChannel>(channel: C, input: unknown): Promise<ApiResult<ApiOutput<C>>> {
     try {
       return { ok: true, value: await this.handlers[channel](input) };
     } catch (error) {
@@ -240,6 +246,8 @@ export class ApiRouter {
       'app.setTelegramToken': async (input: unknown) =>
         settings.setTelegramToken(z.object({ token: z.string().trim().min(20).max(200).nullable() }).parse(input).token),
       'app.sendDigestNow': async () => ({ sent: await desktop.sendDigestNow() }),
+      'app.telegramLink': async () => desktop.telegramLink(),
+      'app.telegramUnlink': async () => settings.setTelegramChat(null),
       'app.openDataFolder': async () => {
         await desktop.openDataFolder();
         return null;

@@ -62,6 +62,8 @@ export class AgentSessionService {
       if (!limit) return 'done';
       context.markAgentLimited(index, config.loop.limitReturn === 'stay' ? null : config.loop.limitProbeMin * 60_000);
       const next = chain.slice(index + 1).find((_, offset) => !context.agentLimited(index + 1 + offset));
+      const nextLabel = next ? `${this.agents.runnerFor(next).label}, ${next.models[request.profile.profile].model}` : null;
+      this.bus.publish({ type: 'limit', projectId: context.project.id, agent: runner.label, limit, next: nextLabel });
       if (next) {
         const { model, effort } = next.models[request.profile.profile];
         await context.log('warn', `Лимит ${runner.label}: ${limit}. Сессия продолжится запасным агентом (${next.provider}, ${model}, ${effort})`);
