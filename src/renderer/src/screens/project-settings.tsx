@@ -21,6 +21,8 @@ import {
   TagRulesEditor,
 } from '../components/config-editors';
 import { ConfirmDialog } from '../components/confirm';
+import { ResizeHandle, usePane } from '../components/resizable';
+import type { PaneOptions } from '../components/resizable';
 import { CopyFromProject, PresetPicker, VariablesEditor } from '../components/settings-extras';
 import { Banner, Button } from '../components/ui';
 import { errorText } from '../lib/api';
@@ -112,11 +114,14 @@ const ADVANCED: Section[] = [
   { id: 'copy', title: 'Скопировать из проекта', about: 'Взять модели, цикл, метки или агента у другого проекта.', render: ({ patch, projectId }) => <CopyFromProject projectId={projectId} patch={patch} /> },
 ];
 
+const NAV_PANE: PaneOptions = { initial: 200, min: 170, max: 360 };
+
 export function ProjectSettingsScreen() {
   const { projectId } = useParams({ from: '/_app/projects/$projectId' });
   const search = useSearch({ from: '/_app/projects/$projectId/settings' });
   const navigate = useNavigate({ from: '/projects/$projectId/settings' });
   const advanced = search.mode === 'advanced';
+  const navPane = usePane('settings.nav', NAV_PANE);
   const project = useProject(projectId);
   const save = useAction('projects.updateConfig', () => [keys.project(projectId)]);
   const remove = useAction('projects.remove');
@@ -152,8 +157,8 @@ export function ProjectSettingsScreen() {
   };
 
   return (
-    <div id="project-settings-top" className="mx-auto grid max-w-[1200px] grid-cols-[200px_minmax(0,1fr)] gap-10 px-8 py-6 max-lg:grid-cols-1">
-      <nav aria-label="Разделы настроек" className="sticky top-6 flex flex-col gap-0.5 self-start max-lg:hidden">
+    <div id="project-settings-top" className="mx-auto flex max-w-[1200px] px-8 py-6 max-lg:flex-col">
+      <nav aria-label="Разделы настроек" className="sticky top-6 flex shrink-0 flex-col gap-0.5 self-start max-lg:hidden" style={{ width: navPane.size }}>
         <div className="mb-3 flex rounded-md border border-line bg-raised p-0.5" role="group" aria-label="Уровень настроек">
           <button type="button" aria-pressed={!advanced} onClick={() => switchMode(undefined)} className="flex-1 rounded px-2 py-1 text-[12.5px] text-text-2 aria-pressed:bg-sunken aria-pressed:font-medium aria-pressed:text-text">
             Основные
@@ -177,7 +182,8 @@ export function ProjectSettingsScreen() {
           </a>
         ))}
       </nav>
-      <div className="flex min-w-0 flex-col gap-12 pb-28">
+      <ResizeHandle pane={navPane} label="Ширина меню настроек" className="mx-5 self-stretch max-lg:hidden" />
+      <div className="flex min-w-0 flex-1 flex-col gap-12 pb-28">
         {running ? (
           <Banner tone="info" title="Цикл работает">
             Сохранённые настройки подхватятся со следующей итерации.
@@ -249,7 +255,7 @@ export function ProjectSettingsScreen() {
         </p>
       </div>
       {dirty ? (
-        <div className="fixed right-8 bottom-6 left-[calc(244px+2rem)] z-20 mx-auto flex max-w-[900px] items-center justify-between gap-4 rounded-xl border border-line bg-raised px-5 py-3 shadow-pop">
+        <div className="fixed right-8 bottom-6 left-[calc(var(--sidebar-w,244px)+2rem)] z-20 mx-auto flex max-w-[900px] items-center justify-between gap-4 rounded-xl border border-line bg-raised px-5 py-3 shadow-pop">
           <p className="min-w-0 text-[13px] text-text-2">{save.error ? <span className="text-fail">{errorText(save.error)}</span> : 'Есть несохранённые изменения'}</p>
           <div className="flex shrink-0 gap-2">
             <Button variant="ghost" onClick={() => setDraft(null)}>
