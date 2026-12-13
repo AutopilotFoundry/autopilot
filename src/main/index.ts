@@ -303,6 +303,8 @@ function throttle(action: () => void, ms: number): () => void {
 }
 
 function fatal(error: unknown): void {
+  // В консоль тоже: диалог не виден при запуске из терминала без экрана
+  console.error('[fatal]', error);
   dialog.showErrorBox(
     'Autopilot не запустился',
     error instanceof Error ? (error.stack ?? error.message) : String(error),
