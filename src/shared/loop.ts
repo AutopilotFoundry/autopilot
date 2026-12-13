@@ -142,6 +142,8 @@ export type LoopEvent =
   | { type: 'files'; projectId: string; keys: LoopFileKey[] }
   // Человек сохранил конфигурацию проекта
   | { type: 'config'; projectId: string }
+  // Агент упёрся в лимит подписки: next — запасной, который продолжает работу, null — очередь исчерпана
+  | { type: 'limit'; projectId: string; agent: string; limit: string; next: string | null }
   // Трей или CLI просят окно открыть проект
   | { type: 'navigate'; projectId: string };
 

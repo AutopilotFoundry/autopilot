@@ -15,12 +15,16 @@ import { DigestScheduler } from './presentation/desktop/digest-scheduler';
 import { MiniWindow } from './presentation/desktop/mini-window';
 import { LoopTray } from './presentation/desktop/tray';
 import { DigestDelivery } from './platform/notify/digest-delivery';
+import { TelegramClient } from './platform/telegram/telegram-client';
+import { TelegramBot } from './presentation/telegram/telegram-bot';
+import { TelegramCommands } from './presentation/telegram/telegram-commands';
+import { TelegramEvents } from './presentation/telegram/telegram-events';
 import { ApiRouter } from './presentation/ipc/api-router';
 import { ControlSocket, controlSocketPath } from './presentation/ipc/control-socket';
 import { IterationDiffQuery } from './presentation/ipc/iteration-diff.query';
 import { ProjectSummaryQuery } from './presentation/ipc/project-summary.query';
 
-app.setName('AutopIlot');
+app.setName('Autopilot');
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -49,6 +53,9 @@ async function bootstrap(): Promise<void> {
   const toggleMini = (): void => mini.toggle(autopilot.settings.get().miniWindow.alwaysOnTop);
   const digest = new DigestScheduler(autopilot.settings, autopilot.report.digest, new DigestDelivery());
   digest.start();
+  const telegram = new TelegramClient();
+  // Бот создаётся до роутера (окно просит у него код привязки), а команды получают роутер после
+  let telegramBot: TelegramBot | null = null;
   const summaries = new ProjectSummaryQuery(autopilot.projects.service, autopilot.projects.files, autopilot.iterations.repository, autopilot.loop.supervisor);
   const router = new ApiRouter({
     projects: autopilot.projects.service,
@@ -66,6 +73,10 @@ async function bootstrap(): Promise<void> {
       ...desktopActions(autopilot),
       toggleMini,
       sendDigestNow: () => digest.sendNow(),
+      telegramLink: async () => {
+        if (!telegramBot) throw new Error('Бот ещё не запущен');
+        return telegramBot.createLink();
+      },
       // Папка данных приложения: база, сокет CLI; открывается только она, путь не приходит из окна
       openDataFolder: async () => {
         const error = await shell.openPath(app.getPath('userData'));
@@ -98,6 +109,11 @@ async function bootstrap(): Promise<void> {
     if (event.type === 'status') refreshTray();
   });
 
+  telegramBot = new TelegramBot(telegram, autopilot.settings, new TelegramCommands(router, autopilot.settings));
+  telegramBot.start();
+  const telegramEvents = new TelegramEvents(telegram, autopilot.settings, autopilot.bus, autopilot.projects.service, autopilot.report.service);
+  telegramEvents.start();
+
   const socket = new ControlSocket(controlSocketPath(app.getPath('userData')), router);
   socket.listen();
   // Меню приложения — привычка macOS; на Windows и Linux окно обходится без строки меню
@@ -118,6 +134,8 @@ async function bootstrap(): Promise<void> {
   });
   app.on('will-quit', () => {
     digest.stop();
+    telegramBot?.stop();
+    telegramEvents.stop();
     socket.close();
     tray.destroy();
     void autopilot.dataSource.destroy();
@@ -184,12 +202,12 @@ function desktopActions(autopilot: AutopilotApp) {
 function applicationMenu(quit: () => Promise<void>): Menu {
   return Menu.buildFromTemplate([
     {
-      label: 'AutopIlot',
+      label: 'Autopilot',
       submenu: [
-        { role: 'about', label: 'О программе AutopIlot' },
+        { role: 'about', label: 'О программе Autopilot' },
         { type: 'separator' },
-        { role: 'hide', label: 'Скрыть AutopIlot' },
-        { label: 'Выйти из AutopIlot', accelerator: 'Cmd+Q', click: () => void quit() },
+        { role: 'hide', label: 'Скрыть Autopilot' },
+        { label: 'Выйти из Autopilot', accelerator: 'Cmd+Q', click: () => void quit() },
       ],
     },
     { role: 'editMenu', label: 'Правка' },
@@ -217,6 +235,6 @@ function throttle(action: () => void, ms: number): () => void {
 }
 
 function fatal(error: unknown): void {
-  dialog.showErrorBox('AutopIlot не запустился', error instanceof Error ? (error.stack ?? error.message) : String(error));
+  dialog.showErrorBox('Autopilot не запустился', error instanceof Error ? (error.stack ?? error.message) : String(error));
   app.exit(1);
 }
