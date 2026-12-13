@@ -99,7 +99,7 @@ export class IterationRunner {
         (requested === 'plan' ? PLAN_ONLY_ADDENDUM : '') +
         focusAddendum(project.config.focus) +
         notesAddendum(notes.texts) +
-        (upkeep ? docsUpkeepAddendum(project.config.docs.file) : '');
+        (upkeep ? docsUpkeepAddendum(project.config.docs.file, await this.reposIgnoring(project, project.config.docs.file)) : '');
       if (upkeep) await context.log('info', `В этой итерации агент сверит ${project.config.docs.file} с кодом`);
       const logPath = this.deps.files.iterationLogPath(project, number, '');
       if ((await this.deps.sessions.run(context, { iteration, profile, prompt, logPath })) === 'stopped') {
@@ -375,6 +375,12 @@ export class IterationRunner {
     iteration.finish('interrupted', context.now(), { reason: 'Цикл остановлен во время ожидания лимита' });
     await context.saveIteration(iteration);
     return { decision: null, costUsd: iteration.costUsd };
+  }
+
+  // Репозитории, где документ проекта в .gitignore: агенту нельзя его коммитить
+  private async reposIgnoring(project: Project, file: string): Promise<string[]> {
+    const ignored = await Promise.all(project.config.repos.map(async (repo) => ((await this.deps.git.isIgnored(project.repoDir(repo), file)) ? repo.name : null)));
+    return ignored.filter((name): name is string => name !== null);
   }
 
   private async captureHeads(project: Project): Promise<RepoHead[]> {
