@@ -102,7 +102,7 @@ export class IterationRunner {
         (upkeep ? docsUpkeepAddendum(project.config.docs.file, await this.reposIgnoring(project, project.config.docs.file)) : '');
       if (upkeep) await context.log('info', `В этой итерации агент сверит ${project.config.docs.file} с кодом`);
       const logPath = this.deps.files.iterationLogPath(project, number, '');
-      if ((await this.deps.sessions.run(context, { iteration, profile, prompt, logPath })) === 'stopped') {
+      if ((await this.deps.sessions.run(context, { iteration, profile, prompt, logPath, heads })) === 'stopped') {
         return this.interruptWhileWaiting(context, iteration);
       }
 
@@ -118,7 +118,7 @@ export class IterationRunner {
         const fixPrompt = `${this.deps.prompts.render(fixTemplate, project)}\n\`\`\`\n${result.reason}\n\`\`\`\n`;
         const fixProfile = this.deps.profiles.select(project.config, backlogBefore, 'fix');
         const fixLog = this.deps.files.iterationLogPath(project, number, `-fix${attempt}`);
-        if ((await this.deps.sessions.run(context, { iteration, profile: fixProfile, prompt: fixPrompt, logPath: fixLog })) === 'stopped') {
+        if ((await this.deps.sessions.run(context, { iteration, profile: fixProfile, prompt: fixPrompt, logPath: fixLog, heads })) === 'stopped') {
           return this.interruptWhileWaiting(context, iteration);
         }
         result = await this.verify(context, heads);

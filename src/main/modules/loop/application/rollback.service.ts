@@ -18,18 +18,19 @@ export class RollbackService {
     private readonly branches: BranchPolicy,
   ) {}
 
-  public async rollback(heads: RepoHead[], branch: string | null, iteration: number): Promise<RollbackReport> {
+  // label отличает откаты одной итерации (поправки с откатом): ветка каждого своя и не затирает прежнюю
+  public async rollback(heads: RepoHead[], branch: string | null, iteration: number, label: string | null = null): Promise<RollbackReport> {
     const notes: string[] = [];
     let failedBranch: string | null = null;
     for (const entry of heads) {
       if ((await this.git.head(entry.dir)) !== entry.head) {
         const base = branch ?? (await this.git.currentBranch(entry.dir)) ?? 'detached';
-        failedBranch = this.branches.failedBranch(base, iteration);
+        failedBranch = `${this.branches.failedBranch(base, iteration)}${label ? `-${label}` : ''}`;
         await this.git.pointBranchAtHead(entry.dir, failedBranch);
         notes.push(`${entry.repo.name}: коммиты откатенной итерации в ветке ${failedBranch}`);
       }
       if ((await this.git.dirtyFiles(entry.dir)).length > 0) {
-        await this.git.stash(entry.dir, `autopilot: итерация ${iteration} откатена`);
+        await this.git.stash(entry.dir, `autopilot: итерация ${iteration} откатена${label ? ` (${label})` : ''}`);
         notes.push(`${entry.repo.name}: незакоммиченные правки в git stash`);
       }
       await this.git.resetHard(entry.dir, entry.head);

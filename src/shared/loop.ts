@@ -130,6 +130,10 @@ export type LoopFileKey = (typeof LOOP_FILE_KEYS)[number];
 export const loopFileKeySchema = z.enum(LOOP_FILE_KEYS);
 
 // soft — после итерации; now — сразу, правки остаются; revert — сразу, правки итерации откатываются
+// Поправка агента на ходу: продолжить с правками итерации или откатить их и начать задачу заново
+export const STEER_MODES = ['continue', 'revert'] as const;
+export type SteerMode = (typeof STEER_MODES)[number];
+
 export const STOP_MODES = ['soft', 'now', 'revert'] as const;
 export type StopMode = (typeof STOP_MODES)[number];
 

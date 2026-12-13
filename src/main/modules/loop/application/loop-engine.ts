@@ -1,5 +1,5 @@
 import { agentChain } from '@shared/project-config';
-import type { LoopStatus, StopMode } from '@shared/loop';
+import type { LoopStatus, SteerMode, StopMode } from '@shared/loop';
 
 import type { Notifier, PowerSource, SleepGuard } from '../../../platform/desktop/desktop';
 import type { GitClient } from '../../../platform/git/git.client';
@@ -104,11 +104,14 @@ export class LoopEngine {
     return this.status;
   }
 
-  // Поправка человека: текущая сессия агента останавливается и продолжается с указанием
-  public steer(text: string): LoopStatus {
+  // Поправка человека: текущая сессия агента останавливается и продолжается с указанием —
+  // с правками итерации или после их отката, заново
+  public steer(text: string, mode: SteerMode): LoopStatus {
     if (!this.run.isActive || !this.context) throw new DomainError('loop-stopped', 'Цикл не запущен');
-    if (!this.context.steer(text)) throw new DomainError('no-session', 'Сейчас агент не работает: идёт проверка, пауза или ожидание');
-    void this.context.log('warn', `Человек поправляет агента: ${text.split('\n')[0] ?? ''}`);
+    // Починка чинит красную проверку: откатив правки, чинить было бы нечего
+    if (mode === 'revert' && this.status.phase !== 'working') throw new DomainError('steer-revert-phase', 'Откатить правки можно, пока агент работает над задачей, а не чинит проверку');
+    if (!this.context.steer({ text, mode })) throw new DomainError('no-session', 'Сейчас агент не работает: идёт проверка, пауза или ожидание');
+    void this.context.log('warn', `Человек поправляет агента${mode === 'revert' ? ' с откатом правок итерации' : ''}: ${text.split('\n')[0] ?? ''}`);
     return this.status;
   }
 

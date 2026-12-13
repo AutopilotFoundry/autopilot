@@ -1,5 +1,5 @@
 import type { RepoTreeState } from '@shared/api';
-import type { LoopStatus, StopMode } from '@shared/loop';
+import type { LoopStatus, SteerMode, StopMode } from '@shared/loop';
 
 import type { GitClient } from '../../../platform/git/git.client';
 import { processCommand, terminateTree } from '../../../platform/process/process-tree';
@@ -49,8 +49,8 @@ export class LoopSupervisor {
     return this.engine(projectId).abortIteration();
   }
 
-  public steer(projectId: string, text: string): LoopStatus {
-    return this.engine(projectId).steer(text);
+  public steer(projectId: string, text: string, mode: SteerMode): LoopStatus {
+    return this.engine(projectId).steer(text, mode);
   }
 
   public stop(projectId: string, mode: StopMode): LoopStatus {

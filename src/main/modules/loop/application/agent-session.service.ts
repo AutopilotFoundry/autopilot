@@ -11,7 +11,9 @@ import type { AgentProfile } from '../domain/polices/agent-profile.policy';
 import type { CommandBanPolicy } from '../domain/polices/command-ban.policy';
 import type { LimitPolicy } from '../domain/polices/limit.policy';
 import type { AgentRegistryPort, AgentRunnerPort } from './ports/agent-runner.port';
-import { steerRestartAddendum, steerResumePrompt } from './prompt-renderer';
+import { steerRestartAddendum, steerResumePrompt, steerRevertAddendum } from './prompt-renderer';
+import type { RollbackService } from './rollback.service';
+import type { RepoHead } from './verification.service';
 import { ProtectedFilesSnapshot } from './protected-files.snapshot';
 import type { RunContext } from './run-context';
 
@@ -25,6 +27,8 @@ export interface SessionRequest {
   profile: AgentProfile;
   prompt: string;
   logPath: string;
+  // Головы репозиториев на старте итерации: к ним откатывает поправка с откатом
+  heads: RepoHead[];
 }
 
 // Одна сессия агента. Лимит подписки обрывает её посреди работы: правки остаются, сессия ждёт сброса
@@ -37,6 +41,7 @@ export class AgentSessionService {
     private readonly bus: EventBus,
     private readonly notifier: Notifier,
     private readonly openProject: (projectId: string) => void,
+    private readonly rollback: RollbackService,
   ) {}
 
   // Сессию ведёт первый агент очереди без лимита: основной, затем запасные по порядку. Лимит агента обрывает сессию,
@@ -90,7 +95,7 @@ export class AgentSessionService {
   // Возвращает весь текст сессии: по нему узнаётся лимит подписки.
   // Поправка человека или запрещённая команда останавливают сессию, и она продолжается с указанием: у Claude —
   // той же сессией (--resume, контекст сохраняется), у агентов без продолжения — заново с указанием в конце промпта
-  private async runOnce(context: RunContext, { iteration, profile, prompt, logPath }: SessionRequest, runner: AgentRunnerPort, setup: AgentSetup): Promise<string> {
+  private async runOnce(context: RunContext, { iteration, profile, prompt, logPath, heads }: SessionRequest, runner: AgentRunnerPort, setup: AgentSetup): Promise<string> {
     const project = context.project;
     const config = project.config;
     const snapshot = await ProtectedFilesSnapshot.take(project);
@@ -99,6 +104,7 @@ export class AgentSessionService {
     let input = prompt;
     let resumeSessionId: string | null = null;
     let transcript = '';
+    let steerReverts = 0;
     const { model, effort } = sessionModel(setup, profile.profile, profile.tagModels);
     try {
       for (;;) {
@@ -135,9 +141,19 @@ export class AgentSessionService {
         iteration.addUsage(result.costUsd, result.turns);
         await context.saveIteration(iteration);
         transcript += result.transcript;
+        if (steer !== null && !context.signal.aborted && steer.mode === 'revert') {
+          // Откат ничего не теряет: коммиты попытки — в отдельной ветке, правки — в stash. Сессия начинается заново
+          steerReverts += 1;
+          const report = await this.rollback.rollback(heads, context.run.branch, iteration.number, `steer-${steerReverts}`);
+          for (const note of report.notes) await context.log('info', note);
+          resumeSessionId = null;
+          input = prompt + steerRevertAddendum(steer.text);
+          await context.log('info', 'Правки итерации откатены, задача начата заново с поправкой');
+          continue;
+        }
         if (steer !== null && !context.signal.aborted) {
           resumeSessionId = result.sessionId;
-          input = resumeSessionId ? steerResumePrompt(steer) : prompt + steerRestartAddendum(steer);
+          input = resumeSessionId ? steerResumePrompt(steer.text) : prompt + steerRestartAddendum(steer.text);
           await context.log('info', resumeSessionId ? 'Сессия продолжается с поправкой' : 'Агент не умеет продолжать сессию: она начата заново с поправкой');
           continue;
         }
@@ -192,7 +208,7 @@ export class AgentSessionService {
     const pattern = this.bans.match(event.text, context.project.config.loop.bannedCommands);
     if (pattern === null) return;
     const steer = `Команда «${event.text}» запрещена правилом проекта (шаблон \`${pattern}\`) и остановлена. Не запускай её и похожие на неё, продолжи задачу без неё.`;
-    if (context.steer(steer)) void context.log('warn', `Запрещённая команда остановлена: ${event.text}`);
+    if (context.steer({ text: steer, mode: 'continue' })) void context.log('warn', `Запрещённая команда остановлена: ${event.text}`);
   }
 
   // Сторож тишины: агент долго не присылает событий — висит на долгой команде, ожидании или завис сам.

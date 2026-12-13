@@ -62,7 +62,7 @@ export function createLoopModule(deps: LoopModuleDeps) {
     iterations: deps.iterations.repository,
     files: deps.projects.files,
     git: deps.git,
-    sessions: new AgentSessionService(agents, limits, new CommandBanPolicy(), deps.bus, deps.notifier, deps.openProject),
+    sessions: new AgentSessionService(agents, limits, new CommandBanPolicy(), deps.bus, deps.notifier, deps.openProject, rollback),
     verification,
     rollback,
     prompts: new PromptRenderer(),

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import type { ApiChannel, ApiOutput, ApiResult, AppSettings, EnvironmentInfo, TelegramLink } from '@shared/api';
-import { loopFileKeySchema, noteScopeSchema, STOP_MODES } from '@shared/loop';
+import { loopFileKeySchema, noteScopeSchema, STEER_MODES, STOP_MODES } from '@shared/loop';
 import { projectConfigSchema } from '@shared/project-config';
 
 import type { IterationRepositoryPort } from '../../modules/iteration';
@@ -141,8 +141,8 @@ export class ApiRouter {
       },
       'loop.abortIteration': async (input: unknown) => loops.abortIteration(projectRef.parse(input).projectId),
       'loop.steer': async (input: unknown) => {
-        const parsed = projectRef.extend({ text: z.string().trim().min(1).max(4000) }).parse(input);
-        return loops.steer(parsed.projectId, parsed.text);
+        const parsed = projectRef.extend({ text: z.string().trim().min(1).max(4000), mode: z.enum(STEER_MODES).default('continue') }).parse(input);
+        return loops.steer(parsed.projectId, parsed.text, parsed.mode);
       },
       'notes.list': async (input: unknown) => projects.listNotes(projectRef.parse(input).projectId),
       'notes.add': async (input: unknown) => {
