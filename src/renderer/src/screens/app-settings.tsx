@@ -108,8 +108,8 @@ export function AppSettingsScreen() {
             <p className="text-[13px] text-text-2">База истории, сокет командной строки и настройки лежат в папке данных. Файлы проектов — в их папках .ai-loop.</p>
             <div className="flex flex-wrap gap-2">
               <Button onClick={() => void call('app.openDataFolder', null)}>Открыть папку данных</Button>
-              <Button variant="ghost" disabled={!draft.onboarded} onClick={() => save.mutate({ ...draft, onboarded: false })}>
-                Показать вводный чек-лист снова
+              <Button variant="ghost" disabled={!draft.onboarded && draft.dismissedHints.length === 0} onClick={() => save.mutate({ ...draft, onboarded: false, dismissedHints: [] })}>
+                Показать чек-лист и подсказки снова
               </Button>
             </div>
           </section>

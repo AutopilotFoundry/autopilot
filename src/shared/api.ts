@@ -99,6 +99,8 @@ export interface AppSettings {
   miniWindow: { enabled: boolean; alwaysOnTop: boolean };
   // Онбординг первого запуска пройден
   onboarded: boolean;
+  // Закрытые подсказки первой настройки проекта
+  dismissedHints: string[];
 }
 
 export interface AgentAvailability {

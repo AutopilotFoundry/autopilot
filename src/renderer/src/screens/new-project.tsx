@@ -5,6 +5,7 @@ import type { FolderInspection } from '@shared/api';
 import { DEFAULT_LOOP_SETTINGS, DEFAULT_MODELS, DEFAULT_TAG_RULES, TASK_FOCUS_KINDS } from '@shared/project-config';
 import type { ProjectConfig } from '@shared/project-config';
 import { AgentPicker, GeneralEditor, ModelsEditor, ReposEditor, TagRulesEditor } from '../components/config-editors';
+import { Hint } from '../components/hint';
 import { MarkdownEditor } from '../components/markdown-editor';
 import { ScreenHeader } from '../components/shell';
 import { Banner, Button, Input } from '../components/ui';
@@ -38,7 +39,7 @@ function configFor(inspection: FolderInspection): ProjectConfig {
     agent: {
       provider: 'claude',
       custom: null,
-      fallback: null,
+      fallbacks: [],
       env: {
         CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
         CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet',
@@ -141,6 +142,10 @@ export function NewProjectScreen() {
                   Корень — git репозиторий или папка, в которой лежат несколько репозиториев проекта. Файлы цикла появятся в нём в папке .ai-loop и не попадут в git.
                 </p>
               </div>
+              <Hint id="setup.folder" title="С чего начать">
+                <p>Выбери папку проекта. Если в ней несколько репозиториев, например сервер и клиент, выбери их общую родительскую папку: агент будет работать во всех сразу.</p>
+                <p>Код проекта не меняется, пока ты не запустишь цикл. Каждый запуск работает в отдельной ветке, поэтому main остаётся нетронутым.</p>
+              </Hint>
               <div className="flex gap-2">
                 <Input
                   value={path}
@@ -229,6 +234,10 @@ export function NewProjectScreen() {
           {step === 1 && config ? (
             <section className="flex flex-col gap-4">
               <h2 className="text-[16px] font-semibold">Что строим</h2>
+              <Hint id="setup.idea" title="Идея и цели — компас агента">
+                <p>Идея: что это за продукт и для кого, в паре абзацев. Цели: куда двигаться сейчас, по пункту на строку.</p>
+                <p>Когда задачи в бэклоге кончаются, агент придумывает новые по этим полям. Чем конкретнее цели, тем точнее задачи. Поправить их можно в любой момент.</p>
+              </Hint>
               <GeneralEditor config={config} patch={patch} />
             </section>
           ) : null}
@@ -241,6 +250,10 @@ export function NewProjectScreen() {
                   После каждой итерации цикл запускает проверки в репозиториях с новыми коммитами. Красная проверка — короткая починка, затем откат. Проверки подобраны по скриптам и конфигам, поправь их под проект.
                 </p>
               </div>
+              <Hint id="setup.repos" title="Проверки — главная страховка">
+                <p>Проверки решают, принять ли работу агента: сборка, типы, линтер, тесты. Красная проверка — агент пробует починить, не вышло — итерация откатывается.</p>
+                <p>Мы подобрали проверки по скриптам проекта. Оставь те, что проходят на текущем коде: если проверка уже красная, выбери вид «Планка ошибок» или «По изменённым файлам», чтобы мерить только новые ошибки.</p>
+              </Hint>
               <ReposEditor config={config} patch={patch} rootDir={inspection.path} />
             </section>
           ) : null}
@@ -252,10 +265,21 @@ export function NewProjectScreen() {
                   <h2 className="text-[16px] font-semibold">Агент</h2>
                   <p className="mt-1 text-[13px] text-text-2">Кто делает задачи. Цикл, проверки и откаты одинаковы для любого агента.</p>
                 </div>
+                <Hint id="setup.agent" title="Какой агент выбрать">
+                  <p>Выбери CLI, который уже установлен и в котором ты вошёл в аккаунт. Claude Code сообщает расход и умеет работать с браузером, Codex работает по подписке OpenAI.</p>
+                </Hint>
                 <AgentPicker config={config} patch={patch} />
+                <Hint id="setup.fallbacks" title="Чтобы ночь не простаивала">
+                  <p>Подписка кончилась посреди ночи — цикл ждёт сброса. Добавь запасных агентов: при лимите работа сразу продолжится следующим в очереди, с моделью того же профиля.</p>
+                  <p>Порядок меняется стрелками, а «Сделать основным» меняет агентов местами вместе с их моделями.</p>
+                </Hint>
               </div>
               <div className="flex flex-col gap-3">
                 <h3 className="text-[15px] font-semibold">Модели</h3>
+                <Hint id="setup.models" title="Профили экономят подписку">
+                  <p>Каждый вид работы идёт своей моделью: сильной — сложные задачи, попроще — починка и планирование, самой дешёвой — пересказ отчёта.</p>
+                  <p>Значения по умолчанию подходят большинству проектов. Поле модели свободное: впиши любое имя, которое понимает CLI.</p>
+                </Hint>
                 <ModelsEditor config={config} patch={patch} />
               </div>
               <div className="flex flex-col gap-3">
@@ -263,6 +287,10 @@ export function NewProjectScreen() {
                   <h3 className="text-[15px] font-semibold">Метки задач</h3>
                   <p className="mt-1 text-[13px] text-text-2">Метка в начале задачи бэклога, например «- [ ] [ui] …», меняет модель или включает браузер.</p>
                 </div>
+                <Hint id="setup.tags" title="Метки — точечная настройка задач">
+                  <p>Напиши в бэклоге «- [ ] [ui] Поправить шапку», и задача получит то, что назначено метке [ui]: другой профиль модели или браузер для проверки интерфейса.</p>
+                  <p>Метка меняет профиль у любого агента очереди, в том числе у запасного.</p>
+                </Hint>
                 <TagRulesEditor config={config} patch={patch} />
               </div>
             </section>
@@ -276,6 +304,10 @@ export function NewProjectScreen() {
                   Шаблон уже описывает цикл целиком: бэклог, проверки, коммиты, планирование. Допиши правила своего проекта. Подстановки вроде {'{{repos}}'} и {'{{checks}}'} заполняются перед каждой сессией.
                 </p>
               </div>
+              <Hint id="setup.prompts" title="Почти готово">
+                <p>Шаблон промпта уже рабочий, его можно не трогать. Допиши в конец правила своего проекта: стиль кода, запреты, куда не лезть.</p>
+                <p>Бэклог можно оставить пустым: на первом запуске агент сам составит задачи по идее и целям. После создания проекта нажми «Запустить цикл».</p>
+              </Hint>
               <div className="flex flex-col gap-2">
                 <h3 className="text-[14px] font-semibold">Промпт задачи</h3>
                 <MarkdownEditor value={prompt} onChange={setPrompt} label="Промпт задачи" minHeight="360px" />
