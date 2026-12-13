@@ -338,6 +338,55 @@ export function agentChain(config: ProjectConfig): AgentSetup[] {
   return [primaryAgent(config), ...config.agent.fallbacks];
 }
 
+// Документация проекта, которую агент время от времени сверяет с кодом и оптимизирует: файлы агентов (CLAUDE.md,
+// AGENTS.md), README, docs/… — пути от корня каждого репозитория. 0 итераций — не напоминать
+export const DOCS_AGENT_FILES: Record<'claude' | 'codex', string> = {
+  claude: 'CLAUDE.md',
+  codex: 'AGENTS.md',
+};
+const docsPathSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .regex(/^[\w./*-]+$/, 'Путь к документу — латиница, цифры, точки, дефисы, слэши и *');
+export const DOCS_SCOPES = ['auto', 'listed'] as const;
+const docsObject = z.object({
+  // auto — агент сам находит документацию проекта, файлы списка обязательны; listed — только файлы списка
+  scope: z.enum(DOCS_SCOPES).default('auto'),
+  files: z.array(docsPathSchema).min(1).max(12),
+  // Оптимизировать: убирать повторы между файлами и устаревшее, держать коротко — документ читает каждая сессия
+  optimize: z.boolean(),
+  everyIterations: z.number().int().min(0).max(100),
+});
+export const DEFAULT_DOCS: z.infer<typeof docsObject> = {
+  scope: 'auto',
+  files: ['CLAUDE.md', 'AGENTS.md'],
+  optimize: true,
+  everyIterations: 10,
+};
+// Прежний вид { file, everyIterations } с одним файлом читается как список из одного файла
+export const docsSchema = z
+  .preprocess(value => {
+    const legacy = z.object({ file: z.string(), everyIterations: z.number() }).safeParse(value);
+    return legacy.success && !(typeof value === 'object' && value !== null && 'files' in value)
+      ? {
+          scope: 'auto',
+          files: [legacy.data.file],
+          optimize: true,
+          everyIterations: legacy.data.everyIterations,
+        }
+      : value;
+  }, docsObject)
+  .default(DEFAULT_DOCS);
+export type DocsSettings = z.infer<typeof docsObject>;
+
+// Файл, который агент читает сам, должен быть в документации: смена агента добавляет его, свои файлы человека не трогает
+export function withAgentDocs(files: string[], provider: AgentProvider): string[] {
+  if (provider === 'custom') return files;
+  const own = DOCS_AGENT_FILES[provider];
+  return files.includes(own) ? files : [...files, own];
+}
+
 export const projectConfigSchema = z.object({
   version: z.literal(1),
   name: z.string().trim().min(1).max(80),
@@ -350,18 +399,7 @@ export const projectConfigSchema = z.object({
   tagRules: z.array(tagRuleSchema),
   subagents: z.array(subagentSchema).default([]),
   // Свои подстановки для промптов: {{имя}} заменяется значением. Встроенные имена ({{repos}} и др.) не перекрываются
-  // Документ проекта, который агент время от времени сверяет с кодом: архитектура, команды, правила.
-  // Агентов может быть несколько, поэтому файл общий для всех; 0 итераций — не напоминать
-  docs: z
-    .object({
-      file: z
-        .string()
-        .trim()
-        .min(1)
-        .regex(/^[\w./-]+$/),
-      everyIterations: z.number().int().min(0).max(100),
-    })
-    .default({ file: 'CLAUDE.md', everyIterations: 5 }),
+  docs: docsSchema,
   // Какие задачи агент заводит сам при планировании и разбиении; уже стоящие в бэклоге делаются как есть
   focus: z
     .array(z.enum(TASK_FOCUS_KINDS))

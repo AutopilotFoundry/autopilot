@@ -3,6 +3,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import type { LegacyImportPreview } from '@shared/api';
 import type { IterationRecord, LoopFileKey } from '@shared/loop';
 import {
+  DEFAULT_DOCS,
   DEFAULT_LOOP_SETTINGS,
   DEFAULT_MODELS,
   DEFAULT_TAG_RULES,
@@ -130,7 +131,7 @@ export class LegacyImportService {
       },
       tagRules: DEFAULT_TAG_RULES,
       subagents: [],
-      docs: { file: 'CLAUDE.md', everyIterations: 5 },
+      docs: DEFAULT_DOCS,
       focus: [...TASK_FOCUS_KINDS],
       variables: {},
       loop: {
