@@ -4,7 +4,9 @@ import type { ProjectConfig, RepoConfig } from '@shared/project-config';
 
 import { DomainError } from '../../../shared/domain-error';
 
-export const LOOP_DIR_NAME = '.ai-loop';
+export const LOOP_DIR_NAME = '.autopilot';
+// Прежнее имя папки цикла: такие проекты переезжают в LOOP_DIR_NAME при первом обращении
+export const LEGACY_LOOP_DIR_NAME = '.ai-loop';
 
 // Проект: папка на диске и её конфигурация. Битая конфигурация не мешает открыть проект, но не даёт запустить цикл
 export class Project {

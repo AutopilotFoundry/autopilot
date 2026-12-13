@@ -59,7 +59,7 @@ export class ProjectService {
     const rootDir = resolve(input.rootDir);
     await this.assertFreeFolder(rootDir);
     if (await this.configs.exists(rootDir)) {
-      throw new DomainError('config-exists', 'В папке уже есть .ai-loop/config.json: подключи проект вместо создания');
+      throw new DomainError('config-exists', 'В папке уже есть .autopilot/config.json: подключи проект вместо создания');
     }
     const config = this.policy.parse(input.config);
     await this.configs.write(rootDir, config);
@@ -96,8 +96,8 @@ export class ProjectService {
     return updated;
   }
 
-  // Отключение убирает проект из приложения; папка .ai-loop остаётся на диске, если не просили удалить всё
-  // С purge папка .ai-loop (бэклог, промпты, память, логи) уходит в системную корзину. Записи в базе — итерации,
+  // Отключение убирает проект из приложения; папка .autopilot остаётся на диске, если не просили удалить всё
+  // С purge папка .autopilot (бэклог, промпты, память, логи) уходит в системную корзину. Записи в базе — итерации,
   // отчёты, журнал запусков — удаляются каскадом вместе с проектом. Код и git ветки репозиториев не трогаются
   public async remove(projectId: string, purge: boolean): Promise<void> {
     if (this.loops.isActive(projectId)) throw new DomainError('loop-active', 'Сначала останови цикл проекта');

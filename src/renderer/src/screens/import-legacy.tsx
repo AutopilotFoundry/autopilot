@@ -66,7 +66,7 @@ export function ImportLegacyScreen() {
                 </Button>
               </div>
             </Field>
-            <Field label="Корень проекта" hint="Папка, внутри которой лежат все репозитории; файлы цикла появятся в ней в .ai-loop">
+            <Field label="Корень проекта" hint="Папка, внутри которой лежат все репозитории; файлы цикла появятся в ней в .autopilot">
               <div className="flex gap-2">
                 <Input value={rootDir} onChange={(event) => setRootDir(event.target.value)} className="font-mono text-[13px]" aria-label="Корень проекта" />
                 <Button icon={FolderOpen} onClick={() => void pickRoot()}>

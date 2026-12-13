@@ -7,12 +7,17 @@ import type { ProjectConfig } from '@shared/project-config';
 import { writeFileAtomic } from '../../../../platform/files/atomic-write';
 import type { ConfigReadResult, ConfigStorePort } from '../../application/ports/config-store.port';
 import { LOOP_DIR_NAME } from '../../domain/project.entity';
+import type { LoopDirMigrator } from './loop-dir-migrator';
 
 export const CONFIG_FILE_NAME = 'config.json';
 
 // config.json читается со схемой: битый файл не роняет приложение, а показывается как ошибка проекта
+// Перед чтением папка прежнего имени переезжает: config-store — общий вход ко всем проектам
 export class ConfigStore implements ConfigStorePort {
+  public constructor(private readonly migrator: LoopDirMigrator) {}
+
   public async read(rootDir: string): Promise<ConfigReadResult> {
+    await this.migrator.adopt(rootDir);
     let raw: string;
     try {
       raw = await readFile(this.path(rootDir), 'utf8');
@@ -34,6 +39,7 @@ export class ConfigStore implements ConfigStorePort {
   }
 
   public async exists(rootDir: string): Promise<boolean> {
+    await this.migrator.adopt(rootDir);
     return access(this.path(rootDir)).then(
       () => true,
       () => false,

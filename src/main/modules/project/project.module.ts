@@ -6,6 +6,7 @@ import type { EventBus } from '../../shared/event-bus';
 import { ProjectService } from './application/project.service';
 import type { LoopActivity } from './application/project.service';
 import { ProjectConfigPolicy } from './domain/project-config.policy';
+import { LoopDirMigrator } from './infrastructure/files/loop-dir-migrator';
 import { ConfigStore } from './infrastructure/files/config-store';
 import { FolderInspector } from './infrastructure/files/folder-inspector';
 import { LoopFiles } from './infrastructure/files/loop-files';
@@ -23,7 +24,7 @@ export interface ProjectModuleDeps {
 
 // Сборка модуля проектов: наружу выходят сервис и порты, которыми пользуются цикл и перенос
 export function createProjectModule(deps: ProjectModuleDeps) {
-  const configs = new ConfigStore();
+  const configs = new ConfigStore(new LoopDirMigrator(deps.git));
   const files = new LoopFiles(deps.parseAgentLog);
   const inspector = new FolderInspector(deps.git, configs);
   const repository = new ProjectRepository(deps.dataSource, configs);

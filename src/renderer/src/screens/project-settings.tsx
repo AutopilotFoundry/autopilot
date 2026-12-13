@@ -122,7 +122,7 @@ export function ProjectSettingsScreen() {
   const remove = useAction('projects.remove');
   const toHome = useNavigate();
   const [draft, setDraft] = useState<ProjectConfig | null>(null);
-  // Отключение оставляет папку .ai-loop на диске, полное удаление отправляет её в корзину
+  // Отключение оставляет папку .autopilot на диске, полное удаление отправляет её в корзину
   const [confirmRemove, setConfirmRemove] = useState<'detach' | 'purge' | null>(null);
   const config = project.data?.config ?? null;
 
@@ -223,11 +223,11 @@ export function ProjectSettingsScreen() {
               Отключение и удаление
             </h2>
             <p className="mt-1 max-w-[70ch] text-[13px] leading-relaxed text-text-2">
-              <span className="font-medium text-text">Отключить</span> — проект пропадёт из приложения вместе с историей итераций, отчётами и аналитикой. Папка .ai-loop с бэклогом,
+              <span className="font-medium text-text">Отключить</span> — проект пропадёт из приложения вместе с историей итераций, отчётами и аналитикой. Папка .autopilot с бэклогом,
               промптами, памятью и логами останется на диске: проект можно подключить снова.
             </p>
             <p className="mt-2 max-w-[70ch] text-[13px] leading-relaxed text-text-2">
-              <span className="font-medium text-text">Удалить все данные</span> — то же, плюс папка .ai-loop уйдёт в корзину. Код репозиториев, коммиты и ветки цикла не трогаются.
+              <span className="font-medium text-text">Удалить все данные</span> — то же, плюс папка .autopilot уйдёт в корзину. Код репозиториев, коммиты и ветки цикла не трогаются.
             </p>
             {running ? <p className="mt-2 text-[13px] text-warn">Сначала останови цикл проекта.</p> : null}
             {remove.error ? <p className="mt-2 text-[13px] text-fail">{errorText(remove.error)}</p> : null}

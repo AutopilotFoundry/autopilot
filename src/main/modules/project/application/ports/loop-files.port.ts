@@ -8,7 +8,7 @@ export interface LoopFileContent {
   mtimeMs: number | null;
 }
 
-// Файлы цикла в .ai-loop: их читают и правят и агент, и человек, и сам цикл
+// Файлы цикла в .autopilot: их читают и правят и агент, и человек, и сам цикл
 export interface LoopFilesPort {
   ensureLayout(project: Project): Promise<void>;
   read(project: Project, key: LoopFileKey): Promise<LoopFileContent>;

@@ -71,7 +71,7 @@ export function ProjectLayout() {
       {details.configError ? (
         <div className="px-8 pt-5">
           <Banner tone="fail" title="Конфигурация проекта не читается">
-            {details.configError}. Исправь .ai-loop/config.json или пересохрани настройки.
+            {details.configError}. Исправь .autopilot/config.json или пересохрани настройки.
           </Banner>
         </div>
       ) : null}
