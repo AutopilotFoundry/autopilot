@@ -1,0 +1,186 @@
+#!/usr/bin/env node
+// CLI AutopIlot: те же вызовы, что у окна, через сокет запущенного приложения
+import { createConnection } from 'node:net';
+import { homedir, userInfo } from 'node:os';
+import { join, resolve } from 'node:path';
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+
+// Тот же адрес, что у приложения: именованный канал на Windows, файл в папке данных на macOS и Linux
+function socketPath() {
+  if (process.platform === 'win32') return `\\\\.\\pipe\\autopilot-${userInfo().username}`;
+  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', 'AutopIlot', 'control.sock');
+  return join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'AutopIlot', 'control.sock');
+}
+
+const SOCKET = socketPath();
+
+const NOTE_SCOPES = { next: 'следующей итерации', always: 'пока не отменю', plan: 'при планировании' };
+
+const HELP = `autopilot — пульт автономного цикла Claude Code
+
+  autopilot                      открыть приложение
+  autopilot list                 проекты и состояние циклов
+  autopilot status [проект]      состояние цикла
+  autopilot start <проект> [--dirty]   запустить (--dirty: с незакоммиченными правками)
+  autopilot stop <проект> [--now|--revert]  остановить после итерации (--now: немедленно, правки остаются;
+                                 --revert: немедленно, правки итерации откатываются)
+  autopilot skip <проект>        прервать текущую итерацию, цикл продолжится
+  autopilot plan <проект> [--dirty]    одна сессия планирования
+  autopilot note <проект> <текст> [--always|--plan]  указание агенту: следующей итерации, пока не отменю
+                                 (--always) или при планировании (--plan); без текста — показать очередь
+  autopilot steer <проект> <текст>     поправить агента на ходу: сессия продолжится с указанием
+  autopilot log <проект> [N]     последние строки журнала
+  autopilot call <канал> [json]  любой вызов API
+
+Проект — имя или путь к папке.`;
+
+const PHASES = {
+  stopped: 'остановлен', starting: 'запускается', working: 'работает', verifying: 'проверка', fixing: 'починка',
+  'rolling-back': 'откат', 'idle-pause': 'пауза', 'fail-pause': 'пауза после отката', 'waiting-limit': 'ждёт лимит', stopping: 'останавливается',
+};
+
+function request(channel, input) {
+  return new Promise((resolveRequest, reject) => {
+    const socket = createConnection(SOCKET);
+    let buffer = '';
+    socket.setEncoding('utf8');
+    socket.on('connect', () => socket.write(`${JSON.stringify({ channel, input })}\n`));
+    socket.on('data', (chunk) => {
+      buffer += chunk;
+      const newline = buffer.indexOf('\n');
+      if (newline === -1) return;
+      socket.end();
+      const reply = JSON.parse(buffer.slice(0, newline));
+      if (reply.ok) resolveRequest(reply.value);
+      else reject(new Error(reply.error.message));
+    });
+    socket.on('error', () => reject(new Error('AutopIlot не запущен: открой приложение или выполни autopilot')));
+  });
+}
+
+async function findProject(ref) {
+  if (!ref) throw new Error('Укажи проект: имя или путь');
+  const projects = await request('projects.list', null);
+  const path = resolve(ref);
+  const found = projects.find((project) => project.rootDir === path) ?? projects.filter((project) => project.name.toLowerCase() === ref.toLowerCase());
+  if (Array.isArray(found)) {
+    if (found.length === 1) return found[0];
+    throw new Error(found.length === 0 ? `Проект «${ref}» не найден` : `Имя «${ref}» неоднозначно: укажи путь`);
+  }
+  return found;
+}
+
+function describe(project) {
+  const status = project.status;
+  const parts = [`${project.name}: ${PHASES[status.phase] ?? status.phase}`];
+  if (status.iteration) parts.push(`итерация ${status.iteration}`);
+  if (status.task) parts.push(status.task.length > 90 ? `${status.task.slice(0, 90)}…` : status.task);
+  if (status.stopRequested && status.phase !== 'stopped') parts.push('остановится после итерации');
+  if (status.phase === 'stopped' && status.message) parts.push(status.message);
+  return parts.join(' · ');
+}
+
+// Открыть приложение: установленное на macOS, иначе собранное из исходников рядом со скриптом
+async function openApp() {
+  const local = resolve(new URL('..', import.meta.url).pathname);
+  if (process.platform === 'darwin' && existsSync('/Applications/AutopIlot.app')) {
+    spawn('open', ['-a', 'AutopIlot'], { detached: true, stdio: 'ignore' }).unref();
+    return;
+  }
+  spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'start'], { cwd: local, detached: true, stdio: 'ignore' }).unref();
+}
+
+async function main() {
+  const [command, ...args] = process.argv.slice(2);
+  const flags = new Set(args.filter((arg) => arg.startsWith('--')));
+  const positional = args.filter((arg) => !arg.startsWith('--'));
+  switch (command) {
+    case undefined:
+      await openApp();
+      return;
+    case 'help':
+    case '--help':
+    case '-h':
+      console.log(HELP);
+      return;
+    case 'list': {
+      const projects = await request('projects.list', null);
+      if (projects.length === 0) console.log('Проектов нет');
+      for (const project of projects) console.log(describe(project));
+      return;
+    }
+    case 'status': {
+      if (positional[0]) console.log(describe(await findProject(positional[0])));
+      else for (const project of await request('projects.list', null)) console.log(describe(project));
+      return;
+    }
+    case 'start': {
+      const project = await findProject(positional[0]);
+      await request('loop.start', { projectId: project.id, allowDirty: flags.has('--dirty') });
+      console.log(`${project.name}: цикл запущен`);
+      return;
+    }
+    case 'stop': {
+      const project = await findProject(positional[0]);
+      const mode = flags.has('--revert') ? 'revert' : flags.has('--now') ? 'now' : 'soft';
+      await request('loop.stop', { projectId: project.id, mode });
+      const told = { soft: 'остановится после текущей итерации', now: 'останавливается немедленно', revert: 'останавливается, правки итерации откатываются' };
+      console.log(`${project.name}: ${told[mode]}`);
+      return;
+    }
+    case 'note': {
+      const project = await findProject(positional[0]);
+      const text = positional.slice(1).join(' ').trim();
+      if (!text) {
+        const notes = await request('notes.list', { projectId: project.id });
+        if (notes.length === 0) console.log(`${project.name}: указаний нет`);
+        for (const note of notes) console.log(`[${NOTE_SCOPES[note.scope]}] ${note.text}`);
+        return;
+      }
+      const scope = flags.has('--always') ? 'always' : flags.has('--plan') ? 'plan' : 'next';
+      await request('notes.add', { projectId: project.id, text, scope });
+      console.log(`${project.name}: указание добавлено (${NOTE_SCOPES[scope]})`);
+      return;
+    }
+    case 'steer': {
+      const project = await findProject(positional[0]);
+      const text = positional.slice(1).join(' ').trim();
+      if (!text) throw new Error('Нужен текст указания');
+      await request('loop.steer', { projectId: project.id, text });
+      console.log(`${project.name}: агент остановлен и продолжит с указанием`);
+      return;
+    }
+    case 'skip': {
+      const project = await findProject(positional[0]);
+      await request('loop.abortIteration', { projectId: project.id });
+      console.log(`${project.name}: итерация прерывается, её правки откатятся`);
+      return;
+    }
+    case 'plan': {
+      const project = await findProject(positional[0]);
+      await request('loop.planOnce', { projectId: project.id, allowDirty: flags.has('--dirty') });
+      console.log(`${project.name}: сессия планирования запущена`);
+      return;
+    }
+    case 'log': {
+      const project = await findProject(positional[0]);
+      const lines = await request('loop.log', { projectId: project.id, limit: Number(positional[1] ?? 30) });
+      for (const line of lines) console.log(`${new Date(line.at).toLocaleTimeString('ru-RU')} ${line.text}`);
+      return;
+    }
+    case 'call': {
+      const [channel, json] = positional;
+      console.log(JSON.stringify(await request(channel, json ? JSON.parse(json) : null), null, 2));
+      return;
+    }
+    default:
+      console.log(HELP);
+      process.exitCode = 1;
+  }
+}
+
+main().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
