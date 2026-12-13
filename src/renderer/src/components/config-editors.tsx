@@ -1555,11 +1555,35 @@ export function BranchEditor({ config, patch }: { config: ProjectConfig; patch: 
           </p>
         </Field>
       ) : null}
+      <div className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4">
+        <p className="text-[13.5px] font-medium">Пуш и слияние</p>
+        <Switch
+          id={`${id}-push-branch`}
+          checked={config.loop.pushBranch}
+          onChange={value => set('pushBranch', value)}
+          label="Цикл отправляет ветку после запуска"
+          description="git push -u origin в репозиториях с origin, когда цикл остановится"
+        />
+        <Switch
+          id={`${id}-agent-push`}
+          checked={config.loop.agentPush}
+          onChange={value => set('agentPush', value)}
+          label="Агенту можно пушить самому"
+          description="git push и gh pr create. Выключено: у любого агента команда обрывается, сессия идёт дальше"
+        />
+        <Switch
+          id={`${id}-agent-merge`}
+          checked={config.loop.agentMerge}
+          onChange={value => set('agentMerge', value)}
+          label="Агенту можно вливать в main и master"
+          description="git merge, переход на main или master, gh pr merge. Выключено: команда обрывается у любого агента"
+        />
+      </div>
     </div>
   );
 }
 
-// Тонкая настройка цикла: таймауты, паузы, починки, отправка ветки
+// Тонкая настройка цикла: таймауты, паузы, починки, сон, запрещённые команды
 export function LoopTuningEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
   const id = useId();
   const set = <K extends keyof LoopSettings>(key: K, value: LoopSettings[K]): void =>
@@ -1572,13 +1596,6 @@ export function LoopTuningEditor({ config, patch }: { config: ProjectConfig; pat
         fields={NUMBER_FIELDS.filter(field => !BASIC_LIMITS.includes(field.key))}
       />
       <div className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4">
-        <Switch
-          id={`${id}-push`}
-          checked={config.loop.pushBranch}
-          onChange={value => set('pushBranch', value)}
-          label="Отправлять ветку после запуска"
-          description="git push -u origin в репозиториях с origin, когда цикл остановится. Действие наружу: включай осознанно"
-        />
         <Switch
           id={`${id}-sleep`}
           checked={config.loop.preventSleep}
