@@ -2082,3 +2082,44 @@ export function ProtectedPathsEditor({ config, patch }: { config: ProjectConfig;
     </div>
   );
 }
+
+// Память цикла: порог, после которого decisions.md и analysis.md сжимаются сами
+export function MemoryEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
+  const id = useId();
+  const limit = config.memory.compactTokens;
+  return (
+    <Field
+      label="Сжимать память цикла"
+      htmlFor={`${id}-compact`}
+      hint={
+        limit > 0
+          ? `decisions.md или analysis.md больше ≈${limit.toLocaleString('ru-RU')} токенов после итерации сжимается дешёвой моделью профиля «Отчёт»; оригинал — в logs`
+          : 'Не сжимать: файлы растут, пока их не сожмёшь кнопкой на вкладке «Файлы и промпты»'
+      }>
+      <div className="flex items-center gap-2">
+        <span className="text-[13px] text-text-2">от</span>
+        <Input
+          id={`${id}-compact`}
+          type="number"
+          min={0}
+          max={200000}
+          step={1000}
+          className="w-[120px] font-mono"
+          value={limit}
+          onChange={event =>
+            patch(current => ({
+              ...current,
+              memory: {
+                compactTokens: Math.max(
+                  0,
+                  Math.min(200_000, Math.round(Number(event.target.value) || 0)),
+                ),
+              },
+            }))
+          }
+        />
+        <span className="text-[13px] text-text-2">токенов · 0 — не сжимать</span>
+      </div>
+    </Field>
+  );
+}

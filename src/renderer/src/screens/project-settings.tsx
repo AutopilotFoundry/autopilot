@@ -2,7 +2,12 @@ import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { ArrowLeft, ArrowRight, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-import { DEFAULT_LOOP_SETTINGS, DEFAULT_TAG_RULES, TASK_FOCUS_KINDS } from '@shared/project-config';
+import {
+  DEFAULT_LOOP_SETTINGS,
+  DEFAULT_MEMORY,
+  DEFAULT_TAG_RULES,
+  TASK_FOCUS_KINDS,
+} from '@shared/project-config';
 import type { ProjectConfig } from '@shared/project-config';
 
 import {
@@ -16,6 +21,7 @@ import {
   GeneralEditor,
   LimitsEditor,
   LoopTuningEditor,
+  MemoryEditor,
   ModelsEditor,
   ProtectedPathsEditor,
   ReposEditor,
@@ -130,6 +136,14 @@ const BASIC: Section[] = [
     about:
       'Агент время от времени сверяет общий документ с кодом, чтобы любая следующая сессия и любой агент начинали с верной картины.',
     render: ({ config, patch }) => <DocsEditor config={config} patch={patch} />,
+  },
+  {
+    id: 'memory',
+    title: 'Память цикла',
+    about:
+      'decisions.md и analysis.md агент читает почти каждую итерацию: разросшиеся цикл сжимает сам.',
+    reset: config => ({ ...config, memory: DEFAULT_MEMORY }),
+    render: ({ config, patch }) => <MemoryEditor config={config} patch={patch} />,
   },
   {
     id: 'branch',
