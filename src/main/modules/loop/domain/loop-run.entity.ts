@@ -7,6 +7,8 @@ import type { RunSpending } from './polices/run-budget.policy';
 export class LoopRun {
   private status: LoopStatus;
   private spending: RunSpending = { iterations: 0, costUsd: 0 };
+  // Почему цикл сам запросил остановку; при стопе человеком пусто
+  private stopCause: string | null = null;
 
   public constructor(projectId: string) {
     this.status = {
@@ -40,6 +42,10 @@ export class LoopRun {
     return this.status.branch;
   }
 
+  public get stopReason(): string | null {
+    return this.stopCause;
+  }
+
   public get spent(): RunSpending {
     return { ...this.spending };
   }
@@ -52,6 +58,7 @@ export class LoopRun {
   public begin(at: string, resumed: { startedAt: string; spending: RunSpending } | null): void {
     if (this.isActive) throw new DomainError('loop-active', 'Цикл уже запущен');
     this.spending = resumed ? { ...resumed.spending } : { iterations: 0, costUsd: 0 };
+    this.stopCause = null;
     this.status = {
       ...this.status,
       phase: 'starting',
@@ -104,13 +111,15 @@ export class LoopRun {
     this.status.activeTool = null;
   }
 
-  public requestStop(): void {
+  public requestStop(reason: string | null = null): void {
     this.status.stopRequested = true;
+    this.stopCause = reason;
   }
 
   public cancelStop(): void {
     if (this.status.phase === 'stopping') throw new DomainError('loop-stopping', 'Цикл уже останавливается');
     this.status.stopRequested = false;
+    this.stopCause = null;
   }
 
   public end(message: string | null): void {

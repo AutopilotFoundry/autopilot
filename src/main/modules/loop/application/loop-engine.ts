@@ -183,6 +183,7 @@ export class LoopEngine {
       await this.pushBranch(context).catch((error: unknown) => context.log('error', `Ветка не отправлена: ${error instanceof Error ? error.message : String(error)}`));
       releaseSleep?.();
       await this.deps.journal.remove(this.projectId);
+      message ??= this.run.stopReason;
       this.run.end(message);
       this.context = null;
       await context.log(message?.startsWith('Цикл упал') ? 'error' : 'info', `Цикл завершён${message ? `: ${message}` : ''}`);
