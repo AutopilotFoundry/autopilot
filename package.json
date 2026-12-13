@@ -1,6 +1,6 @@
 {
   "name": "autopilot",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "AutopIlot — пульт автономного цикла разработки: Claude Code, Codex или любой CLI агент",
   "private": true,
   "main": "out/main/index.js",
