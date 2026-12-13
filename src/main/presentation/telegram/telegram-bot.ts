@@ -7,7 +7,7 @@ import { DomainError } from '../../shared/domain-error';
 import { TelegramApiError } from '../../platform/telegram/telegram-client';
 import type { OutgoingMessage, TelegramClient, TelegramUpdate } from '../../platform/telegram/telegram-client';
 import type { Reply, TelegramCommands } from './telegram-commands';
-import { BOT_COMMANDS, MENU_KEYBOARD, WELCOME_TEXT } from './telegram-commands';
+import { BOT_COMMANDS, isMenuText, MENU_KEYBOARD, WELCOME_TEXT } from './telegram-commands';
 
 const IDLE_MS = 5_000;
 const RETRY_MS = 10_000;
@@ -26,6 +26,8 @@ export class TelegramBot {
   private botName: string | null = null;
   private offset = 0;
   private link: { code: string; expiresAt: number } | null = null;
+  // Живая панель — последнее сообщение бота с кнопками навигации. Хранится в памяти: после перезапуска первое нажатие открывает новую
+  private panelId: number | null = null;
 
   public constructor(
     private readonly client: TelegramClient,
@@ -94,15 +96,18 @@ export class TelegramBot {
       const chatId = String(message.chat.id);
       const reply = this.reply(token, chatId, null, null);
       const parsed = this.parseCommand(message.text);
+      const service = parsed !== null || isMenuText(message.text);
       if (parsed?.name === 'start' && parsed.args && (await this.tryLink(chatId, parsed.args, reply))) return;
       if (chatId !== telegram.chatId) {
-        await reply.send({ text: '👋 Это бот Автопилота, но этот чат ещё не подключён.\n\nОткрой приложение → <b>Настройки → Telegram</b> → «Подключить чат» и нажми «Start» в открывшемся окне.' });
+        await reply.open({ text: '👋 Это бот Автопилота, но этот чат ещё не подключён.\n\nОткрой приложение → <b>Настройки → Telegram</b> → «Подключить чат» и нажми «Start» в открывшемся окне.' });
         return;
       }
       if (!telegram.control) {
-        await reply.send({ text: 'Управление из Telegram выключено в настройках приложения. Уведомления продолжают приходить.' });
+        await reply.open({ text: 'Управление из Telegram выключено в настройках приложения. Уведомления продолжают приходить.' });
         return;
       }
+      // Команды и нажатия меню — служебные: убираются из чата, остаётся только панель. Свой текст человека не трогаем
+      if (service) await this.client.remove(token, chatId, message.message_id);
       if (parsed) await this.commands.command(parsed.name, parsed.args, reply);
       else await this.commands.text(message.text, reply);
       return;
@@ -123,12 +128,12 @@ export class TelegramBot {
   private async tryLink(chatId: string, code: string, reply: Reply): Promise<boolean> {
     const link = this.link;
     if (!link || link.expiresAt < Date.now() || code.trim().toUpperCase() !== link.code) {
-      await reply.send({ text: 'Код привязки устарел или неверный. Нажми «Подключить чат» в приложении ещё раз.' });
+      await reply.open({ text: 'Код привязки устарел или неверный. Нажми «Подключить чат» в приложении ещё раз.' });
       return true;
     }
     this.link = null;
     await this.settings.setTelegramChat(chatId);
-    await reply.send({ text: WELCOME_TEXT, keyboard: MENU_KEYBOARD });
+    await reply.open({ ...MENU_KEYBOARD, text: WELCOME_TEXT });
     return true;
   }
 
@@ -142,10 +147,24 @@ export class TelegramBot {
 
   private reply(token: string, chatId: string, messageId: number | null, callbackId: string | null): Reply {
     let answered = false;
-    const send = (message: OutgoingMessage): Promise<void> => this.client.send(token, chatId, message);
+    const open = async (message: OutgoingMessage): Promise<void> => {
+      // Сообщение с клавиатурой меню панелью не становится: удали его — и клавиатура может пропасть у части клиентов
+      if (message.keyboard) {
+        await this.client.send(token, chatId, message);
+        return;
+      }
+      const previous = this.panelId;
+      this.panelId = await this.client.send(token, chatId, message);
+      if (previous !== null) await this.client.remove(token, chatId, previous);
+    };
     return {
-      send,
-      update: (message) => (messageId === null ? send(message) : this.client.edit(token, chatId, messageId, message)),
+      open,
+      update: async (message) => {
+        // Кнопка под уведомлением: само уведомление остаётся в истории, ответ уходит в новую панель
+        if (messageId === null || messageId !== this.panelId) return open(message);
+        this.panelId = messageId;
+        await this.client.edit(token, chatId, messageId, message);
+      },
       // Ответ на нажатие кнопки обязателен один раз: иначе кнопка крутит часики
       toast: async (text) => {
         if (callbackId === null || answered) return;
