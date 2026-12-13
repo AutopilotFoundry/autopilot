@@ -6,6 +6,7 @@ import { Banner, Button } from '../components/ui';
 import { MOD_LABEL } from '../lib/use-shortcuts';
 import { errorText } from '../lib/api';
 import { dateTime, plural, shortPath } from '../lib/format';
+import { LoadMore, useRevealed } from '../components/infinite-list';
 import { keys, useAction, useEnvironment, useIterations, useProjects, useSettings } from '../lib/queries';
 import { useNow } from '../lib/use-now';
 import { DayStrip } from '../components/day-strip';
@@ -16,6 +17,7 @@ export function HomeScreen() {
   const projects = useProjects();
   const environment = useEnvironment();
   const list = projects.data ?? [];
+  const revealed = useRevealed(list);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <ScreenHeader title="Все проекты" subtitle={list.length > 0 ? `${list.filter((project) => project.status.phase !== 'stopped').length} из ${list.length} в работе` : undefined} />
@@ -35,12 +37,15 @@ export function HomeScreen() {
           {projects.isSuccess && list.length === 0 ? <Welcome /> : null}
           {list.length > 0 ? (
             <ul className="flex flex-col gap-2">
-              {list.map((project) => (
+              {revealed.visible.map((project) => (
                 <li key={project.id}>
                   <ProjectRow project={project} />
                 </li>
               ))}
             </ul>
+          ) : null}
+          {list.length > 0 ? (
+            <LoadMore hasMore={revealed.hasMore} onMore={revealed.more} />
           ) : null}
         </div>
       </div>

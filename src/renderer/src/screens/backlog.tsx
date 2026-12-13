@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, Ban, Check, Code2, GripVertical, ListChecks, Pencil
 import { z } from 'zod';
 import { joinBacklog, segmentBacklog } from '@shared/backlog';
 import type { BacklogMark, BacklogSegment, BacklogTask } from '@shared/backlog';
+import { LoadMore, useRevealed } from '../components/infinite-list';
 import { MarkdownEditor } from '../components/markdown-editor';
 import { Banner, Button, IconButton, Input, Textarea } from '../components/ui';
 import { call, errorText } from '../lib/api';
@@ -88,6 +89,7 @@ function TaskList({ projectId }: { projectId: string }) {
   const segments = useMemo(() => segmentBacklog(file.data?.content ?? ''), [file.data?.content]);
   const tasks = segments.flatMap((segment) => (segment.kind === 'task' ? [segment.task] : []));
   const firstOpen = tasks.find((task) => task.mark === 'open');
+  const revealed = useRevealed(tasks, projectId);
   const tagRules = project.data?.config?.tagRules ?? [];
 
   const replace = (target: BacklogTask, next: BacklogTask | null): void => {
@@ -167,7 +169,7 @@ function TaskList({ projectId }: { projectId: string }) {
         </p>
       ) : null}
       <ol className="flex flex-col gap-2">
-        {tasks.map((task, index) =>
+        {revealed.visible.map((task, index) =>
           editing === task.line ? (
             <li key={task.line}>
               <TaskForm
@@ -198,6 +200,7 @@ function TaskList({ projectId }: { projectId: string }) {
           ),
         )}
       </ol>
+      <LoadMore hasMore={revealed.hasMore} onMore={revealed.more} />
     </div>
   );
 }

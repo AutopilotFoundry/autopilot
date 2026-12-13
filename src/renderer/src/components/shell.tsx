@@ -10,6 +10,7 @@ import { CommandPalette } from './command-palette';
 import { AutopilotWordmark } from './logo';
 import { PhaseDot } from './marks';
 import { MOD_LABEL, useShortcuts } from '../lib/use-shortcuts';
+import { LoadMore, useRevealed } from './infinite-list';
 import { ResizeHandle, usePane } from './resizable';
 import type { PaneOptions } from './resizable';
 
@@ -24,6 +25,7 @@ export function Shell() {
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   useShortcuts(projects.data ?? [], openPalette);
   const sidebar = usePane('sidebar', SIDEBAR);
+  const revealed = useRevealed(projects.data ?? []);
   const { toggle } = sidebar;
   // ⌘\ (Ctrl+\) сворачивает и разворачивает панель проектов
   useEffect(() => {
@@ -88,7 +90,7 @@ export function Shell() {
           </Link>
         </div>
         <nav className="min-h-0 flex-1 overflow-y-auto px-2" aria-label="Проекты">
-          {projects.data?.map((project) => (
+          {revealed.visible.map((project) => (
             <Link
               key={project.id}
               to="/projects/$projectId"
@@ -109,6 +111,7 @@ export function Shell() {
             </Link>
           ))}
           {projects.data?.length === 0 ? <p className="px-2.5 py-2 text-[12.5px] text-text-3">Пока пусто</p> : null}
+          <LoadMore hasMore={revealed.hasMore} onMore={revealed.more} />
         </nav>
         <div className="flex flex-col gap-0.5 border-t border-line p-2">
           <Link to="/import" className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] text-text-2 transition-colors hover:bg-surface hover:text-text data-[status=active]:bg-raised data-[status=active]:text-text">
@@ -145,6 +148,7 @@ export function ScreenHeader({ title, subtitle, actions }: { title: string; subt
 }
 
 function Rail({ projects, onSearch, onExpand }: { projects: ProjectSummary[]; onSearch: () => void; onExpand: () => void }) {
+  const revealed = useRevealed(projects);
   const item =
     'no-drag flex size-9 items-center justify-center rounded-md text-text-2 transition-colors hover:bg-surface hover:text-text data-[status=active]:bg-raised data-[status=active]:text-text data-[status=active]:shadow-card';
   return (
@@ -160,7 +164,7 @@ function Rail({ projects, onSearch, onExpand }: { projects: ProjectSummary[]; on
         <Search className="size-4" aria-hidden />
       </button>
       <nav className="mt-2 flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto border-t border-line pt-2" aria-label="Проекты">
-        {projects.map((project) => (
+        {revealed.visible.map((project) => (
           <Link
             key={project.id}
             to="/projects/$projectId"
@@ -175,6 +179,7 @@ function Rail({ projects, onSearch, onExpand }: { projects: ProjectSummary[]; on
             </span>
           </Link>
         ))}
+        <LoadMore hasMore={revealed.hasMore} onMore={revealed.more} />
         <Link to="/new" aria-label="Новый проект" title="Новый проект" className={item}>
           <Plus className="size-4" aria-hidden />
         </Link>
