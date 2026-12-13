@@ -106,6 +106,9 @@ bin/autopilot.mjs      # CLI: list, status, start, stop [--now|--revert], note [
 - Запретные пути (`config.protectedPaths`, по умолчанию пусто): `ProtectedPathsGuard` снимает состояние репозиториев
   перед сессией (HEAD, `git stash create`, содержимое неотслеживаемых защищённых файлов) и после неё возвращает
   тронутое, закоммиченное — отдельным коммитом. Claude получает те же пути в `--disallowedTools`, все агенты — раздел промпта.
+- Пуш и слияние агентом (`loop.agentPush`, `loop.agentMerge`, по умолчанию выключены): `GitGuardPolicy` даёт шаблоны,
+  по которым `AgentSessionService` обрывает команду у любого агента, и правила `Bash(git push:*)` для Claude.
+  Отправку ветки после запуска делает сам цикл (`loop.pushBranch`).
 - Документация (`config.docs`: `scope` auto или listed, `files`, `optimize`, `everyIterations`, по умолчанию 10):
   раз в N итераций промпт получает `docsUpkeepAddendum`. Смена агента добавляет его файл (`withAgentDocs`).
 
