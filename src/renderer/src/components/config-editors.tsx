@@ -46,12 +46,12 @@ const DEFAULT_MODELS_BY_AGENT: Record<Exclude<AgentProvider, 'custom'>, ProjectC
   },
 };
 
-// Запасной агент: при лимите основного сессия сразу продолжается им, а не ждёт сброса
 // Модели по умолчанию для агента; у своего CLI их нет — остаются текущие
 export function defaultModelsFor(provider: AgentProvider, current: ProjectConfig['models']): ProjectConfig['models'] {
   return provider === 'custom' ? current : DEFAULT_MODELS_BY_AGENT[provider];
 }
 
+// Запасной агент: при лимите основного сессия сразу продолжается им, а не ждёт сброса
 function FallbackPicker({ config, patch }: { config: ProjectConfig; patch: Patch }) {
   const id = useId();
   const fallback = config.agent.fallback;
@@ -541,6 +541,19 @@ export function LimitsEditor({ config, patch }: { config: ProjectConfig; patch: 
           onChange={(value) => set('pauseOnBattery', value)}
           label="Ждать зарядки"
           description="От батареи новая итерация не начинается; текущая доработает"
+        />
+      </div>
+      <div className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4">
+        <Switch
+          id={`${id}-limit`}
+          checked={config.loop.stopOnLimit}
+          onChange={(value) => set('stopOnLimit', value)}
+          label="Останавливаться при лимите подписки"
+          description={
+            config.agent.fallback
+              ? 'Когда лимит кончится и у запасного агента, цикл завершит запуск, а не будет ждать сброса. Незакоммиченные правки останутся в рабочих папках'
+              : 'Цикл завершит запуск, а не будет ждать сброса. Незакоммиченные правки останутся в рабочих папках: при следующем запуске их можно довести или убрать в stash'
+          }
         />
       </div>
     </div>
