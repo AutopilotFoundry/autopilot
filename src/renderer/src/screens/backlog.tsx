@@ -18,7 +18,17 @@ import { z } from 'zod';
 
 import { joinBacklog, segmentBacklog } from '@shared/backlog';
 import type { BacklogMark, BacklogSegment, BacklogTask } from '@shared/backlog';
+import { attachmentRef } from '@shared/loop';
 
+import {
+  AttachBar,
+  AttachDropZone,
+  AttachmentChip,
+  attachmentLines,
+  attachmentsIn,
+  stripAttachments,
+  useAttachments,
+} from '../components/attachments';
 import { LoadMore, useRevealed } from '../components/infinite-list';
 import { MarkdownEditor } from '../components/markdown-editor';
 import { Banner, Button, IconButton, Input, Textarea } from '../components/ui';
@@ -209,6 +219,7 @@ function TaskList({ projectId }: { projectId: string }) {
       ) : null}
       {editing === 'new' ? (
         <TaskForm
+          projectId={projectId}
           tags={tagRules.map(rule => rule.tag)}
           onCancel={() => setEditing(null)}
           onSubmit={add}
@@ -233,6 +244,7 @@ function TaskList({ projectId }: { projectId: string }) {
           editing === task.line ? (
             <li key={task.line}>
               <TaskForm
+                projectId={projectId}
                 initial={task}
                 tags={tagRules.map(rule => rule.tag)}
                 busy={edit.isPending}
@@ -246,6 +258,7 @@ function TaskList({ projectId }: { projectId: string }) {
           ) : (
             <TaskRow
               key={`${task.line}-${task.title}`}
+              projectId={projectId}
               task={task}
               next={task === firstOpen}
               first={index === 0}
@@ -272,6 +285,7 @@ const MARK_STYLE: Record<BacklogMark, string> = {
 };
 
 function TaskRow({
+  projectId,
   task,
   next,
   first,
@@ -283,6 +297,7 @@ function TaskRow({
   onDelete,
   onDropOn,
 }: {
+  projectId: string;
   task: BacklogTask;
   next: boolean;
   first: boolean;
@@ -355,12 +370,24 @@ function TaskRow({
               className={`text-[13.5px] leading-relaxed ${task.mark === 'done' ? 'text-text-2' : ''}`}>
               {task.title}
             </p>
-            {expanded && task.body ? (
+            {expanded && stripAttachments(task.body) ? (
               <p className="mt-2 text-[13px] leading-relaxed whitespace-pre-wrap text-text-2">
-                {task.body}
+                {stripAttachments(task.body)}
               </p>
             ) : null}
           </button>
+          {attachmentsIn(task.body).length > 0 ? (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {attachmentsIn(task.body).map(item => (
+                <AttachmentChip
+                  key={item.file}
+                  projectId={projectId}
+                  file={item.file}
+                  name={item.name}
+                />
+              ))}
+            </div>
+          ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100">
           <IconButton
@@ -413,12 +440,14 @@ function TaskRow({
 }
 
 function TaskForm({
+  projectId,
   initial,
   tags,
   busy,
   onCancel,
   onSubmit,
 }: {
+  projectId: string;
   initial?: BacklogTask;
   tags: string[];
   busy: boolean;
@@ -426,10 +455,15 @@ function TaskForm({
   onSubmit: (task: BacklogTask, where: 'top' | 'bottom') => void;
 }) {
   const [title, setTitle] = useState(initial?.title ?? '');
-  const [body, setBody] = useState(initial?.body ?? '');
+  // Вложения задачи живут в её тексте ссылками; в форме они отдельной полосой, текст — без них
+  const [body, setBody] = useState(stripAttachments(initial?.body ?? ''));
+  const attachments = useAttachments(
+    projectId,
+    attachmentsIn(initial?.body ?? '').map(item => ({ ...item, ref: attachmentRef(item.file) })),
+  );
   const [selected, setSelected] = useState<string[]>(initial?.tags ?? []);
   const allTags = [...new Set([...tags, ...selected])];
-  const valid = title.trim().length > 0 && !title.includes('\n');
+  const valid = title.trim().length > 0 && !title.includes('\n') && !attachments.uploading;
   const submit = (where: 'top' | 'bottom'): void => {
     if (!valid) return;
     onSubmit(
@@ -437,7 +471,7 @@ function TaskForm({
         line: initial?.line ?? -1,
         mark: initial?.mark ?? 'open',
         title: title.trim(),
-        body: body.trim(),
+        body: [body.trim(), attachmentLines(attachments.items)].filter(Boolean).join('\n'),
         tags: selected,
       },
       where,
@@ -457,13 +491,16 @@ function TaskForm({
         placeholder="Что сделать: одно законченное изменение с проверяемым итогом"
         aria-label="Задача"
       />
-      <Textarea
-        value={body}
-        onChange={event => setBody(event.target.value)}
-        rows={3}
-        placeholder="Подробности, DoD, репозитории и файлы (необязательно)"
-        aria-label="Подробности"
-      />
+      <AttachDropZone attachments={attachments}>
+        <Textarea
+          value={body}
+          onChange={event => setBody(event.target.value)}
+          rows={3}
+          placeholder="Подробности, DoD, репозитории и файлы (необязательно). Скриншот — ⌘V или перетащи"
+          aria-label="Подробности"
+        />
+      </AttachDropZone>
+      <AttachBar projectId={projectId} attachments={attachments} />
       {allTags.length > 0 ? (
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Метки">
           <span className="mr-1 text-[12.5px] text-text-3">Метки</span>

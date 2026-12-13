@@ -15,6 +15,7 @@ import { useState } from 'react';
 import type { ProjectDetails } from '@shared/api';
 import type { LoopStatus, SteerMode } from '@shared/loop';
 
+import { AttachBar, AttachDropZone, useAttachments } from '../components/attachments';
 import { ConfirmDialog } from '../components/confirm';
 import { OutcomeMark, PhaseDot } from '../components/marks';
 import { Banner, Button, IconButton, Textarea } from '../components/ui';
@@ -303,6 +304,7 @@ function LoopControls({
   const [steerOpen, setSteerOpen] = useState(false);
   const [steerText, setSteerText] = useState('');
   const [steerMode, setSteerMode] = useState<SteerMode>('continue');
+  const steerAttachments = useAttachments(projectId);
   const [stashConfirm, setStashConfirm] = useState(false);
   // Решающие действия сначала описываются в диалоге: что именно произойдёт и когда цикл остановится
   const [confirm, setConfirm] = useState<'start' | 'plan' | 'stop' | null>(null);
@@ -540,29 +542,42 @@ function LoopControls({
         confirmLabel="Передать"
         tone="primary"
         busy={steer.isPending}
-        confirmDisabled={!steerText.trim()}
+        confirmDisabled={
+          (!steerText.trim() && steerAttachments.items.length === 0) || steerAttachments.uploading
+        }
         onConfirm={() =>
           steer.mutate(
-            { projectId, text: steerText, mode: steerMode },
+            {
+              projectId,
+              text: steerText.trim() || 'Смотри вложения',
+              mode: steerMode,
+              attachments: steerAttachments.items.map(item => item.file),
+            },
             {
               onSettled: () => setSteerOpen(false),
               onSuccess: () => {
                 setSteerText('');
                 setSteerMode('continue');
+                steerAttachments.clear();
               },
             },
           )
         }>
         <p>Агент остановится вместе с текущей командой и получит твоё указание.</p>
-        <Textarea
-          aria-label="Указание агенту"
-          className="mt-3"
-          rows={4}
-          autoFocus
-          placeholder="Например: 200 ботов не надо, хватит 100"
-          value={steerText}
-          onChange={event => setSteerText(event.target.value)}
-        />
+        <AttachDropZone attachments={steerAttachments}>
+          <Textarea
+            aria-label="Указание агенту"
+            className="mt-3"
+            rows={4}
+            autoFocus
+            placeholder="Например: 200 ботов не надо, хватит 100"
+            value={steerText}
+            onChange={event => setSteerText(event.target.value)}
+          />
+        </AttachDropZone>
+        <div className="mt-2">
+          <AttachBar projectId={projectId} attachments={steerAttachments} />
+        </div>
         <div
           className="mt-3 flex flex-col gap-2"
           role="radiogroup"

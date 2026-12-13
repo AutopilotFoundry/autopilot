@@ -7,6 +7,12 @@ import { NOTE_SCOPES, noteScopeSchema } from '@shared/loop';
 import type { IterationOutcome, IterationRecord, NoteScope } from '@shared/loop';
 
 import { AgentFeed } from '../components/agent-feed';
+import {
+  AttachBar,
+  AttachDropZone,
+  AttachmentChip,
+  useAttachments,
+} from '../components/attachments';
 import { LoadMore } from '../components/infinite-list';
 import { CommitPatchDialog, IterationReviewBar } from '../components/iteration-review';
 import { OutcomeBadge, OutcomeMark } from '../components/marks';
@@ -154,9 +160,24 @@ function NotesBox({ projectId }: { projectId: string }) {
   const remove = useAction('notes.remove', () => [keys.notes(projectId)]);
   const [text, setText] = useState('');
   const [scope, setScope] = useState<NoteScope>('next');
+  const attachments = useAttachments(projectId);
+  const ready = (text.trim().length > 0 || attachments.items.length > 0) && !attachments.uploading;
   const submit = (): void => {
-    if (!text.trim()) return;
-    add.mutate({ projectId, text, scope }, { onSuccess: () => setText('') });
+    if (!ready) return;
+    add.mutate(
+      {
+        projectId,
+        text: text.trim() || 'Смотри вложения',
+        scope,
+        attachments: attachments.items.map(item => item.file),
+      },
+      {
+        onSuccess: () => {
+          setText('');
+          attachments.clear();
+        },
+      },
+    );
   };
   return (
     <section aria-labelledby={`${id}-title`}>
@@ -171,7 +192,16 @@ function NotesBox({ projectId }: { projectId: string }) {
                 <span className="mt-0.5 w-[150px] shrink-0 text-[12px] text-text-3">
                   {NOTE_SCOPE_LABELS[note.scope].label}
                 </span>
-                <p className="min-w-0 flex-1 whitespace-pre-wrap">{note.text}</p>
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <p className="whitespace-pre-wrap">{note.text}</p>
+                  {note.attachments.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {note.attachments.map(file => (
+                        <AttachmentChip key={file} projectId={projectId} file={file} />
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
                 <IconButton
                   icon={X}
                   label="Убрать указание"
@@ -182,19 +212,24 @@ function NotesBox({ projectId }: { projectId: string }) {
             ))}
           </ul>
         ) : null}
-        <Textarea
-          aria-label="Новое указание"
-          rows={2}
-          placeholder="Например: нагрузку не трогай, доделай окно гильдии"
-          value={text}
-          onChange={event => setText(event.target.value)}
-          onKeyDown={event => {
-            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) submit();
-          }}
-        />
-        <div className="flex items-center justify-end gap-2">
+        <AttachDropZone attachments={attachments}>
+          <Textarea
+            aria-label="Новое указание"
+            rows={2}
+            placeholder="Например: нагрузку не трогай, доделай окно гильдии. Скриншот — ⌘V или перетащи"
+            value={text}
+            onChange={event => setText(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) submit();
+            }}
+          />
+        </AttachDropZone>
+        <div className="flex items-start justify-end gap-2">
+          <div className="mr-auto">
+            <AttachBar projectId={projectId} attachments={attachments} />
+          </div>
           {add.error ? (
-            <span className="mr-auto text-[12.5px] text-fail">{errorText(add.error)}</span>
+            <span className="text-[12.5px] text-fail">{errorText(add.error)}</span>
           ) : null}
           <Select
             aria-label="Когда действует"
@@ -210,7 +245,7 @@ function NotesBox({ projectId }: { projectId: string }) {
           <Button
             size="sm"
             variant="primary"
-            disabled={!text.trim()}
+            disabled={!ready}
             busy={add.isPending}
             onClick={submit}>
             Добавить
