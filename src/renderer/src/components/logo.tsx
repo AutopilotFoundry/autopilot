@@ -1,4 +1,4 @@
-// Знак AutopIlot — буква A носом вверх, вместо перекладины второй шеврон набора высоты: цикл ведёт проект вверх
+// Знак Autopilot — буква A носом вверх, вместо перекладины второй шеврон набора высоты: цикл ведёт проект вверх
 // итерация за итерацией. Чёрный знак на огненной плитке, как на иконке приложения (resources/brand/autopilot-icon.svg)
 export function AutopilotMark({ size = 24 }: { size?: number }) {
   return (
@@ -16,13 +16,14 @@ export function AutopilotMark({ size = 24 }: { size?: number }) {
   );
 }
 
-// A и заглавная I выделены огненным цветом знака: в имени автопилота спрятан AI
+// A и i выделены огненным цветом знака: в имени автопилота спрятан AI. Буква i строчная,
+// чтобы имя читалось и искалось как обычное слово Autopilot, а не путалось с L
 export function AutopilotWordmark() {
   return (
     <span className="flex items-center gap-2.5">
       <AutopilotMark />
-      <span className="text-[15px] font-semibold tracking-[-0.01em]" aria-label="AutopIlot">
-        <span className="text-[#ff8a2a]">A</span>utop<span className="text-[#ff8a2a]">I</span>lot
+      <span className="text-[15px] font-semibold tracking-[-0.01em]" aria-label="Autopilot">
+        <span className="text-[#ff8a2a]">A</span>utop<span className="text-[#ff8a2a]">i</span>lot
       </span>
     </span>
   );

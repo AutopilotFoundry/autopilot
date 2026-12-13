@@ -31,7 +31,7 @@ export class MiniWindow {
       minWidth: 280,
       minHeight: 140,
       show: false,
-      title: 'AutopIlot',
+      title: 'Autopilot',
       backgroundColor: '#141414',
       alwaysOnTop,
       fullscreenable: false,

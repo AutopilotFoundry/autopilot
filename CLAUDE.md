@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-AutopIlot — настольное приложение (Electron, macOS, Windows, Linux) для автономного цикла разработки любым
+Autopilot — настольное приложение (Electron, macOS, Windows, Linux) для автономного цикла разработки любым
 CLI агентом: Claude Code, Codex или своей командой. Пульт заводит проекты,
 хранит их промпты и бэклог, запускает цикл «задача из бэклога → сессия агента → проверка репозиториев → починка →
 коммит или откат» и показывает его ход. Имя — автопилот разработки: цикл сам ведёт проект, пока человека нет. Перенос старого
@@ -33,7 +33,7 @@ bin/autopilot.mjs      # CLI: list, status, start, stop [--now|--revert], note [
   и порты — интерфейсы того, что сервису нужно снаружи), `infrastructure` (ORM-сущность → маппер → репозиторий,
   файлы, CLI). Модуль собирается функцией `create<Модуль>Module(deps)` в `<модуль>.module.ts`, наружу видно только
   то, что экспортирует его `index.ts`; другие модули импортируют из `modules/<модуль>`, не из глубины.
-  - `project` — проект и его `config.json`, файлы `.ai-loop`, разбор папки, `ProjectService`.
+  - `project` — проект и его `config.json`, файлы `.autopilot`, разбор папки, `ProjectService`.
   - `iteration` — итерация и её история.
   - `loop` — цикл. Агенты — адаптеры в `infrastructure/agents` (claude, codex, custom) за портом
     `AgentRegistryPort`; каждый пишет лог сессии в общем формате событий (`agent-log.ts`). Промпт идёт на stdin.
@@ -65,7 +65,7 @@ bin/autopilot.mjs      # CLI: list, status, start, stop [--now|--revert], note [
 
 - SQLite в userData (`autopilot.db`): проекты, итерации, журнал идущих запусков (`loop_runs`), настройки. Схема только
   миграциями TypeORM; колонки с явным типом (esbuild не пишет метаданные декораторов), имена snake_case.
-- Всё о проекте — в его папке `.ai-loop/`: `config.json`, промпты, backlog/done/blocked/decisions/analysis/failures,
+- Всё о проекте — в его папке `.autopilot/`: `config.json`, промпты, backlog/done/blocked/decisions/analysis/failures,
   `logs/loop.jsonl`, `logs/iteration-NNN[-fixK].jsonl`. Папка скрыта от git через `.git/info/exclude`.
 - Конфигурация и промпты перечитываются перед каждой итерацией. Их меняет только человек: правку агента сессия
   откатывает (`ProtectedFilesSnapshot`), правку через приложение принимает. Так же защищён `notes.json` — очередь
@@ -124,5 +124,5 @@ Finder открывает только папки подключённых пр�
 - Политики, мапперы и сервисы — классы. Правила и числа — в политиках и конфигурации, не в сервисах.
 - Запросы через TypeORM (find-опции, QueryBuilder); выражения SQL — только где ORM не может, с комментарием.
 - Новый вызов главного процесса: тип в `ApiContract`, обработчик со схемой в `ApiRouter`, хук в `lib/queries.ts`.
-- Работающий bash цикл Royalis не трогать: импорт только читает его папку, а AutopIlot не запускает проект, пока в его
+- Работающий bash цикл Royalis не трогать: импорт только читает его папку, а Autopilot не запускает проект, пока в его
   папке жив `loop.bash`.

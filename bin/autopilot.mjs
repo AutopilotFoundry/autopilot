@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// CLI AutopIlot: те же вызовы, что у окна, через сокет запущенного приложения
+// CLI Autopilot: те же вызовы, что у окна, через сокет запущенного приложения
 import { createConnection } from 'node:net';
 import { homedir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -9,8 +9,8 @@ import { existsSync } from 'node:fs';
 // Тот же адрес, что у приложения: именованный канал на Windows, файл в папке данных на macOS и Linux
 function socketPath() {
   if (process.platform === 'win32') return `\\\\.\\pipe\\autopilot-${userInfo().username}`;
-  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', 'AutopIlot', 'control.sock');
-  return join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'AutopIlot', 'control.sock');
+  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', 'Autopilot', 'control.sock');
+  return join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'Autopilot', 'control.sock');
 }
 
 const SOCKET = socketPath();
@@ -55,7 +55,7 @@ function request(channel, input) {
       if (reply.ok) resolveRequest(reply.value);
       else reject(new Error(reply.error.message));
     });
-    socket.on('error', () => reject(new Error('AutopIlot не запущен: открой приложение или выполни autopilot')));
+    socket.on('error', () => reject(new Error('Autopilot не запущен: открой приложение или выполни autopilot')));
   });
 }
 
@@ -84,8 +84,8 @@ function describe(project) {
 // Открыть приложение: установленное на macOS, иначе собранное из исходников рядом со скриптом
 async function openApp() {
   const local = resolve(new URL('..', import.meta.url).pathname);
-  if (process.platform === 'darwin' && existsSync('/Applications/AutopIlot.app')) {
-    spawn('open', ['-a', 'AutopIlot'], { detached: true, stdio: 'ignore' }).unref();
+  if (process.platform === 'darwin' && existsSync('/Applications/Autopilot.app')) {
+    spawn('open', ['-a', 'Autopilot'], { detached: true, stdio: 'ignore' }).unref();
     return;
   }
   spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'start'], { cwd: local, detached: true, stdio: 'ignore' }).unref();
