@@ -45,8 +45,8 @@ export class ClaudeRunner implements AgentRunnerPort {
       ...tools,
       ...request.addDirs.flatMap(dir => ['--add-dir', dir]),
       ...(request.subagents.length > 0 ? ['--agents', agentsJson(request.subagents)] : []),
-      ...(request.deniedPaths.length > 0
-        ? ['--disallowedTools', ...deniedRules(request.deniedPaths)]
+      ...(request.deniedPaths.length > 0 || request.deniedCommands.length > 0
+        ? ['--disallowedTools', ...deniedRules(request.deniedPaths), ...request.deniedCommands]
         : []),
       ...request.extraArgs,
     ];

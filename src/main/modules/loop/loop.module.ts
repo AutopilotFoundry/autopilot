@@ -26,6 +26,7 @@ import { CommandBanPolicy } from './domain/polices/command-ban.policy';
 import { CostAnomalyPolicy } from './domain/polices/cost-anomaly.policy';
 import { DocsUpkeepPolicy } from './domain/polices/docs-upkeep.policy';
 import { DurationAnomalyPolicy } from './domain/polices/duration-anomaly.policy';
+import { GitGuardPolicy } from './domain/polices/git-guard.policy';
 import { IterationOutcomePolicy } from './domain/polices/iteration-outcome.policy';
 import { LimitPolicy } from './domain/polices/limit.policy';
 import { RunBudgetPolicy } from './domain/polices/run-budget.policy';
@@ -73,6 +74,7 @@ export function createLoopModule(deps: LoopModuleDeps) {
       deps.openProject,
       rollback,
       new ProtectedPathsGuard(deps.git),
+      new GitGuardPolicy(),
     ),
     verification,
     rollback,

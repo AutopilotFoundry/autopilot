@@ -8,6 +8,7 @@ import type { Iteration } from '../../iteration';
 import { CONFIG_FILE_NAME, LOOP_FILE_NAMES, NOTES_FILE_NAME } from '../../project';
 import type { AgentProfile } from '../domain/polices/agent-profile.policy';
 import type { CommandBanPolicy } from '../domain/polices/command-ban.policy';
+import type { GitGuardPolicy } from '../domain/polices/git-guard.policy';
 import type { LimitPolicy } from '../domain/polices/limit.policy';
 
 import type { AgentRegistryPort, AgentRunnerPort } from './ports/agent-runner.port';
@@ -49,6 +50,7 @@ export class AgentSessionService {
     private readonly openProject: (projectId: string) => void,
     private readonly rollback: RollbackService,
     private readonly paths: ProtectedPathsGuard,
+    private readonly gitGuard: GitGuardPolicy,
   ) {}
 
   // Сессию ведёт первый агент очереди без лимита: основной, затем запасные по порядку. Лимит агента обрывает сессию,
@@ -157,6 +159,7 @@ export class AgentSessionService {
           effort,
           chrome: profile.chrome,
           subagents,
+          deniedCommands: this.gitGuard.claudeRules(config.loop),
           deniedPaths: config.protectedPaths.flatMap(item =>
             config.repos.map(repo => ({
               glob: `${project.repoDir(repo)}/${protectedGlob(item.pattern)}`,
@@ -307,9 +310,13 @@ export class AgentSessionService {
   // Запрещённая команда: сессия останавливается вместе с командой и продолжается с объяснением запрета
   private enforceBans(context: RunContext, event: AgentEvent): void {
     if (event.kind !== 'tool') return;
-    const pattern = this.bans.match(event.text, context.project.config.loop.bannedCommands);
+    const loop = context.project.config.loop;
+    const git = this.bans.match(event.text, this.gitGuard.patterns(loop));
+    const pattern = git ?? this.bans.match(event.text, loop.bannedCommands);
     if (pattern === null) return;
-    const steer = `Команда «${event.text}» запрещена правилом проекта (шаблон \`${pattern}\`) и остановлена. Не запускай её и похожие на неё, продолжи задачу без неё.`;
+    const steer = git
+      ? `Команда «${event.text}» остановлена: пушить и вливать в основные ветки в этом проекте решает человек. Не делай этого ни этой командой, ни другой. Коммить в текущую ветку и продолжай задачу.`
+      : `Команда «${event.text}» запрещена правилом проекта (шаблон \`${pattern}\`) и остановлена. Не запускай её и похожие на неё, продолжи задачу без неё.`;
     if (context.steer({ text: steer, mode: 'continue' }))
       void context.log('warn', `Запрещённая команда остановлена: ${event.text}`);
   }
