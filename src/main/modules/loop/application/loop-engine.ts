@@ -1,3 +1,4 @@
+import { agentChain } from '@shared/project-config';
 import type { LoopStatus, StopMode } from '@shared/loop';
 
 import type { Notifier, PowerSource, SleepGuard } from '../../../platform/desktop/desktop';
@@ -133,9 +134,12 @@ export class LoopEngine {
     }
     const foreign = await this.deps.foreignLoops.find(project.rootDir);
     if (foreign) throw new DomainError('foreign-loop', `В проекте уже работает другой цикл: ${foreign}. Два цикла помешают друг другу`);
-    const agent = this.deps.agents.runnerFor(project.config.agent);
-    if (!(await agent.version())) {
-      throw new DomainError('agent-missing', `${agent.label} не найден: проверь путь к CLI в настройках приложения или проекта`);
+    // Запасной агент, которого нет на машине, обнаружился бы только ночью на лимите: проверяем всю очередь сразу
+    const runners = agentChain(project.config).map((setup) => this.deps.agents.runnerFor(setup));
+    const versions = await Promise.all(runners.map((runner) => runner.version()));
+    const missing = runners.filter((_, index) => !versions[index]).map((runner) => runner.label);
+    if (missing.length > 0) {
+      throw new DomainError('agent-missing', `Не найден ${missing.join(', ')}: проверь путь к CLI в настройках приложения или проекта`);
     }
   }
 

@@ -4,7 +4,7 @@ import { parseBacklog } from '@shared/backlog';
 import { DomainError } from '../../../shared/domain-error';
 import type { Clock } from '../../../shared/clock';
 import type { IterationRepositoryPort } from '../../iteration';
-import type { AgentRegistryPort } from '../../loop';
+import type { AgentCompletionService } from '../../loop';
 import type { LoopFilesPort, Project, ProjectService } from '../../project';
 import type { ReportBuilder } from '../domain/report-builder';
 import type { ReportDigest } from '../domain/report-digest';
@@ -20,7 +20,7 @@ export class ReportService {
     private readonly files: LoopFilesPort,
     private readonly iterations: IterationRepositoryPort,
     private readonly store: ReportStorePort,
-    private readonly agents: AgentRegistryPort,
+    private readonly completions: AgentCompletionService,
     private readonly ranges: ReportRangePolicy,
     private readonly builder: ReportBuilder,
     private readonly digest: ReportDigest,
@@ -44,15 +44,8 @@ export class ReportService {
     const hash = this.digest.hash(project.id, report, config.models.summary.model);
     const cached = await this.store.findSummary(hash);
     if (cached) return { ...report, summary: cached };
-    const agent = this.agents.runnerFor(config.agent);
-    const result = await agent.complete({
-      prompt: this.digest.prompt(digestText),
-      model: config.models.summary.model,
-      effort: config.models.summary.effort,
-      cwd: project.rootDir,
-    });
-    if (!result.text) throw new DomainError('report-summary-empty', `${agent.label} не ответил: проверь модель профиля «Отчёт»`);
-    const summary = { text: result.text, model: config.models.summary.model, createdAt: this.clock.now().toISOString(), costUsd: result.costUsd };
+    const result = await this.completions.complete(config, 'summary', { prompt: this.digest.prompt(digestText), cwd: project.rootDir });
+    const summary = { text: result.text, model: result.model, createdAt: this.clock.now().toISOString(), costUsd: result.costUsd };
     await this.store.saveSummary(project.id, hash, summary);
     return { ...report, summary };
   }

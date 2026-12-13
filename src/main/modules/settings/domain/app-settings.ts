@@ -21,6 +21,8 @@ export const appSettingsSchema = z.object({
   }),
   miniWindow: z.object({ enabled: z.boolean(), alwaysOnTop: z.boolean() }),
   onboarded: z.boolean(),
+  // Закрытые подсказки первой настройки: закрытая больше не показывается, сброс в настройках возвращает все
+  dismissedHints: z.array(z.string().trim().min(1).max(64)).max(200),
 });
 
 export type StoredAppSettings = z.infer<typeof appSettingsSchema>;
@@ -35,6 +37,7 @@ export const DEFAULT_APP_SETTINGS: StoredAppSettings = {
   digest: { enabled: false, time: '09:00', withSummary: false, telegramChatId: null, webhookUrl: null },
   miniWindow: { enabled: false, alwaysOnTop: true },
   onboarded: false,
+  dismissedHints: [],
 };
 
 // Сохранённые настройки любой прошлой версии: неизвестное отбрасывается, недостающее берётся по умолчанию.

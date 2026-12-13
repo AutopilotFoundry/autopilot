@@ -18,7 +18,7 @@ import type { TaskBlockPolicy } from '../domain/polices/task-block.policy';
 import type { CostAnomalyPolicy } from '../domain/polices/cost-anomaly.policy';
 import type { DocsUpkeepPolicy } from '../domain/polices/docs-upkeep.policy';
 import type { AgentSessionService } from './agent-session.service';
-import type { AgentRegistryPort } from './ports/agent-runner.port';
+import type { AgentCompletionService } from './agent-completion.service';
 import { docsUpkeepAddendum, focusAddendum, notesAddendum, PLAN_ONLY_ADDENDUM } from './prompt-renderer';
 import type { PromptRenderer } from './prompt-renderer';
 import type { RollbackService } from './rollback.service';
@@ -41,7 +41,7 @@ export interface IterationRunnerDeps {
   costs: CostAnomalyPolicy;
   durations: DurationAnomalyPolicy;
   backlogReview: BacklogReviewPolicy;
-  agents: AgentRegistryPort;
+  completions: AgentCompletionService;
   docs: DocsUpkeepPolicy;
   settings: SettingsRepository;
   notifier: Notifier;
@@ -295,10 +295,8 @@ export class IterationRunner {
       banned: TASK_FOCUS_KINDS.filter((kind) => !project.config.focus.includes(kind)).map((kind) => TASK_FOCUS_LABELS[kind].prompt),
     };
     if (!this.deps.backlogReview.hasRules(settings, focus.banned.length > 0, blocked)) return;
-    const profile = project.config.models.summary;
-    const answer = await this.deps.agents
-      .runnerFor(project.config.agent)
-      .complete({ prompt: this.deps.backlogReview.prompt(tasks, settings, focus, blocked), model: profile.model, effort: profile.effort, cwd: project.rootDir })
+    const answer = await this.deps.completions
+      .complete(project.config, 'summary', { prompt: this.deps.backlogReview.prompt(tasks, settings, focus, blocked), cwd: project.rootDir })
       .catch((error: unknown) => {
         void context.log('warn', `Проверка бэклога не удалась: ${error instanceof Error ? error.message : String(error)}`);
         return null;

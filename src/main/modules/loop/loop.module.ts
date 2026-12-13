@@ -9,6 +9,7 @@ import type { IterationModule } from '../iteration';
 import type { ProjectModule } from '../project';
 import type { SettingsRepository } from '../settings';
 import { AgentSessionService } from './application/agent-session.service';
+import { AgentCompletionService } from './application/agent-completion.service';
 import { IterationRunner } from './application/iteration-runner.service';
 import { LoopSupervisor } from './application/loop-supervisor';
 import { PromptRenderer } from './application/prompt-renderer';
@@ -52,6 +53,8 @@ export interface LoopModuleDeps {
 // Сборка цикла: политики, сервисы и адаптеры. Наружу выходят супервизор и агенты (их версии видны в настройках)
 export function createLoopModule(deps: LoopModuleDeps) {
   const agents = new AgentRegistry(deps.processes, deps.settings);
+  const limits = new LimitPolicy();
+  const completions = new AgentCompletionService(agents, limits);
   const branches = new BranchPolicy();
   const verification = new VerificationService(deps.git, deps.processes);
   const rollback = new RollbackService(deps.git, deps.processes, branches);
@@ -59,7 +62,7 @@ export function createLoopModule(deps: LoopModuleDeps) {
     iterations: deps.iterations.repository,
     files: deps.projects.files,
     git: deps.git,
-    sessions: new AgentSessionService(agents, new LimitPolicy(), new CommandBanPolicy(), deps.bus, deps.notifier, deps.openProject),
+    sessions: new AgentSessionService(agents, limits, new CommandBanPolicy(), deps.bus, deps.notifier, deps.openProject),
     verification,
     rollback,
     prompts: new PromptRenderer(),
@@ -70,7 +73,7 @@ export function createLoopModule(deps: LoopModuleDeps) {
     costs: new CostAnomalyPolicy(),
     durations: new DurationAnomalyPolicy(),
     backlogReview: new BacklogReviewPolicy(),
-    agents,
+    completions,
     docs: new DocsUpkeepPolicy(),
     settings: deps.settings,
     notifier: deps.notifier,
@@ -105,7 +108,7 @@ export function createLoopModule(deps: LoopModuleDeps) {
     },
   });
   const review = new ReviewService(deps.projects.service, deps.iterations.repository, deps.git, () => supervisor, deps.clock);
-  return { supervisor, agents, review };
+  return { supervisor, agents, completions, review };
 }
 
 export type LoopModule = ReturnType<typeof createLoopModule>;

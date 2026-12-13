@@ -1,5 +1,5 @@
 import type { AgentEvent } from '@shared/loop';
-import type { ProjectConfig } from '@shared/project-config';
+import type { AgentSetup, ProjectConfig } from '@shared/project-config';
 
 export interface AgentSessionRequest {
   cwd: string;
@@ -59,11 +59,9 @@ export interface CompletionResult {
   costUsd: number | null;
 }
 
-// Выбор агента по конфигурации проекта
+// Выбор агента по конфигурации проекта: основного или запасного
 export interface AgentRegistryPort {
-  runnerFor(agent: ProjectConfig['agent']): AgentRunnerPort;
-  // Встроенный агент по имени: запасной при лимите основного
-  builtIn(provider: 'claude' | 'codex'): AgentRunnerPort;
+  runnerFor(agent: Pick<AgentSetup, 'provider' | 'custom'>): AgentRunnerPort;
   // Имя исполняемого файла агента проекта: осиротевший процесс добивается, только если его команда с ним совпадает
   binaryName(agent: ProjectConfig['agent']): string;
 }

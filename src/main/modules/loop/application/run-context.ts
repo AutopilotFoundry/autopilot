@@ -50,19 +50,21 @@ export class RunContext {
     private readonly deps: RunContextDeps,
   ) {}
 
-  // До какого момента основной агент считается упёршимся в лимит: сессии идут на запасного
-  private primaryLimitedUntil: number | null = null;
+  // До какого момента агент очереди (0 — основной, дальше запасные) считается упёршимся в лимит: сессии идут дальше по очереди
+  private readonly limitedUntil = new Map<number, number>();
 
-  public primaryLimited(): boolean {
-    return this.primaryLimitedUntil !== null && Date.now() < this.primaryLimitedUntil;
+  public agentLimited(index: number): boolean {
+    const until = this.limitedUntil.get(index);
+    return until !== undefined && Date.now() < until;
   }
 
-  public markPrimaryLimited(forMs: number): void {
-    this.primaryLimitedUntil = Date.now() + forMs;
+  // forMs null — до конца запуска или до сброса лимита у всей очереди
+  public markAgentLimited(index: number, forMs: number | null): void {
+    this.limitedUntil.set(index, forMs === null ? Number.POSITIVE_INFINITY : Date.now() + forMs);
   }
 
-  public clearPrimaryLimit(): void {
-    this.primaryLimitedUntil = null;
+  public clearAgentLimits(): void {
+    this.limitedUntil.clear();
   }
 
   public get signal(): AbortSignal {

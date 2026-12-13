@@ -83,6 +83,12 @@ export const backlogReviewSchema = z
   .default({ enabled: false, action: 'block', checkFocus: true, checkBlocked: true, rules: '' });
 export type BacklogReviewSettings = z.infer<typeof backlogReviewSchema>;
 
+// Префикс веток запуска, пока проект не задал свой
+export const BRANCH_PREFIX = 'autopilot';
+
+export const LIMIT_RETURN_MODES = ['probe', 'stay'] as const;
+export type LimitReturnMode = (typeof LIMIT_RETURN_MODES)[number];
+
 export const loopSettingsSchema = z.object({
   iterationTimeoutMin: z.number().int().min(5).max(24 * 60),
   maxConsecutiveFails: z.number().int().min(1).max(100),
@@ -90,7 +96,7 @@ export const loopSettingsSchema = z.object({
   idlePauseMin: z.number().int().min(0).max(24 * 60),
   failPauseSec: z.number().int().min(0).max(3600),
   limitProbeMin: z.number().int().min(1).max(24 * 60),
-  branchPrefix: z.string().trim().min(1).regex(/^[\w./-]+$/),
+  branchPrefix: z.string().trim().min(1).regex(/^[\w./-]+$/).default(BRANCH_PREFIX),
   newBranchPerRun: z.boolean(),
   preventSleep: z.boolean(),
   autoCompactTokens: z.number().int().min(20_000).max(1_000_000),
@@ -100,6 +106,9 @@ export const loopSettingsSchema = z.object({
   maxCostPerRunUsd: z.number().min(0).max(100_000).default(0),
   // Лимит подписки без запасного агента (или у обоих): true — завершить запуск, false — ждать сброса
   stopOnLimit: z.boolean().default(false),
+  // Когда агент очереди упёрся в лимит и работу взял следующий: probe — пробовать его снова раз в limitProbeMin,
+  // stay — не возвращаться к нему до конца запуска (не тратить сессии на проверку сброса)
+  limitReturn: z.enum(LIMIT_RETURN_MODES).default('probe'),
   // Потолок расхода одной сессии агента (Claude Code останавливает сессию сам); 0 — без потолка
   maxSessionCostUsd: z.number().min(0).max(10_000).default(0),
   // Задача, откатившаяся столько раз подряд, помечается заблокированной, и цикл берёт следующую: не жжём токены
@@ -162,13 +171,51 @@ export const customAgentSchema = z.object({
 });
 export type CustomAgent = z.infer<typeof customAgentSchema>;
 
-// Запасной агент: подменяет основного, пока у того действует лимит подписки
-export const fallbackAgentSchema = z.object({
-  provider: z.enum(['claude', 'codex']),
-  model: z.string().trim().min(1),
-  effort: effortSchema,
+export const modelProfilesSchema = z.object({
+  task: modelProfileSchema,
+  simple: modelProfileSchema,
+  plan: modelProfileSchema,
+  fix: modelProfileSchema,
+  // Пересказ отчёта: короткий ответ без инструментов, хватает самой дешёвой модели
+  summary: modelProfileSchema.default({ model: 'haiku', effort: 'low' }),
 });
-export type FallbackAgent = z.infer<typeof fallbackAgentSchema>;
+export type ModelProfiles = z.infer<typeof modelProfilesSchema>;
+
+// Запасной агент: подменяет предыдущего в очереди, пока у того действует лимит подписки. У него свои модели по профилям,
+// поэтому метки задач выбирают профиль у любого из двух агентов, и свои аргументы: флаги одного CLI другой не поймёт
+const fallbackAgentObject = z.object({
+  provider: agentProviderSchema,
+  custom: customAgentSchema.nullable().default(null),
+  models: modelProfilesSchema,
+  extraArgs: z.array(z.string()).default([]),
+});
+
+// Прежний вид { provider, model, effort } с одной моделью на все сессии читается как одинаковые профили
+export const fallbackAgentSchema = z.preprocess((value) => {
+  if (typeof value !== 'object' || value === null || 'models' in value) return value;
+  const legacy = z.object({ provider: z.enum(['claude', 'codex']), model: z.string(), effort: effortSchema }).safeParse(value);
+  if (!legacy.success) return value;
+  const profile = { model: legacy.data.model, effort: legacy.data.effort };
+  return { provider: legacy.data.provider, models: { task: profile, simple: profile, plan: profile, fix: profile, summary: profile } };
+}, fallbackAgentObject);
+export type FallbackAgent = z.infer<typeof fallbackAgentObject>;
+
+// Агент, который ведёт сессию: основной из корня конфигурации или запасной
+export interface AgentSetup {
+  provider: AgentProvider;
+  custom: CustomAgent | null;
+  models: ModelProfiles;
+  extraArgs: string[];
+}
+
+export function primaryAgent(config: ProjectConfig): AgentSetup {
+  return { provider: config.agent.provider, custom: config.agent.custom, models: config.models, extraArgs: config.agent.extraArgs };
+}
+
+// Очередь агентов по порядку подмены: основной, затем запасные
+export function agentChain(config: ProjectConfig): AgentSetup[] {
+  return [primaryAgent(config), ...config.agent.fallbacks];
+}
 
 export const projectConfigSchema = z.object({
   version: z.literal(1),
@@ -178,14 +225,7 @@ export const projectConfigSchema = z.object({
   // Рабочая папка агента относительно корня; остальные репозитории подключаются через --add-dir
   workDir: z.string().trim().min(1),
   repos: z.array(repoConfigSchema).min(1),
-  models: z.object({
-    task: modelProfileSchema,
-    simple: modelProfileSchema,
-    plan: modelProfileSchema,
-    fix: modelProfileSchema,
-    // Пересказ отчёта: короткий ответ без инструментов, хватает самой дешёвой модели
-    summary: modelProfileSchema.default({ model: 'haiku', effort: 'low' }),
-  }),
+  models: modelProfilesSchema,
   tagRules: z.array(tagRuleSchema),
   // Свои подстановки для промптов: {{имя}} заменяется значением. Встроенные имена ({{repos}} и др.) не перекрываются
   // Документ проекта, который агент время от времени сверяет с кодом: архитектура, команды, правила.
@@ -200,14 +240,23 @@ export const projectConfigSchema = z.object({
   focus: z.array(z.enum(TASK_FOCUS_KINDS)).min(1).default([...TASK_FOCUS_KINDS]),
   variables: z.record(z.string().regex(/^[a-zA-Z][\w]*$/, 'Имя: латиница, цифры и подчёркивание'), z.string()).default({}),
   loop: loopSettingsSchema,
-  agent: z.object({
-    // По умолчанию Claude: config.json, записанные до выбора агента, читаются как раньше
-    provider: agentProviderSchema.default('claude'),
-    custom: customAgentSchema.nullable().default(null),
-    fallback: fallbackAgentSchema.nullable().default(null),
-    env: z.record(z.string()),
-    extraArgs: z.array(z.string()),
-  }),
+  agent: z.preprocess(
+    // Прежний единственный запасной агент (поле fallback) становится первым в очереди
+    (value) => {
+      if (typeof value !== 'object' || value === null || 'fallbacks' in value || !('fallback' in value)) return value;
+      const { fallback, ...rest } = value;
+      return { ...rest, fallbacks: fallback ? [fallback] : [] };
+    },
+    z.object({
+      // По умолчанию Claude: config.json, записанные до выбора агента, читаются как раньше
+      provider: agentProviderSchema.default('claude'),
+      custom: customAgentSchema.nullable().default(null),
+      // Очередь запасных: при лимите сессия переходит к следующему агенту без лимита
+      fallbacks: z.array(fallbackAgentSchema).default([]),
+      env: z.record(z.string()),
+      extraArgs: z.array(z.string()),
+    }),
+  ),
 });
 export type ProjectConfig = z.infer<typeof projectConfigSchema>;
 
@@ -218,13 +267,14 @@ export const DEFAULT_LOOP_SETTINGS: LoopSettings = {
   idlePauseMin: 15,
   failPauseSec: 60,
   limitProbeMin: 30,
-  branchPrefix: 'night',
+  branchPrefix: BRANCH_PREFIX,
   newBranchPerRun: true,
   preventSleep: true,
   autoCompactTokens: 200_000,
   maxIterationsPerRun: 0,
   maxCostPerRunUsd: 0,
   stopOnLimit: false,
+  limitReturn: 'probe',
   maxSessionCostUsd: 0,
   maxTaskRollbacks: 2,
   schedule: { enabled: false, from: '23:00', to: '08:00', days: [0, 1, 2, 3, 4, 5, 6] },
