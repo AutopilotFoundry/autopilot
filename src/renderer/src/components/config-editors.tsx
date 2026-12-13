@@ -1984,3 +1984,84 @@ export function SubagentsEditor({ config, patch }: { config: ProjectConfig; patc
     </div>
   );
 }
+
+const PROTECTED_SUGGESTIONS = ['.env*', 'migrations/**', '*.pem', 'secrets/**'];
+
+// Запретные пути проекта: правку любым агентом сторож отменит после сессии; Claude получает запрет заранее
+export function ProtectedPathsEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
+  const id = useId();
+  const items = config.protectedPaths;
+  const set = (protectedPaths: ProjectConfig['protectedPaths']): void =>
+    patch(current => ({ ...current, protectedPaths }));
+  const add = (pattern: string): void => {
+    if (items.some(item => item.pattern === pattern)) return;
+    set([...items, { pattern, access: 'write' }]);
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-[12.5px] leading-relaxed text-text-3">
+        Правило действует для всех агентов очереди: правку запретного файла — инструментом, командой
+        оболочки или коммитом — цикл отменит после сессии и сообщит в журнал. Claude Code получает
+        запрет ещё и заранее. Запрет чтения заранее работает только у Claude, остальным агентам он
+        передаётся в промпте.
+      </p>
+      {items.map((item, index) => (
+        <div key={index} className="grid grid-cols-[minmax(0,1fr)_220px_auto] items-center gap-3">
+          <Input
+            aria-label={`Путь ${index + 1}`}
+            className="font-mono text-[13px]"
+            value={item.pattern}
+            placeholder=".env*"
+            onChange={event =>
+              set(
+                items.map((other, i) =>
+                  i === index ? { ...other, pattern: event.target.value } : other,
+                ),
+              )
+            }
+          />
+          <Select
+            aria-label={`Запрет для ${item.pattern}`}
+            value={item.access}
+            onChange={event => {
+              const access = event.target.value === 'all' ? 'all' : 'write';
+              set(items.map((other, i) => (i === index ? { ...other, access } : other)));
+            }}>
+            <option value="write">не менять</option>
+            <option value="all">не трогать вообще (и не читать)</option>
+          </Select>
+          <IconButton
+            icon={Trash2}
+            label={`Убрать запрет ${item.pattern}`}
+            className="hover:text-fail"
+            onClick={() => set(items.filter((_, i) => i !== index))}
+          />
+        </div>
+      ))}
+      <div className="flex flex-wrap items-center gap-2" id={id}>
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={Plus}
+          onClick={() => set([...items, { pattern: '', access: 'write' }])}>
+          Добавить путь
+        </Button>
+        {PROTECTED_SUGGESTIONS.filter(pattern => !items.some(item => item.pattern === pattern)).map(
+          pattern => (
+            <button
+              key={pattern}
+              type="button"
+              onClick={() => add(pattern)}
+              className="rounded border border-line px-2 py-0.5 font-mono text-[12px] text-text-2 hover:border-line-strong hover:text-text">
+              + {pattern}
+            </button>
+          ),
+        )}
+      </div>
+      <p className="text-[12px] text-text-3">
+        Путь от корня каждого репозитория, шаблоны * и **. Без слэша — в любой папке: .env* закроет
+        все .env файлы.
+      </p>
+    </div>
+  );
+}

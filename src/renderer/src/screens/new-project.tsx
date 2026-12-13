@@ -47,6 +47,7 @@ function configFor(inspection: FolderInspection): ProjectConfig {
     models: DEFAULT_MODELS,
     tagRules: DEFAULT_TAG_RULES,
     subagents: [],
+    protectedPaths: [],
     docs: DEFAULT_DOCS,
     focus: [...TASK_FOCUS_KINDS],
     variables: {},
