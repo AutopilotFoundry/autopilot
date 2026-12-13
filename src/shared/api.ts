@@ -1,0 +1,233 @@
+import type { Check, ProjectConfig } from './project-config';
+import type { ProjectReport, ReportRange } from './report';
+import type {
+  AgentEvent,
+  AgentNote,
+  NoteScope,
+  IterationRecord,
+  LoopEvent,
+  LoopFileKey,
+  LoopLogLine,
+  LoopStatus,
+  StopMode,
+} from './loop';
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  rootDir: string;
+  status: LoopStatus;
+  lastIteration: IterationRecord | null;
+  openTasks: number;
+  nextTask: string | null;
+  configError: string | null;
+}
+
+export interface ProjectDetails extends ProjectSummary {
+  config: ProjectConfig | null;
+  loopDir: string;
+}
+
+export interface FolderInspection {
+  path: string;
+  exists: boolean;
+  isGitRepo: boolean;
+  hasLoopConfig: boolean;
+  // Git репозитории в самой папке и на один уровень ниже
+  repos: DetectedRepo[];
+}
+
+export interface DetectedRepo {
+  name: string;
+  path: string;
+  hasPackageJson: boolean;
+  scripts: string[];
+  hasTsconfig: boolean;
+  hasEslint: boolean;
+  suggestedKind: 'app' | 'lib';
+  suggestedChecks: Check[];
+  suggestedRebuild: string | null;
+}
+
+export interface CreateProjectInput {
+  rootDir: string;
+  config: ProjectConfig;
+  prompt: string;
+  fixPrompt: string;
+  backlog: string;
+}
+
+export interface LegacyImportPreview {
+  sourceDir: string;
+  rootDir: string;
+  config: ProjectConfig;
+  files: Partial<Record<LoopFileKey, string>>;
+  iterations: number;
+  warnings: string[];
+}
+
+export interface StatsSummary {
+  iterations: number;
+  committed: number;
+  rolledBack: number;
+  empty: number;
+  costUsd: number;
+  commits: number;
+}
+
+// Ежедневная сводка вне приложения. Токен бота хранится отдельно, зашифрованным системой
+export interface DigestSettings {
+  enabled: boolean;
+  time: string;
+  withSummary: boolean;
+  telegramChatId: string | null;
+  webhookUrl: string | null;
+}
+
+export interface AppSettings {
+  // Путь или имя в PATH для каждого встроенного агента; свой CLI указывается в проекте
+  agentPaths: { claude: string; codex: string };
+  notifyOnFailure: boolean;
+  notifyOnStop: boolean;
+  // В конце запуска — уведомление с короткой сводкой (без модели, бесплатно)
+  notifyRunReport: boolean;
+  keepRunningInTray: boolean;
+  theme: 'system' | 'light' | 'dark';
+  digest: DigestSettings;
+  // Задан ли токен Telegram бота; сам токен в окно не отдаётся
+  telegramTokenSet: boolean;
+  miniWindow: { enabled: boolean; alwaysOnTop: boolean };
+  // Онбординг первого запуска пройден
+  onboarded: boolean;
+}
+
+export interface AgentAvailability {
+  provider: 'claude' | 'codex';
+  version: string | null;
+}
+
+export interface EnvironmentInfo {
+  agents: AgentAvailability[];
+  gitVersion: string | null;
+  shellPath: string;
+  platform: AppPlatform | 'other';
+}
+
+// Все вызовы интерфейса к главному процессу: имя канала → аргумент и ответ
+export interface ApiContract {
+  'projects.list': { input: null; output: ProjectSummary[] };
+  'projects.get': { input: { projectId: string }; output: ProjectDetails };
+  'projects.inspectFolder': { input: { path: string }; output: FolderInspection };
+  'projects.create': { input: CreateProjectInput; output: ProjectSummary };
+  'projects.attach': { input: { rootDir: string }; output: ProjectSummary };
+  'projects.updateConfig': { input: { projectId: string; config: ProjectConfig }; output: ProjectDetails };
+  // purge: вместе с проектом в корзину уходит его папка .ai-loop
+  'projects.remove': { input: { projectId: string; purge: boolean }; output: null };
+  'projects.previewLegacy': { input: { sourceDir: string; rootDir: string }; output: LegacyImportPreview };
+  'projects.importLegacy': { input: { sourceDir: string; rootDir: string }; output: ProjectSummary };
+  'projects.defaultPrompts': { input: null; output: { prompt: string; fixPrompt: string; backlog: string } };
+  'loop.start': { input: { projectId: string; allowDirty: boolean }; output: LoopStatus };
+  'loop.stop': { input: { projectId: string; mode: StopMode }; output: LoopStatus };
+  'loop.cancelStop': { input: { projectId: string }; output: LoopStatus };
+  'loop.skipPause': { input: { projectId: string }; output: LoopStatus };
+  'loop.planOnce': { input: { projectId: string; allowDirty: boolean }; output: LoopStatus };
+  'loop.abortIteration': { input: { projectId: string }; output: LoopStatus };
+  // Поправить агента на ходу: сессия останавливается и продолжается с указанием человека
+  'loop.steer': { input: { projectId: string; text: string }; output: LoopStatus };
+  'notes.list': { input: { projectId: string }; output: AgentNote[] };
+  'notes.add': { input: { projectId: string; text: string; scope: NoteScope }; output: AgentNote[] };
+  'notes.remove': { input: { projectId: string; noteId: string }; output: AgentNote[] };
+  'loop.log': { input: { projectId: string; limit: number }; output: LoopLogLine[] };
+  'loop.workingTree': { input: { projectId: string }; output: RepoTreeState[] };
+  'loop.discardDirty': { input: { projectId: string }; output: RepoTreeState[] };
+  'iterations.list': { input: { projectId: string; limit: number; before: number | null }; output: IterationRecord[] };
+  'iterations.events': { input: { iterationId: string }; output: AgentEvent[] };
+  'iterations.stats': { input: { projectId: string; sinceHours: number | null }; output: StatsSummary };
+  'files.read': { input: { projectId: string; key: LoopFileKey }; output: { content: string; mtimeMs: number | null } };
+  'files.write': {
+    input: { projectId: string; key: LoopFileKey; content: string; baseMtimeMs: number | null };
+    output: { mtimeMs: number };
+  };
+  'reports.build': { input: { projectId: string; range: ReportRange }; output: ProjectReport };
+  'reports.summarize': { input: { projectId: string; range: ReportRange }; output: ProjectReport };
+  'reports.markSeen': { input: { projectId: string; to: string }; output: null };
+  'iterations.diff': { input: { iterationId: string }; output: IterationDiff[] };
+  'iterations.patch': { input: { iterationId: string; sha: string }; output: { patch: string; truncated: boolean } };
+  'iterations.review': {
+    input: { iterationId: string; decision: 'accepted' | 'changes' | 'reverted' | 'resume-failed'; comment: string | null };
+    output: { record: IterationRecord; note: string };
+  };
+  'files.stats': { input: { projectId: string }; output: PromptStats };
+  'files.compact': { input: { projectId: string; key: 'decisions' | 'analysis' }; output: { before: number; after: number; backup: string } };
+  'analytics.project': { input: { projectId: string; days: number }; output: ProjectAnalytics };
+  'app.setTelegramToken': { input: { token: string | null }; output: AppSettings };
+  'app.sendDigestNow': { input: null; output: { sent: number } };
+  'app.toggleMini': { input: null; output: null };
+  'app.openDataFolder': { input: null; output: null };
+  'app.settings': { input: null; output: AppSettings };
+  'app.updateSettings': { input: AppSettings; output: AppSettings };
+  'app.environment': { input: null; output: EnvironmentInfo };
+  'app.pickFolder': { input: { title: string }; output: string | null };
+  'app.openPath': { input: { path: string }; output: null };
+}
+
+// Изменения итерации по репозиториям: статистика git, без самого текста правок — он открывается в git
+export interface IterationDiff {
+  repo: string;
+  sha: string;
+  subject: string;
+  files: { path: string; added: number; removed: number }[];
+}
+
+// Размер того, что агент читает каждую итерацию: промпт и файлы памяти цикла, в примерных токенах
+export interface PromptStats {
+  promptTokens: number;
+  files: { key: string; chars: number; tokens: number; heavy: boolean }[];
+}
+
+export interface WeekStats {
+  week: string;
+  iterations: number;
+  committed: number;
+  rolledBack: number;
+  costUsd: number;
+}
+
+export interface ProjectAnalytics {
+  days: number;
+  weeks: WeekStats[];
+  costPerDoneTask: number | null;
+  medianIterationMs: number | null;
+  rollbackRate: number;
+  failingChecks: { check: string; count: number }[];
+  repos: { repo: string; commits: number }[];
+  expensive: { number: number; task: string | null; costUsd: number }[];
+  unreviewed: number;
+}
+
+export interface RepoTreeState {
+  repo: string;
+  branch: string | null;
+  dirty: string[];
+}
+
+export type ApiChannel = keyof ApiContract;
+export type ApiInput<C extends ApiChannel> = ApiContract[C]['input'];
+export type ApiOutput<C extends ApiChannel> = ApiContract[C]['output'];
+
+// Ошибка, которую главный процесс отдаёт интерфейсу как есть: текст рассчитан на человека
+export interface ApiErrorPayload {
+  code: string;
+  message: string;
+}
+
+export type ApiResult<T> = { ok: true; value: T } | { ok: false; error: ApiErrorPayload };
+
+export type AppPlatform = 'darwin' | 'win32' | 'linux';
+
+export interface RendererBridge {
+  // Платформа нужна окну для раскладки (кнопки окна macOS) и модификатора горячих клавиш
+  platform: AppPlatform;
+  invoke<C extends ApiChannel>(channel: C, input: ApiInput<C>): Promise<ApiResult<ApiOutput<C>>>;
+  subscribe(listener: (event: LoopEvent) => void): () => void;
+}

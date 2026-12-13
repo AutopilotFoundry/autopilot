@@ -1,0 +1,152 @@
+import { z } from 'zod';
+
+// Состояние цикла одного проекта, как его видит интерфейс
+export const LOOP_PHASES = [
+  'stopped',
+  'starting',
+  'working',
+  'verifying',
+  'fixing',
+  'rolling-back',
+  'idle-pause',
+  'fail-pause',
+  'waiting-limit',
+  'waiting-schedule',
+  'waiting-power',
+  'stopping',
+] as const;
+export type LoopPhase = (typeof LOOP_PHASES)[number];
+
+export interface LoopStatus {
+  projectId: string;
+  phase: LoopPhase;
+  // Мягкий стоп запрошен: текущая итерация доработает и цикл выйдет
+  stopRequested: boolean;
+  iteration: number | null;
+  task: string | null;
+  branch: string | null;
+  consecutiveFails: number;
+  // Когда закончится пауза или ожидание лимита
+  resumeAt: string | null;
+  startedAt: string | null;
+  message: string | null;
+  // Что агент выполняет сейчас: последний начатый и ещё не завершённый вызов инструмента
+  activeTool: ActiveTool | null;
+}
+
+export interface ActiveTool {
+  tool: string;
+  text: string;
+  since: string;
+}
+
+// Указания человека агенту: разовое следующей итерации, постоянное до отмены, только при планировании
+export const NOTE_SCOPES = ['next', 'always', 'plan'] as const;
+export type NoteScope = (typeof NOTE_SCOPES)[number];
+export const noteScopeSchema = z.enum(NOTE_SCOPES);
+
+export const agentNoteSchema = z.object({
+  id: z.string().min(1),
+  text: z.string().trim().min(1).max(4000),
+  scope: noteScopeSchema,
+  createdAt: z.string(),
+});
+export type AgentNote = z.infer<typeof agentNoteSchema>;
+
+export const ITERATION_OUTCOMES = [
+  'running',
+  'committed',
+  'backlog-updated',
+  'empty',
+  'rolled-back',
+  'interrupted',
+] as const;
+export type IterationOutcome = (typeof ITERATION_OUTCOMES)[number];
+
+export type IterationKind = 'task' | 'plan';
+
+export interface IterationCommit {
+  repo: string;
+  sha: string;
+  subject: string;
+}
+
+// Ревью человека не держит цикл: решение превращается в отметку или в задачу агенту
+export const REVIEW_DECISIONS = ['accepted', 'changes', 'reverted'] as const;
+export type ReviewDecision = (typeof REVIEW_DECISIONS)[number];
+
+export interface IterationReview {
+  decision: ReviewDecision;
+  comment: string | null;
+  at: string;
+}
+
+export interface IterationRecord {
+  id: string;
+  projectId: string;
+  number: number;
+  kind: IterationKind;
+  task: string | null;
+  model: string;
+  effort: string;
+  branch: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+  outcome: IterationOutcome;
+  fixAttempts: number;
+  commits: IterationCommit[];
+  reason: string | null;
+  failedBranch: string | null;
+  costUsd: number | null;
+  turns: number | null;
+  review: IterationReview | null;
+  // Агент, который на деле работал (запасной при лимите основного)
+  agent: string | null;
+}
+
+// Разобранная строка потока stream-json агента
+export type AgentEventKind = 'text' | 'tool' | 'tool-result' | 'system' | 'result' | 'stderr' | 'loop';
+
+export interface AgentEvent {
+  seq: number;
+  at: string;
+  kind: AgentEventKind;
+  text: string;
+  tool: string | null;
+  isError: boolean;
+}
+
+export const LOOP_FILE_KEYS = [
+  'backlog',
+  'prompt',
+  'fixPrompt',
+  'decisions',
+  'analysis',
+  'failures',
+  'done',
+  'blocked',
+] as const;
+export type LoopFileKey = (typeof LOOP_FILE_KEYS)[number];
+export const loopFileKeySchema = z.enum(LOOP_FILE_KEYS);
+
+// soft — после итерации; now — сразу, правки остаются; revert — сразу, правки итерации откатываются
+export const STOP_MODES = ['soft', 'now', 'revert'] as const;
+export type StopMode = (typeof STOP_MODES)[number];
+
+export type LoopEvent =
+  | { type: 'status'; status: LoopStatus }
+  | { type: 'iteration'; iteration: IterationRecord }
+  | { type: 'agent'; projectId: string; iterationId: string; event: AgentEvent }
+  | { type: 'log'; projectId: string; line: LoopLogLine }
+  | { type: 'notes'; projectId: string }
+  | { type: 'files'; projectId: string; keys: LoopFileKey[] }
+  // Человек сохранил конфигурацию проекта
+  | { type: 'config'; projectId: string }
+  // Трей или CLI просят окно открыть проект
+  | { type: 'navigate'; projectId: string };
+
+export interface LoopLogLine {
+  at: string;
+  level: 'info' | 'warn' | 'error';
+  text: string;
+}
