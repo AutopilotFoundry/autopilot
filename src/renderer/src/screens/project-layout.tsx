@@ -117,11 +117,19 @@ function Instrument({ details }: { details: ProjectDetails }) {
         )}
       </p>
       {stopped && status.message && task ? <span className="max-w-[240px] shrink-0 truncate text-text-3" title={status.message}>{status.message}</span> : null}
-      {status.activeTool ? (
-        <span className="flex max-w-[380px] shrink-0 items-center gap-1.5 border-l border-line pl-5 font-mono text-[12px] text-text-2" title={`${status.activeTool.tool}: ${status.activeTool.text}`}>
-          <Terminal className="size-3.5 shrink-0 text-text-3" aria-hidden />
-          <span className="min-w-0 truncate">{status.activeTool.text || status.activeTool.tool}</span>
-          <span className="shrink-0 text-text-3 tabular">· {duration(Math.max(0, now - new Date(status.activeTool.since).getTime()))}</span>
+      {/* Слот команды держит ширину всё время работы цикла: строка не прыгает, когда агент начинает и заканчивает команды */}
+      {!stopped ? (
+        <span
+          className="flex w-[30%] max-w-[380px] min-w-[160px] shrink-0 items-center gap-1.5 border-l border-line pl-5 font-mono text-[12px] text-text-2"
+          title={status.activeTool ? `${status.activeTool.tool}: ${status.activeTool.text}` : undefined}
+        >
+          {status.activeTool ? (
+            <>
+              <Terminal className="size-3.5 shrink-0 text-text-3" aria-hidden />
+              <span className="min-w-0 truncate">{status.activeTool.text || status.activeTool.tool}</span>
+              <span className="shrink-0 text-text-3 tabular">· {duration(Math.max(0, now - new Date(status.activeTool.since).getTime()))}</span>
+            </>
+          ) : null}
         </span>
       ) : null}
       {!stopped ? (
@@ -142,7 +150,7 @@ function Instrument({ details }: { details: ProjectDetails }) {
             </div>
           ) : null}
           {status.branch ? <dd className="max-w-[180px] truncate font-mono">{status.branch}</dd> : null}
-          {status.startedAt ? <dd className="font-mono text-text-2 tabular">{duration(now - new Date(status.startedAt).getTime())}</dd> : null}
+          {status.startedAt ? <dd className="min-w-[56px] text-right font-mono text-text-2 tabular">{duration(now - new Date(status.startedAt).getTime())}</dd> : null}
         </dl>
       ) : null}
     </div>

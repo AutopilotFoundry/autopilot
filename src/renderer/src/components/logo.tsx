@@ -18,13 +18,13 @@ export function AutopilotMark({ size = 24 }: { size?: number }) {
   );
 }
 
-// Заглавная I выделена цветом кольца: в имени автопилота спрятан AI
+// A и заглавная I выделены цветом кольца: в имени автопилота спрятан AI
 export function AutopilotWordmark() {
   return (
     <span className="flex items-center gap-2.5">
       <AutopilotMark />
       <span className="text-[15px] font-semibold tracking-[-0.01em]" aria-label="AutopIlot">
-        Autop<span className="text-[#ff8a2a]">I</span>lot
+        <span className="text-[#ff8a2a]">A</span>utop<span className="text-[#ff8a2a]">I</span>lot
       </span>
     </span>
   );
