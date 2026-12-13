@@ -222,6 +222,10 @@ export const loopSettingsSchema = z.object({
   backlogReview: backlogReviewSchema,
   // После запуска ветка отправляется в origin каждого репозитория, где он есть. Выключено: это действие наружу
   pushBranch: z.boolean().default(false),
+  // Агенту можно самому пушить (git push, gh pr create). Выключено: попытка обрывается, отправку решает человек или цикл
+  agentPush: z.boolean().default(false),
+  // Агенту можно вливать в основные ветки (git merge, переход на main или master, gh pr merge). Выключено: обрывается
+  agentMerge: z.boolean().default(false),
   // Агент столько минут без событий (висит на команде или ожидании): запись в журнал и уведомление; 0 — не следить
   silenceAlertMin: z
     .number()
@@ -487,6 +491,8 @@ export const DEFAULT_LOOP_SETTINGS: LoopSettings = {
     rules: '',
   },
   pushBranch: false,
+  agentPush: false,
+  agentMerge: false,
   silenceAlertMin: 15,
   bannedCommands: [],
 };

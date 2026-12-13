@@ -13,6 +13,8 @@ export interface AgentSessionRequest {
   // Защищённые пути абсолютными шаблонами: агент с запретами инструментов (Claude) получает их заранее,
   // остальных проверяет сторож после сессии
   deniedPaths: { glob: string; read: boolean }[];
+  // Запрещённые команды правилами Claude (Bash(git push:*)); остальных агентов обрывает сторож событий
+  deniedCommands: string[];
   addDirs: string[];
   env: Record<string, string>;
   extraArgs: string[];

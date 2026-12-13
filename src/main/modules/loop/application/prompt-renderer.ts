@@ -4,6 +4,7 @@ import { TASK_FOCUS_KINDS, TASK_FOCUS_LABELS } from '@shared/project-config';
 import type {
   Check,
   DocsSettings,
+  LoopSettings,
   ProjectConfig,
   ProtectedPath,
   SessionSubagent,
@@ -159,6 +160,25 @@ export function protectedPathsAddendum(paths: ProtectedPath[]): string {
 ${lines.join('\n')}
 Не обходи запрет ни инструментами, ни командами оболочки. Если задача требует такой правки — не делай её,
 опиши в analysis.md, что и почему нужно поменять, и продолжай остальное. Любая правка этих файлов будет отменена.
+`;
+}
+
+// Пуш и слияние: что агенту разрешено. Запрещённое цикл оборвёт на ходу
+export function gitRulesAddendum(loop: LoopSettings): string {
+  if (loop.agentPush && loop.agentMerge) return '';
+  const rules = [
+    ...(loop.agentPush ? [] : ['не пушь (git push, gh pr create): отправку решает человек']),
+    ...(loop.agentMerge
+      ? []
+      : [
+          'не вливай в основные ветки и не переключайся на main или master (git merge, gh pr merge)',
+        ]),
+  ];
+  return `
+
+## Git
+
+Коммить в текущую ветку. Решение человека: ${rules.join('; ')}. Такие команды цикл остановит.
 `;
 }
 

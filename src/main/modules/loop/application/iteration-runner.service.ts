@@ -28,6 +28,7 @@ import {
   attachmentsAddendum,
   docsUpkeepAddendum,
   focusAddendum,
+  gitRulesAddendum,
   notesAddendum,
   PLAN_ONLY_ADDENDUM,
   protectedPathsAddendum,
@@ -118,6 +119,7 @@ export class IterationRunner {
         (requested === 'plan' ? PLAN_ONLY_ADDENDUM : '') +
         focusAddendum(project.config.focus) +
         protectedPathsAddendum(project.config.protectedPaths) +
+        gitRulesAddendum(project.config.loop) +
         notesAddendum(notes.texts) +
         (backlogBefore.includes(`${ATTACHMENTS_DIR}/`)
           ? attachmentsAddendum(project.rootDir)
