@@ -1,0 +1,113 @@
+import { spawn } from 'node:child_process';
+
+import { terminateTree } from './process-tree';
+import { IS_WINDOWS } from './shell-environment';
+import type { ShellEnvironment } from './shell-environment';
+
+export interface RunOptions {
+  cwd: string;
+  env?: Record<string, string>;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  onStdout?: (chunk: string) => void;
+  onStderr?: (chunk: string) => void;
+  onSpawn?: (pid: number) => void;
+  // Текст на stdin: так передаётся промпт агенту, командная строка Windows ограничена по длине
+  input?: string;
+}
+
+export interface RunResult {
+  code: number | null;
+  // Общий вывод stdout и stderr; длинный обрезается с начала — проверкам нужен хвост
+  output: string;
+  timedOut: boolean;
+  aborted: boolean;
+}
+
+const MAX_OUTPUT = 2_000_000;
+const KILL_GRACE_MS = 5_000;
+
+// Запуск процессов: таймаут и остановка убирают и всех потомков (npx, tsc, node)
+export class ProcessRunner {
+  public constructor(private readonly environment: ShellEnvironment) {}
+
+  // Команда пользователя из конфигурации проекта: выполняется его оболочкой
+  public shell(command: string, options: RunOptions): Promise<RunResult> {
+    return this.run(this.environment.shell, this.environment.commandArgs(command), options);
+  }
+
+  public run(file: string, args: string[], options: RunOptions): Promise<RunResult> {
+    return new Promise((resolve) => {
+      let output = '';
+      let timedOut = false;
+      let aborted = false;
+      let settled = false;
+
+      const child = spawn(file, args, {
+        cwd: options.cwd,
+        env: { ...this.environment.variables, ...options.env },
+        // Своя группа процессов на macOS и Linux; на Windows detached открыл бы отдельную консоль
+        detached: !IS_WINDOWS,
+        windowsHide: true,
+        stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+      });
+      if (options.input !== undefined && child.stdin) {
+        child.stdin.on('error', () => undefined);
+        child.stdin.end(options.input);
+      }
+      if (child.pid !== undefined) options.onSpawn?.(child.pid);
+
+      const killGroup = (): void => {
+        if (child.pid === undefined || child.exitCode !== null) return;
+        terminateTree(child.pid, false);
+        setTimeout(() => {
+          if (child.exitCode === null && child.pid !== undefined) terminateTree(child.pid, true);
+        }, KILL_GRACE_MS).unref();
+      };
+
+      const collect = (chunk: string): void => {
+        output += chunk;
+        if (output.length > MAX_OUTPUT) output = output.slice(output.length - MAX_OUTPUT);
+      };
+
+      child.stdout?.setEncoding('utf8');
+      child.stderr?.setEncoding('utf8');
+      child.stdout?.on('data', (chunk: string) => {
+        collect(chunk);
+        options.onStdout?.(chunk);
+      });
+      child.stderr?.on('data', (chunk: string) => {
+        collect(chunk);
+        options.onStderr?.(chunk);
+      });
+
+      const timer =
+        options.timeoutMs === undefined
+          ? null
+          : setTimeout(() => {
+              timedOut = true;
+              killGroup();
+            }, options.timeoutMs);
+
+      const onAbort = (): void => {
+        aborted = true;
+        killGroup();
+      };
+      options.signal?.addEventListener('abort', onAbort, { once: true });
+      if (options.signal?.aborted) onAbort();
+
+      const finish = (code: number | null): void => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        options.signal?.removeEventListener('abort', onAbort);
+        resolve({ code, output, timedOut, aborted });
+      };
+      child.on('error', (error) => {
+        collect(`\n${error.message}\n`);
+        finish(null);
+      });
+      child.on('close', (code) => finish(code));
+    });
+  }
+}

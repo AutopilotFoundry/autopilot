@@ -1,0 +1,31 @@
+import { DataSource } from 'typeorm';
+
+import { IterationOrmEntity } from '../../modules/iteration';
+import { LoopRunOrmEntity } from '../../modules/loop';
+import { ProjectOrmEntity } from '../../modules/project';
+import { ReportMarkOrmEntity, ReportSummaryOrmEntity } from '../../modules/report';
+import { SettingOrmEntity } from '../../modules/settings';
+import { InitialSchema1734100000000 } from './migrations/1734100000000-initial-schema';
+import { LoopResilience1734200000000 } from './migrations/1734200000000-loop-resilience';
+import { Reports1734300000000 } from './migrations/1734300000000-reports';
+import { ReviewAndAgent1734400000000 } from './migrations/1734400000000-review-and-agent';
+
+// Локальная база приложения: реестр проектов, история итераций, журнал запусков и настройки.
+// Схема меняется только миграциями, они применяются при старте
+export async function openDatabase(file: string): Promise<DataSource> {
+  const dataSource = new DataSource({
+    type: 'better-sqlite3',
+    database: file,
+    entities: [ProjectOrmEntity, IterationOrmEntity, LoopRunOrmEntity, SettingOrmEntity, ReportMarkOrmEntity, ReportSummaryOrmEntity],
+    migrations: [InitialSchema1734100000000, LoopResilience1734200000000, Reports1734300000000, ReviewAndAgent1734400000000],
+    migrationsTableName: 'migrations',
+    synchronize: false,
+    prepareDatabase: (db: { pragma: (statement: string) => unknown }) => {
+      db.pragma('journal_mode = WAL');
+      db.pragma('foreign_keys = ON');
+    },
+  });
+  await dataSource.initialize();
+  await dataSource.runMigrations({ transaction: 'each' });
+  return dataSource;
+}

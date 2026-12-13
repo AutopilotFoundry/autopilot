@@ -1,0 +1,145 @@
+import { appendFile, mkdir, readFile } from 'node:fs/promises';
+import { join, relative } from 'node:path';
+
+import { DomainError } from '../../shared/domain-error';
+import type { ProcessRunner } from '../process/process-runner';
+
+export interface GitCommit {
+  sha: string;
+  subject: string;
+}
+
+const FIELD_SEPARATOR = '\x1f';
+const GIT_TIMEOUT_MS = 120_000;
+
+// Git через CLI без оболочки: аргументы идут списком, имена веток и файлов не интерпретируются
+export class GitClient {
+  public constructor(private readonly runner: ProcessRunner) {}
+
+  public async isRepo(dir: string): Promise<boolean> {
+    const result = await this.runner.run('git', ['-C', dir, 'rev-parse', '--is-inside-work-tree'], { cwd: dir, timeoutMs: 10_000 });
+    return result.code === 0 && result.output.trim() === 'true';
+  }
+
+  public async head(dir: string): Promise<string> {
+    return (await this.git(dir, ['rev-parse', 'HEAD'])).trim();
+  }
+
+  public async currentBranch(dir: string): Promise<string | null> {
+    const name = (await this.git(dir, ['branch', '--show-current'])).trim();
+    return name || null;
+  }
+
+  public async branchExists(dir: string, branch: string): Promise<boolean> {
+    const result = await this.runner.run('git', ['-C', dir, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], {
+      cwd: dir,
+      timeoutMs: 10_000,
+    });
+    return result.code === 0;
+  }
+
+  public async dirtyFiles(dir: string): Promise<string[]> {
+    const output = await this.git(dir, ['status', '--porcelain']);
+    return output.split('\n').filter((line) => line.trim().length > 0);
+  }
+
+  public async createBranch(dir: string, branch: string): Promise<void> {
+    await this.git(dir, ['switch', '-q', '-c', branch]);
+  }
+
+  public async switchBranch(dir: string, branch: string): Promise<void> {
+    await this.git(dir, ['switch', '-q', branch]);
+  }
+
+  public async commitsSince(dir: string, base: string): Promise<GitCommit[]> {
+    const output = await this.git(dir, ['log', '--reverse', `--format=%H${FIELD_SEPARATOR}%s`, `${base}..HEAD`]);
+    return output
+      .split('\n')
+      .filter((line) => line.includes(FIELD_SEPARATOR))
+      .map((line) => {
+        const [sha = '', subject = ''] = line.split(FIELD_SEPARATOR);
+        return { sha, subject };
+      });
+  }
+
+  public async changedFiles(dir: string, base: string, globs: string[]): Promise<string[]> {
+    const output = await this.git(dir, ['diff', '--name-only', '--diff-filter=d', base, 'HEAD', '--', ...globs]);
+    return output.split('\n').filter((line) => line.length > 0);
+  }
+
+  // Файлы коммита со счётчиками строк; двоичные файлы git отмечает прочерком
+  public async commitStats(dir: string, sha: string): Promise<{ path: string; added: number; removed: number }[]> {
+    const output = await this.git(dir, ['show', '--numstat', '--format=', sha]);
+    return output
+      .split('\n')
+      .filter((line) => line.includes('\t'))
+      .map((line) => {
+        const [added = '0', removed = '0', ...path] = line.split('\t');
+        return { path: path.join('\t'), added: Number(added) || 0, removed: Number(removed) || 0 };
+      });
+  }
+
+  // Полный текст коммита для просмотра; длинный обрезается — целиком его покажет git
+  public async patch(dir: string, sha: string, limit: number): Promise<{ patch: string; truncated: boolean }> {
+    const output = await this.git(dir, ['show', '--stat', '--patch', '--format=%H%n%an, %ad%n%n%s%n%n%b', '--date=local', sha]);
+    return output.length > limit ? { patch: output.slice(0, limit), truncated: true } : { patch: output, truncated: false };
+  }
+
+  // Отмена коммита новым коммитом; при конфликте git возвращается к исходному состоянию
+  public async revert(dir: string, sha: string): Promise<boolean> {
+    const result = await this.runner.run('git', ['-C', dir, 'revert', '--no-edit', sha], { cwd: dir, timeoutMs: GIT_TIMEOUT_MS });
+    if (result.code === 0) return true;
+    await this.runner.run('git', ['-C', dir, 'revert', '--abort'], { cwd: dir, timeoutMs: GIT_TIMEOUT_MS });
+    return false;
+  }
+
+  public async hasRemote(dir: string, remote: string): Promise<boolean> {
+    const output = await this.git(dir, ['remote']);
+    return output.split('\n').some((line) => line.trim() === remote);
+  }
+
+  public async push(dir: string, remote: string, branch: string): Promise<void> {
+    await this.git(dir, ['push', '-u', remote, branch]);
+  }
+
+  public async pointBranchAtHead(dir: string, branch: string): Promise<void> {
+    await this.git(dir, ['branch', '-q', '-f', branch, 'HEAD']);
+  }
+
+  public async stash(dir: string, message: string): Promise<void> {
+    await this.git(dir, ['stash', 'push', '-q', '-u', '-m', message]);
+  }
+
+  public async resetHard(dir: string, ref: string): Promise<void> {
+    await this.git(dir, ['reset', '-q', '--hard', ref]);
+    await this.git(dir, ['clean', '-qfd']);
+  }
+
+  // Строка в .git/info/exclude: скрывает папку от git status, не трогая .gitignore проекта.
+  // Шаблон считается от корня репозитория, в котором лежит папка
+  public async excludeLocally(folder: string): Promise<void> {
+    const topLevel = (await this.git(folder, ['rev-parse', '--show-toplevel'])).trim();
+    const pattern = `/${relative(topLevel, folder)}/`;
+    const gitDir = (await this.git(folder, ['rev-parse', '--absolute-git-dir'])).trim();
+    const infoDir = join(gitDir, 'info');
+    const excludeFile = join(infoDir, 'exclude');
+    await mkdir(infoDir, { recursive: true });
+    const current = await readFile(excludeFile, 'utf8').catch(() => '');
+    if (current.split('\n').some((line) => line.trim() === pattern)) return;
+    const separator = current === '' || current.endsWith('\n') ? '' : '\n';
+    await appendFile(excludeFile, `${separator}${pattern}\n`);
+  }
+
+  public async version(cwd: string): Promise<string | null> {
+    const result = await this.runner.run('git', ['--version'], { cwd, timeoutMs: 10_000 });
+    return result.code === 0 ? result.output.trim() : null;
+  }
+
+  private async git(dir: string, args: string[]): Promise<string> {
+    const result = await this.runner.run('git', ['-C', dir, ...args], { cwd: dir, timeoutMs: GIT_TIMEOUT_MS });
+    if (result.code !== 0) {
+      throw new DomainError('git-failed', `git ${args[0] ?? ''} в ${dir}: ${result.output.trim().slice(-500)}`);
+    }
+    return result.output;
+  }
+}
