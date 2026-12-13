@@ -21,6 +21,7 @@ export interface DesktopActions {
   pickFolder(title: string): Promise<string | null>;
   openPath(path: string): Promise<void>;
   environment(): Promise<EnvironmentInfo>;
+  probeAgent(command: string): Promise<string | null>;
   applyTheme(theme: AppSettings['theme']): void;
   toggleMini(): void;
   openDataFolder(): Promise<void>;
@@ -243,6 +244,7 @@ export class ApiRouter {
         return saved;
       },
       'app.environment': async () => desktop.environment(),
+      'app.probeAgent': async (input: unknown) => ({ version: await desktop.probeAgent(z.object({ command: z.string().trim().min(1).max(500) }).parse(input).command) }),
       'app.setTelegramToken': async (input: unknown) =>
         settings.setTelegramToken(z.object({ token: z.string().trim().min(20).max(200).nullable() }).parse(input).token),
       'app.sendDigestNow': async () => ({ sent: await desktop.sendDigestNow() }),

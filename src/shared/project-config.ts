@@ -166,6 +166,8 @@ export type AgentProvider = z.infer<typeof agentProviderSchema>;
 
 // Свой CLI: команда и аргументы с подстановками {model}, {effort}, {cwd}; промпт приходит на stdin, ответ — stdout
 export const customAgentSchema = z.object({
+  // Имя для журнала, уведомлений и очереди; без него агент зовётся командой
+  name: z.string().trim().max(40).nullable().default(null),
   command: z.string().trim().min(1),
   args: z.array(z.string()),
 });

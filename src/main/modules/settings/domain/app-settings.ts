@@ -36,6 +36,16 @@ export const appSettingsSchema = z.object({
       limits: z.boolean(),
     }),
   }),
+  customAgents: z
+    .array(
+      z.object({
+        id: z.string().trim().min(1).max(64),
+        name: z.string().trim().min(1, 'У своего агента должно быть имя').max(40),
+        command: z.string().trim().min(1, 'У своего агента должна быть команда'),
+        args: z.array(z.string()),
+      }),
+    )
+    .max(20),
   onboarded: z.boolean(),
   // Закрытые подсказки первой настройки: закрытая больше не показывается, сброс в настройках возвращает все
   dismissedHints: z.array(z.string().trim().min(1).max(64)).max(200),
@@ -53,6 +63,7 @@ export const DEFAULT_APP_SETTINGS: StoredAppSettings = {
   digest: { enabled: false, time: '09:00', withSummary: false, webhookUrl: null },
   miniWindow: { enabled: false, alwaysOnTop: true },
   telegram: { chatId: null, control: true, events: { iterations: 'all', stops: true, limits: true } },
+  customAgents: [],
   onboarded: false,
   dismissedHints: [],
 };

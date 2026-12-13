@@ -183,14 +183,24 @@ function desktopActions(autopilot: AutopilotApp) {
     applyTheme(theme: 'system' | 'light' | 'dark'): void {
       nativeTheme.themeSource = theme;
     },
+    probeAgent(command: string): Promise<string | null> {
+      return autopilot.loop.agents.probe(command);
+    },
     async environment(): Promise<EnvironmentInfo> {
       const { agents } = autopilot.loop;
-      const [claude, codex, gitVersion] = await Promise.all([agents.claude.version(), agents.codex.version(), autopilot.git.version(app.getPath('userData'))]);
+      const presets = autopilot.settings.get().customAgents;
+      const [claude, codex, gitVersion, custom] = await Promise.all([
+        agents.claude.version(),
+        agents.codex.version(),
+        autopilot.git.version(app.getPath('userData')),
+        Promise.all(presets.map((preset) => agents.probe(preset.command))),
+      ]);
       return {
         agents: [
           { provider: 'claude', version: claude },
           { provider: 'codex', version: codex },
         ],
+        customAgents: presets.map((preset, index) => ({ id: preset.id, version: custom[index] ?? null })),
         gitVersion,
         shellPath: autopilot.environment.variables.PATH ?? '',
         platform: process.platform === 'darwin' || process.platform === 'win32' || process.platform === 'linux' ? process.platform : 'other',

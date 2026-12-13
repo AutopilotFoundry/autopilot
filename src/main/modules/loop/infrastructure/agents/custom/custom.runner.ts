@@ -21,7 +21,7 @@ export class CustomRunner implements AgentRunnerPort {
     private readonly processes: ProcessRunner,
     private readonly agent: CustomAgent,
   ) {
-    this.label = agent.command;
+    this.label = agent.name ?? agent.command;
   }
 
   public run(request: AgentSessionRequest): Promise<AgentSessionResult> {

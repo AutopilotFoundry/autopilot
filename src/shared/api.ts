@@ -114,10 +114,20 @@ export interface AppSettings {
   telegramTokenSet: boolean;
   miniWindow: { enabled: boolean; alwaysOnTop: boolean };
   telegram: TelegramSettings;
+  // Библиотека своих CLI агентов, из которой их выбирают проекты
+  customAgents: CustomAgentPreset[];
   // Онбординг первого запуска пройден
   onboarded: boolean;
   // Закрытые подсказки первой настройки проекта
   dismissedHints: string[];
+}
+
+// Свой агент из библиотеки приложения: проект копирует его команду к себе, поэтому конфигурация проекта переносима
+export interface CustomAgentPreset {
+  id: string;
+  name: string;
+  command: string;
+  args: string[];
 }
 
 export interface AgentAvailability {
@@ -127,6 +137,8 @@ export interface AgentAvailability {
 
 export interface EnvironmentInfo {
   agents: AgentAvailability[];
+  // Версия каждого своего агента из библиотеки по id; null — команда не запускается
+  customAgents: { id: string; version: string | null }[];
   gitVersion: string | null;
   shellPath: string;
   platform: AppPlatform | 'other';
@@ -188,6 +200,8 @@ export interface ApiContract {
   'app.settings': { input: null; output: AppSettings };
   'app.updateSettings': { input: AppSettings; output: AppSettings };
   'app.environment': { input: null; output: EnvironmentInfo };
+  // Запускается ли команда своего агента: версия или null
+  'app.probeAgent': { input: { command: string }; output: { version: string | null } };
   'app.pickFolder': { input: { title: string }; output: string | null };
   'app.openPath': { input: { path: string }; output: null };
 }
