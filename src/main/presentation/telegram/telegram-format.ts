@@ -111,10 +111,10 @@ function cardButtons(project: ProjectSummary, single: boolean): InlineButton[][]
     { text: '📊 Отчёт', data: `rep:${id}` },
   ]);
   rows.push([
-    ...(single ? [] : [{ text: '‹ Проекты', data: 'list' }]),
     { text: '✍️ Указание', data: `note:${id}` },
-    { text: '🔄', data: `card:${id}` },
+    { text: '📌 Указания', data: `nl:${id}` },
   ]);
+  rows.push([...(single ? [] : [{ text: '‹ Проекты', data: 'list' }]), { text: '🔄 Обновить', data: `card:${id}` }]);
   return rows;
 }
 

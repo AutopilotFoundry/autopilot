@@ -1,13 +1,13 @@
 import type { ApiResult, ProjectSummary, TelegramIterationEvents } from '@shared/api';
-import type { NoteScope } from '@shared/loop';
+import type { AgentNote, NoteScope, SteerMode } from '@shared/loop';
 import { reportRangeSchema } from '@shared/report';
 
 import type { SettingsRepository } from '../../modules/settings';
 import { escapeHtml } from '../../platform/telegram/telegram-client';
 import type { OutgoingMessage } from '../../platform/telegram/telegram-client';
 import type { ApiRouter } from '../ipc/api-router';
-import { isTaskOp, TelegramBacklog } from './telegram-backlog';
-import { cut, expandable, haltConfirm, projectCard, projectsMessage, reportRanges, reportText } from './telegram-format';
+import { fingerprint, isTaskOp, TelegramBacklog } from './telegram-backlog';
+import { chunk, cut, expandable, haltConfirm, projectCard, projectsMessage, reportRanges, reportText } from './telegram-format';
 
 // Ответ бота. Панель — одно живое сообщение с кнопками: навигация правит его на месте,
 // новая панель заменяет прежнюю, и чат не зарастает карточками
@@ -57,7 +57,9 @@ export const HELP_TEXT = [
   '',
   '🗺 <b>Бэклог</b> — очередь задач агента. Открой задачу номером: отметь готовой, отправь в блок, сделай следующей или удали. «➕ Задача» добавляет новую.',
   '',
-  '✍️ <b>Указание агенту</b> — просто напиши текст в чат. Бот спросит, что с ним сделать: поправить агента сейчас, учесть на следующей итерации, держать всегда или добавить задачей.',
+  '✍️ <b>Указание агенту</b> — просто напиши текст в чат. Бот спросит, что с ним сделать: поправить агента сейчас (с текущими правками или откатив их), учесть на следующей итерации, держать всегда или добавить задачей.',
+  '',
+  '📌 <b>Указания</b> — в карточке проекта: все действующие указания, каждое снимается кнопкой.',
   '',
   '🔔 <b>Уведомления</b> — итоги итераций, остановки и лимиты приходят сами. Что присылать — в «⚙️ Ещё».',
   '',
@@ -83,12 +85,15 @@ export const WELCOME_TEXT = [
   'Начни с кнопки <b>📋 Проекты</b> внизу. Любой текст в чат — указание агенту или новая задача.',
 ].join('\n');
 
-const NOTE_TEXT: Record<NoteScope | 'steer', string> = {
+const NOTE_TEXT: Record<NoteScope | 'steer' | 'revert', string> = {
   next: 'указание следующей итерации',
   always: 'постоянное указание',
   plan: 'указание для планирования',
-  steer: 'поправка агенту',
+  steer: 'поправка агенту, правки итерации остаются',
+  revert: 'поправка агенту, правки итерации откатываются, задача начнётся заново',
 };
+
+const SCOPE_LABEL: Record<NoteScope, string> = { next: '📝 следующей итерации', always: '📌 всегда', plan: '🧭 при планировании' };
 
 // Чего бот ждёт следующим сообщением после кнопки «➕ Задача» или «✍️ Указание»
 type Awaiting = { kind: 'task' | 'note'; projectId: string };
@@ -211,12 +216,19 @@ export class TelegramCommands {
       case 'note':
         this.awaiting = { kind: 'note', projectId: project.id };
         return reply.update(this.notePrompt(project));
+      case 'nl':
+        return reply.update(await this.notesMessage(project));
+      case 'nr':
+        return this.removeNote(project, Number(arg), args[1] ?? '', reply);
+      case 'sc':
+        return this.steerChoice(project, Number(arg), reply);
       case 'tp':
         return this.pendingFor(project, Number(arg), reply);
       case 'tn':
       case 'ta':
       case 'tl':
       case 'ts':
+      case 'tr':
       case 'tk':
         return this.applyPending(project, action, Number(arg), reply);
       default:
@@ -351,7 +363,7 @@ export class TelegramCommands {
     const result =
       name === 'note'
         ? await this.router.invoke('notes.add', { projectId: project.id, text, scope: 'next' })
-        : await this.router.invoke('loop.steer', { projectId: project.id, text });
+        : await this.router.invoke('loop.steer', { projectId: project.id, text, mode: 'continue' });
     await reply.open(this.noteDone(project, result, NOTE_TEXT[name === 'note' ? 'next' : 'steer'], text));
   }
 
@@ -388,7 +400,7 @@ export class TelegramCommands {
       ],
       [{ text: '🗺 Добавить задачей в бэклог', data: `tk:${project.id}:${id}` }],
     ];
-    if (project.status.phase !== 'stopped') rows.unshift([{ text: '⚡️ Поправить агента сейчас', data: `ts:${project.id}:${id}` }]);
+    if (project.status.phase !== 'stopped') rows.unshift([{ text: '⚡️ Поправить агента сейчас', data: `sc:${project.id}:${id}` }]);
     return {
       text: `✍️ <b>${escapeHtml(project.name)}</b> · что сделать с текстом?\n<blockquote expandable>${escapeHtml(cut(text, 1500))}</blockquote>`,
       buttons: [...rows, [{ text: 'Отмена', data: `card:${project.id}` }]],
@@ -408,16 +420,63 @@ export class TelegramCommands {
     await reply.update(this.textChoice(project, id, this.pending.text));
   }
 
-  private async applyPending(project: ProjectSummary, action: 'tn' | 'ta' | 'tl' | 'ts' | 'tk', id: number, reply: Reply): Promise<void> {
+  private async applyPending(project: ProjectSummary, action: 'tn' | 'ta' | 'tl' | 'ts' | 'tr' | 'tk', id: number, reply: Reply): Promise<void> {
     if (!this.pending || this.pending.id !== id) return reply.toast('Этот текст уже обработан');
     const text = this.pending.text;
     this.pending = null;
     if (action === 'tk') return reply.update(await this.backlog.add(project, text));
+    if (action === 'ts' || action === 'tr') {
+      const mode: SteerMode = action === 'tr' ? 'revert' : 'continue';
+      const result = await this.router.invoke('loop.steer', { projectId: project.id, text, mode });
+      if (!result.ok) this.pending = { id, text };
+      return reply.update(this.noteDone(project, result, NOTE_TEXT[action === 'tr' ? 'revert' : 'steer'], text));
+    }
     const scopes = { tn: 'next', ta: 'always', tl: 'plan' } as const satisfies Record<'tn' | 'ta' | 'tl', NoteScope>;
-    const result =
-      action === 'ts' ? await this.router.invoke('loop.steer', { projectId: project.id, text }) : await this.router.invoke('notes.add', { projectId: project.id, text, scope: scopes[action] });
+    const result = await this.router.invoke('notes.add', { projectId: project.id, text, scope: scopes[action] });
     if (!result.ok) this.pending = { id, text };
-    await reply.update(this.noteDone(project, result, NOTE_TEXT[action === 'ts' ? 'steer' : scopes[action]], text));
+    await reply.update(this.noteDone(project, result, NOTE_TEXT[scopes[action]], text));
+  }
+
+  // Поправка на ходу: продолжить с правками итерации или откатить их и начать задачу заново — как в окне приложения
+  private async steerChoice(project: ProjectSummary, id: number, reply: Reply): Promise<void> {
+    if (!this.pending || this.pending.id !== id) return reply.toast('Этот текст уже обработан');
+    const rows = [[{ text: '▶️ Продолжить с текущими правками', data: `ts:${project.id}:${id}` }]];
+    if (project.status.phase === 'working') rows.push([{ text: '↩️ Откатить правки и начать заново', data: `tr:${project.id}:${id}` }]);
+    await reply.update({
+      text: [
+        `⚡️ <b>${escapeHtml(project.name)}</b> · поправить агента сейчас`,
+        `<blockquote expandable>${escapeHtml(cut(this.pending.text, 1500))}</blockquote>`,
+        'Что делать с правками текущей итерации?',
+        '<i>Откат ничего не теряет: коммиты попытки уйдут в отдельную ветку, правки — в git stash.</i>',
+        ...(project.status.phase === 'working' ? [] : ['<i>Откатить можно, только пока агент работает над задачей, а не чинит проверку.</i>']),
+      ].join('\n'),
+      buttons: [...rows, [{ text: '‹ Назад', data: `tp:${project.id}:${id}` }]],
+    });
+  }
+
+  // Действующие указания проекта: разовые, постоянные и для планирования; каждое снимается кнопкой
+  private async notesMessage(project: ProjectSummary, notice?: string): Promise<OutgoingMessage> {
+    const result = await this.router.invoke('notes.list', { projectId: project.id });
+    const back = [{ text: '‹ Проект', data: `card:${project.id}` }, { text: '✍️ Новое', data: `note:${project.id}` }];
+    if (!result.ok) return { text: `Не удалось прочитать указания: ${escapeHtml(result.error.message)}`, buttons: [back] };
+    const notes = result.value;
+    const lines = [`📌 <b>${escapeHtml(project.name)}</b> · указания агенту`, ''];
+    if (notes.length === 0) lines.push('Указаний нет. Любой текст в чат или «✍️ Новое» добавят его.');
+    notes.forEach((note, index) => lines.push(`<b>${index + 1}.</b> <i>${SCOPE_LABEL[note.scope]}</i>\n${escapeHtml(cut(note.text, 300))}`));
+    if (notice) lines.push('', `✔︎ ${escapeHtml(notice)}`);
+    return {
+      text: lines.join('\n'),
+      buttons: [...chunk(notes.map((note, index) => ({ text: `🗑 ${index + 1}`, data: `nr:${project.id}:${index}:${noteFingerprint(note)}` })), 4), back],
+    };
+  }
+
+  // Указание в кнопке — позиция и отпечаток id: если список успел поменяться, снимется только то, что видел человек
+  private async removeNote(project: ProjectSummary, index: number, print: string, reply: Reply): Promise<void> {
+    const list = await this.router.invoke('notes.list', { projectId: project.id });
+    const note = list.ok ? list.value[index] : undefined;
+    if (!note || noteFingerprint(note) !== print) return reply.update(await this.notesMessage(project, 'Список успел измениться — вот свежий'));
+    const result = await this.router.invoke('notes.remove', { projectId: project.id, noteId: note.id });
+    await reply.update(await this.notesMessage(project, result.ok ? `Указание ${index + 1} снято` : `Не вышло: ${result.error.message}`));
   }
 
   // «Ещё»: уведомления переключаются прямо здесь, справка — по кнопке
@@ -496,4 +555,8 @@ export class TelegramCommands {
   private async project(projectId: string): Promise<ProjectSummary | null> {
     return (await this.projects())?.find((project) => project.id === projectId) ?? null;
   }
+}
+
+function noteFingerprint(note: AgentNote): string {
+  return fingerprint(note.id);
 }
