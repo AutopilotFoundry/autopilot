@@ -1,10 +1,11 @@
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, FolderPlus, Plus, Trash2 } from 'lucide-react';
 import { AGENT_PROVIDERS, agentChain, agentKey, EFFORTS, LIMIT_RETURN_MODES, isValidPattern, MODEL_PROFILE_KEYS, primaryAgent, TASK_FOCUS_KINDS, TASK_FOCUS_LABELS } from '@shared/project-config';
 import type { AgentProvider, AgentSetup, Check, CheckKind, CustomAgent, Effort, FallbackAgent, LoopSettings, ModelProfile, ModelProfileKey, ModelProfiles, ProjectConfig, RepoConfig, TagRule, TaskFocusKind, BacklogReviewSettings } from '@shared/project-config';
 import { call } from '../lib/api';
 import { useEnvironment, useSettings } from '../lib/queries';
+import { useDebounced } from '../lib/use-debounced';
 import { Button, Field, IconButton, Input, Select, Switch, Textarea } from './ui';
 
 type Patch = (change: (config: ProjectConfig) => ProjectConfig) => void;
@@ -66,11 +67,7 @@ export function useAgentFound(): (provider: AgentProvider) => boolean | null {
 // Запускается ли команда своего агента: проверка после паузы в наборе, чтобы не запускать CLI на каждую букву
 export function useCommandProbe(command: string): boolean | null {
   const trimmed = command.trim();
-  const [debounced, setDebounced] = useState(trimmed);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(trimmed), 400);
-    return () => clearTimeout(timer);
-  }, [trimmed]);
+  const debounced = useDebounced(trimmed, 400);
   const probe = useQuery({ queryKey: ['probe-agent', debounced], queryFn: () => call('app.probeAgent', { command: debounced }), enabled: debounced.length > 0, staleTime: 60_000 });
   if (!trimmed) return false;
   if (debounced !== trimmed || !probe.data) return null;
