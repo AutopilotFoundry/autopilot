@@ -17,6 +17,7 @@ import {
   projectsMessage,
   reportRanges,
   reportText,
+  tasksCount,
 } from './telegram-format';
 
 // Ответ бота. Панель — одно живое сообщение с кнопками: навигация правит его на месте,
@@ -109,6 +110,38 @@ const SCOPE_LABEL: Record<NoteScope, string> = {
   plan: '🧭 при планировании',
 };
 
+// Подтверждения решающих кнопок: что именно сделает действие
+const CONFIRM_TEXT: Partial<
+  Record<string, { title: string; yes: string; about: (project: ProjectSummary) => string }>
+> = {
+  run: {
+    title: 'запустить цикл?',
+    yes: '▶️ Да, запустить',
+    about: project =>
+      `Агент будет брать задачи из бэклога одну за другой: правки и коммиты, затем проверки — итерация принимается или откатывается. Пустой бэклог он допишет сам.\n\n🗺 ${tasksCount(project.openTasks)}`,
+  },
+  plan: {
+    title: 'спланировать бэклог?',
+    yes: '🧭 Да, спланировать',
+    about: () =>
+      'Одна сессия: агент изучит проект и допишет задачи в бэклог. Код он не меняет, после сессии цикл остановится.',
+  },
+  stop: {
+    title: 'остановить после итерации?',
+    yes: '⏸ Да, остановить',
+    about: project =>
+      project.status.iteration !== null
+        ? `Итерация №${project.status.iteration} доработает до конца и пройдёт проверки, затем цикл остановится.`
+        : 'Цикл остановится, не начиная следующую итерацию.',
+  },
+  skip: {
+    title: 'пропустить итерацию?',
+    yes: '⏭ Да, пропустить',
+    about: () =>
+      'Текущая итерация оборвётся, её правки откатятся: коммиты — в отдельную ветку, правки — в git stash. Цикл возьмёт следующую задачу.',
+  },
+};
+
 // Чего бот ждёт следующим сообщением после кнопки «➕ Задача» или «✍️ Указание»
 type Awaiting = { kind: 'task' | 'note'; projectId: string };
 
@@ -157,7 +190,7 @@ export class TelegramCommands {
       case 'log':
       case 'report': {
         const project = await this.resolve(args, reply, name);
-        if (project) await this.action(name, project, reply);
+        if (project) await this.action(name, project, reply, false);
         return;
       }
       default:
@@ -255,7 +288,7 @@ export class TelegramCommands {
       case 'tk':
         return this.applyPending(project, action, Number(arg), reply);
       default:
-        return this.action(action, project, reply);
+        return this.action(action, project, reply, arg === 'y');
     }
   }
 
@@ -294,8 +327,24 @@ export class TelegramCommands {
   }
 
   // Действие над проектом: результат показывается в той же панели карточкой с отметкой, что сделано
-  private async action(action: string, project: ProjectSummary, reply: Reply): Promise<void> {
+  // Решающие действия сначала показывают, что произойдёт, и ждут «Да»: кнопка подтверждения несёт метку y
+  private async action(
+    action: string,
+    project: ProjectSummary,
+    reply: Reply,
+    confirmed: boolean,
+  ): Promise<void> {
     const projectId = project.id;
+    const question = CONFIRM_TEXT[action];
+    if (question && !confirmed) {
+      return reply.update({
+        text: `<b>${escapeHtml(project.name)}</b> · ${question.title}\n\n${question.about(project)}`,
+        buttons: [
+          [{ text: question.yes, data: `${action}:${projectId}:y` }],
+          [{ text: '‹ Назад', data: `card:${projectId}` }],
+        ],
+      });
+    }
     const single = await this.single();
     const after = async (result: ApiResult<unknown>, done: string): Promise<void> => {
       const fresh = (await this.project(projectId)) ?? project;
