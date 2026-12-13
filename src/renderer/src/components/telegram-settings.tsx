@@ -15,6 +15,8 @@ const COMMANDS: { command: string; about: string }[] = [
   { command: '/stop', about: 'остановить после текущей итерации' },
   { command: '/skip', about: 'прервать итерацию, цикл продолжится' },
   { command: '/plan', about: 'одна сессия планирования' },
+  { command: '/backlog', about: 'бэклог: задачи, отметки, порядок' },
+  { command: '/task', about: 'добавить задачу в бэклог' },
   { command: '/note', about: 'указание на следующую итерацию' },
   { command: '/steer', about: 'поправить агента прямо сейчас' },
   { command: '/log', about: 'последние строки журнала' },
@@ -184,10 +186,10 @@ export function TelegramSection({ draft, setDraft }: { draft: AppSettings; setDr
         <summary className="cursor-pointer font-medium text-text select-none">Как управлять из Telegram</summary>
         <div className="mt-3 flex flex-col gap-3 leading-relaxed text-text-2">
           <p>
-            Удобнее всего кнопками: <Kbd>/status</Kbd> покажет проекты, нажми на проект — откроется карточка с действиями. Карточка обновляется на месте, кнопка 🔄 перечитывает состояние.
+            Удобнее всего кнопками внизу чата: <span className="font-medium text-text">Проекты</span>, <span className="font-medium text-text">Бэклог</span> и <span className="font-medium text-text">Ещё</span>. Карточка проекта — пульт: запуск и остановка, бэклог, журнал, отчёт и действующие указания со снятием по кнопке. Бот держит одну панель и правит её на месте.
           </p>
           <p>
-            <span className="font-medium text-text">Просто напиши текст</span> — бот спросит, что с ним сделать: указание на следующую итерацию, постоянное правило, указание для планирования или поправка агенту прямо сейчас.
+            <span className="font-medium text-text">Просто напиши текст</span> — бот спросит, что с ним сделать: поправить агента прямо сейчас (с текущими правками или откатив их), указание на следующую итерацию, постоянное правило, указание для планирования или задача в бэклог.
           </p>
           <ul className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
             {COMMANDS.map((item) => (
