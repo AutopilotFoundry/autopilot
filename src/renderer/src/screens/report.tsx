@@ -1,0 +1,262 @@
+import { useState } from 'react';
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, Copy, GitBranch, GitCommitHorizontal, Sparkles } from 'lucide-react';
+
+import type { ProjectReport, ReportRange } from '@shared/report';
+
+import { OutcomeMark } from '../components/marks';
+import { MarkdownText } from '../components/markdown-text';
+import { Banner, Button, Readout, Readouts, SectionTitle } from '../components/ui';
+import { call, errorText } from '../lib/api';
+import { dateTime, duration, plural, usd } from '../lib/format';
+import { keys, useProject } from '../lib/queries';
+
+const RANGES: { range: ReportRange; label: string }[] = [
+  { range: 'since-last', label: 'С прошлого отчёта' },
+  { range: 'last-run', label: 'Последний запуск' },
+  { range: '24h', label: 'Сутки' },
+  { range: '7d', label: 'Неделя' },
+];
+
+export function ReportScreen() {
+  const { projectId } = useParams({ from: '/_app/projects/$projectId' });
+  const search = useSearch({ from: '/_app/projects/$projectId/report' });
+  const navigate = useNavigate({ from: '/projects/$projectId/report' });
+  const range = search.range ?? 'since-last';
+  const client = useQueryClient();
+  const project = useProject(projectId);
+  const report = useQuery({ queryKey: keys.report(projectId, range), queryFn: () => call('reports.build', { projectId, range }) });
+  const summarize = useMutation({
+    mutationFn: () => call('reports.summarize', { projectId, range }),
+    onSuccess: (next) => client.setQueryData(keys.report(projectId, range), next),
+  });
+  const markSeen = useMutation({
+    mutationFn: (to: string) => call('reports.markSeen', { projectId, to }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['report', projectId] }),
+  });
+  const summaryModel = project.data?.config?.models.summary;
+
+  return (
+    <div className="mx-auto flex max-w-[1240px] flex-col gap-6 px-8 py-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex rounded-md border border-line bg-raised p-0.5" role="group" aria-label="Период отчёта">
+          {RANGES.map((option) => (
+            <button
+              key={option.range}
+              type="button"
+              aria-pressed={range === option.range}
+              onClick={() => void navigate({ search: { range: option.range }, replace: true })}
+              className="rounded px-3 py-1.5 text-[13px] text-text-2 transition-colors hover:text-text aria-pressed:bg-sunken aria-pressed:font-medium aria-pressed:text-text"
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-2">
+          {range === 'since-last' && report.data && report.data.iterations > 0 ? (
+            <Button icon={Check} busy={markSeen.isPending} onClick={() => markSeen.mutate(report.data.to)} title="Следующий отчёт «с прошлого» начнётся с этого момента">
+              Прочитано
+            </Button>
+          ) : null}
+          <Button
+            icon={Sparkles}
+            busy={summarize.isPending}
+            disabled={!report.data || report.data.iterations === 0 || report.data.summary !== null}
+            onClick={() => summarize.mutate()}
+            title={summaryModel ? `Модель ${summaryModel.model}: получит короткую выжимку, не логи. Повторный пересказ того же периода бесплатен` : undefined}
+          >
+            {report.data?.summary ? 'Пересказ готов' : 'Пересказать'}
+          </Button>
+        </div>
+      </div>
+
+      {report.isError ? <Banner tone="fail" title="Отчёт не собрался">{errorText(report.error)}</Banner> : null}
+      {summarize.isError ? <Banner tone="fail" title="Пересказ не получился">{errorText(summarize.error)}</Banner> : null}
+      {report.isPending ? <div className="h-40 animate-pulse rounded-lg bg-raised" aria-busy /> : null}
+      {report.data ? <ReportBody report={report.data} /> : null}
+    </div>
+  );
+}
+
+function ReportBody({ report }: { report: ProjectReport }) {
+  if (report.iterations === 0) {
+    return (
+      <div className="rounded-lg border border-dashed border-line px-6 py-10 text-center">
+        <p className="text-[15px] font-medium">За период итераций не было</p>
+        <p className="mt-1 text-[13px] text-text-2">
+          {dateTime(report.from)} — {dateTime(report.to)}. Выбери период шире или запусти цикл.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <>
+      <p className="text-[13px] text-text-3">
+        {dateTime(report.from)} — {dateTime(report.to)}
+      </p>
+      <Readouts>
+        <Readout label={plural(report.iterations, 'итерация', 'итерации', 'итераций')} value={String(report.iterations)} />
+        <Readout label="готово" value={String(report.outcomes.committed)} mark={<OutcomeMark outcome="committed" size={10} />} />
+        <Readout label={plural(report.outcomes['rolled-back'], 'откат', 'отката', 'откатов')} value={String(report.outcomes['rolled-back'])} mark={<OutcomeMark outcome="rolled-back" size={10} />} />
+        <Readout label="план" value={String(report.outcomes['backlog-updated'])} mark={<OutcomeMark outcome="backlog-updated" size={10} />} />
+        <Readout label="агент работал" value={duration(report.workMs)} />
+        {report.costUsd > 0 ? <Readout label="расход" value={usd(report.costUsd)} /> : null}
+      </Readouts>
+
+      {report.summary ? (
+        <section aria-labelledby="summary-title" className="rounded-lg bg-ink-soft/60 px-5 py-4">
+          <div className="mb-2 flex items-center gap-2 text-[12px] text-text-3">
+            <Sparkles className="size-3.5 text-ink" aria-hidden />
+            <h2 id="summary-title" className="font-medium text-ink">
+              Пересказ
+            </h2>
+            <span>
+              · {report.summary.model} · {dateTime(report.summary.createdAt)}
+              {report.summary.costUsd !== null ? ` · ${usd(report.summary.costUsd)}` : ''}
+            </span>
+          </div>
+          <MarkdownText text={report.summary.text} className="max-w-[80ch] text-[14px] leading-relaxed" />
+        </section>
+      ) : null}
+
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-8">
+          <section aria-labelledby="done-title">
+            <SectionTitle>
+              <span id="done-title">Сделано</span>
+            </SectionTitle>
+            {report.doneTasks.length === 0 ? (
+              <p className="text-[13px] text-text-3">Задач с коммитами нет</p>
+            ) : (
+              <ul className="flex flex-col gap-1.5">
+                {report.doneTasks.map((task, index) => (
+                  <li key={`${task}-${index}`} className="flex gap-2.5 text-[13.5px] leading-relaxed">
+                    <span className="mt-1.5">
+                      <OutcomeMark outcome="committed" size={10} />
+                    </span>
+                    {task}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <section aria-labelledby="commits-title">
+            <SectionTitle>
+              <span id="commits-title">Коммиты</span>
+            </SectionTitle>
+            <div className="flex flex-col gap-3">
+              {report.commits.map((group) => (
+                <CommitGroup key={group.repo} repo={group.repo} subjects={group.subjects} />
+              ))}
+              {report.commits.length === 0 ? <p className="text-[13px] text-text-3">Коммитов нет</p> : null}
+            </div>
+          </section>
+        </div>
+        <div className="flex min-w-0 flex-col gap-8">
+          {report.rollbacks.length > 0 ? (
+            <section aria-labelledby="rollbacks-title">
+              <SectionTitle>
+                <span id="rollbacks-title">Откаты</span>
+              </SectionTitle>
+              <ul className="flex flex-col gap-2">
+                {report.rollbacks.map((rollback) => (
+                  <li key={rollback.number} className="rounded-lg bg-fail-soft/70 px-4 py-3">
+                    <p className="text-[13px] font-medium">
+                      <span className="font-mono text-text-3">№{rollback.number}</span> {rollback.task ?? 'задача не записана'}
+                    </p>
+                    <pre className="mt-1 font-mono text-[12px] leading-relaxed whitespace-pre-wrap text-text-2">{rollback.reason}</pre>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {report.branches.length > 0 ? (
+            <section aria-labelledby="branches-title">
+              <SectionTitle>
+                <span id="branches-title">Ветки на проверку</span>
+              </SectionTitle>
+              <ul className="flex flex-col gap-1">
+                {report.branches.map((branch) => (
+                  <BranchRow key={branch} branch={branch} />
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          <MemorySection id="blocked" title="Заблокировано" text={report.blocked} />
+          <MemorySection id="decisions" title="Решения агента" text={report.decisions} />
+          <MemorySection id="analysis" title="Разборы" text={report.analysis} />
+          <section aria-labelledby="next-title">
+            <SectionTitle>
+              <span id="next-title">Дальше</span>
+            </SectionTitle>
+            <p className="text-[13.5px] leading-relaxed">
+              {report.nextTask ?? 'Бэклог пуст: следующий запуск начнётся с планирования'}
+              <span className="text-text-3"> · открытых задач {report.openTasks}</span>
+            </p>
+          </section>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function CommitGroup({ repo, subjects }: { repo: string; subjects: string[] }) {
+  const [open, setOpen] = useState(subjects.length <= 8);
+  const shown = open ? subjects : subjects.slice(0, 8);
+  return (
+    <div>
+      <p className="mb-1 text-[13px] font-semibold">
+        {repo} <span className="font-normal text-text-3">· {subjects.length}</span>
+      </p>
+      <ul className="flex flex-col gap-0.5">
+        {shown.map((subject, index) => (
+          <li key={`${subject}-${index}`} className="flex min-w-0 items-baseline gap-2 text-[13px] text-text-2">
+            <GitCommitHorizontal className="size-3.5 shrink-0 translate-y-0.5 text-ok" aria-hidden />
+            <span className="min-w-0">{subject}</span>
+          </li>
+        ))}
+      </ul>
+      {!open ? (
+        <button type="button" onClick={() => setOpen(true)} className="mt-1 text-[12.5px] text-ink hover:underline">
+          Ещё {subjects.length - 8}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function BranchRow({ branch }: { branch: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <li className="flex items-center gap-2 font-mono text-[12.5px]">
+      <GitBranch className="size-3.5 text-text-3" aria-hidden />
+      <span className={branch.includes('-failed-') ? 'text-fail' : ''}>{branch}</span>
+      <button
+        type="button"
+        aria-label={`Скопировать ${branch}`}
+        onClick={() => {
+          void navigator.clipboard.writeText(branch).then(() => {
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1500);
+          });
+        }}
+        className="inline-flex size-6 items-center justify-center rounded text-text-3 hover:bg-raised hover:text-text"
+      >
+        {copied ? <Check className="size-3.5 text-ok" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+      </button>
+    </li>
+  );
+}
+
+function MemorySection({ id, title, text }: { id: string; title: string; text: string }) {
+  if (!text) return null;
+  return (
+    <section aria-labelledby={`${id}-title`}>
+      <SectionTitle>
+        <span id={`${id}-title`}>{title}</span>
+      </SectionTitle>
+      <div className="max-h-80 overflow-y-auto text-[13px] leading-relaxed whitespace-pre-wrap text-text-2">{text}</div>
+    </section>
+  );
+}

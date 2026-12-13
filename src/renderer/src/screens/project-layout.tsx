@@ -1,0 +1,335 @@
+import { useState } from 'react';
+import { Link, Outlet, useParams } from '@tanstack/react-router';
+import { CircleStop, FastForward, FolderOpen, Lightbulb, MessageSquareReply, Play, SkipForward, Terminal, Undo2 } from 'lucide-react';
+import type { ProjectDetails } from '@shared/api';
+import type { LoopStatus } from '@shared/loop';
+import { ConfirmDialog } from '../components/confirm';
+import { OutcomeMark, PhaseDot } from '../components/marks';
+import { Banner, Button, IconButton, Textarea } from '../components/ui';
+import { call, ApiError, errorText } from '../lib/api';
+import { duration, shortPath, time } from '../lib/format';
+import { keys, useAction, useProject, useWorkingTree } from '../lib/queries';
+import { useNow } from '../lib/use-now';
+import { isBusy, OUTCOME, PHASE, TONE_TEXT } from '../lib/vocabulary';
+
+const TABS = [
+  { to: '/projects/$projectId', label: 'Ход', exact: true },
+  { to: '/projects/$projectId/report', label: 'Отчёт', exact: false },
+  { to: '/projects/$projectId/analytics', label: 'Аналитика', exact: false },
+  { to: '/projects/$projectId/backlog', label: 'Бэклог', exact: false },
+  { to: '/projects/$projectId/files', label: 'Файлы и промпты', exact: false },
+  { to: '/projects/$projectId/settings', label: 'Настройки', exact: false },
+] as const;
+
+export function ProjectLayout() {
+  const { projectId } = useParams({ from: '/_app/projects/$projectId' });
+  const project = useProject(projectId);
+
+  if (project.isPending) return <div className="flex-1" aria-busy />;
+  if (project.isError) {
+    return (
+      <div className="p-8">
+        <Banner tone="fail" title="Проект не открылся">
+          {errorText(project.error)}
+        </Banner>
+      </div>
+    );
+  }
+  const details = project.data;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="drag shrink-0 border-b border-line bg-surface px-8 pt-3.5">
+        <div className="flex items-start justify-between gap-6">
+          <div className="min-w-0">
+            <h1 className="truncate text-[19px] font-semibold tracking-[-0.015em]">{details.name}</h1>
+            <button
+              type="button"
+              onClick={() => void call('app.openPath', { path: details.rootDir })}
+              className="no-drag mt-0.5 inline-flex max-w-full items-center gap-1.5 truncate font-mono text-[12px] text-text-3 transition-colors hover:text-text-2"
+            >
+              <FolderOpen className="size-3.5 shrink-0" aria-hidden />
+              {shortPath(details.rootDir)}
+            </button>
+          </div>
+          <LoopControls projectId={projectId} status={details.status} disabled={details.config === null} />
+        </div>
+        <Instrument details={details} />
+        <nav className="no-drag -mb-px flex gap-1" aria-label="Разделы проекта">
+          {TABS.map((tab) => (
+            <Link
+              key={tab.to}
+              to={tab.to}
+              params={{ projectId }}
+              activeOptions={{ exact: tab.exact, includeSearch: false }}
+              className="border-b-2 border-transparent px-3 pt-1 pb-2.5 text-[13.5px] font-medium text-text-3 transition-colors hover:text-text data-[status=active]:border-ink data-[status=active]:text-text"
+            >
+              {tab.label}
+            </Link>
+          ))}
+        </nav>
+      </header>
+      {details.configError ? (
+        <div className="px-8 pt-5">
+          <Banner tone="fail" title="Конфигурация проекта не читается">
+            {details.configError}. Исправь .ai-loop/config.json или пересохрани настройки.
+          </Banner>
+        </div>
+      ) : null}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <Outlet />
+      </div>
+    </div>
+  );
+}
+
+// Строка прибора: линованная полоса показаний — состояние, номер, время и задача одной строкой
+function Instrument({ details }: { details: ProjectDetails }) {
+  const now = useNow(1000);
+  const { status, lastIteration: last } = details;
+  const maxFails = details.config?.loop.maxConsecutiveFails ?? null;
+  const meta = PHASE[status.phase];
+  const resumeIn = status.resumeAt ? new Date(status.resumeAt).getTime() - now : null;
+  const stopped = status.phase === 'stopped';
+  const task = stopped ? details.nextTask : (status.task ?? (isBusy(status.phase) ? 'Планирование задач' : null));
+  return (
+    <div className="no-drag mt-4 mb-3 flex min-h-[42px] items-center gap-5 border-y border-line py-2 text-[13px]">
+      <div className="flex w-[168px] shrink-0 items-center gap-2.5">
+        <PhaseDot phase={status.phase} />
+        <span className={`font-semibold ${TONE_TEXT[meta.tone]}`}>{meta.label}</span>
+      </div>
+      {stopped && last ? (
+        <span className="flex shrink-0 items-center gap-2 border-l border-line pl-5 text-text-2">
+          <OutcomeMark outcome={last.outcome} size={10} />
+          <span className="font-mono tabular">№{last.number}</span>
+          <span>{OUTCOME[last.outcome].label}</span>
+          <span className="font-mono text-text-3 tabular">{time(last.finishedAt ?? last.startedAt)}</span>
+        </span>
+      ) : null}
+      {!stopped && status.iteration ? <span className="shrink-0 border-l border-line pl-5 font-mono text-text-2 tabular">№{status.iteration}</span> : null}
+      <p className="min-w-0 flex-1 truncate border-l border-line pl-5" title={task ?? undefined}>
+        {task ? (
+          <>
+            {stopped ? <span className="text-text-3">следующая: </span> : null}
+            {task}
+          </>
+        ) : (
+          <span className="text-text-3">{stopped ? (status.message ?? 'бэклог пуст — цикл начнёт с планирования') : ''}</span>
+        )}
+      </p>
+      {stopped && status.message && task ? <span className="max-w-[240px] shrink-0 truncate text-text-3" title={status.message}>{status.message}</span> : null}
+      {status.activeTool ? (
+        <span className="flex max-w-[380px] shrink-0 items-center gap-1.5 border-l border-line pl-5 font-mono text-[12px] text-text-2" title={`${status.activeTool.tool}: ${status.activeTool.text}`}>
+          <Terminal className="size-3.5 shrink-0 text-text-3" aria-hidden />
+          <span className="min-w-0 truncate">{status.activeTool.text || status.activeTool.tool}</span>
+          <span className="shrink-0 text-text-3 tabular">· {duration(Math.max(0, now - new Date(status.activeTool.since).getTime()))}</span>
+        </span>
+      ) : null}
+      {!stopped ? (
+        <dl className="flex shrink-0 items-center gap-4 text-[12px] text-text-3">
+          {status.stopRequested ? <dd className="font-medium text-warn">остановится после итерации</dd> : null}
+          {resumeIn !== null && resumeIn > 0 ? (
+            <div className="flex gap-1">
+              <dt>продолжит через</dt>
+              <dd className="font-mono text-text-2 tabular">{duration(resumeIn)}</dd>
+            </div>
+          ) : null}
+          {status.consecutiveFails > 0 && maxFails !== null ? (
+            <div className="flex gap-1">
+              <dt>неудач подряд</dt>
+              <dd className="font-mono text-warn tabular">
+                {status.consecutiveFails}/{maxFails}
+              </dd>
+            </div>
+          ) : null}
+          {status.branch ? <dd className="max-w-[180px] truncate font-mono">{status.branch}</dd> : null}
+          {status.startedAt ? <dd className="font-mono text-text-2 tabular">{duration(now - new Date(status.startedAt).getTime())}</dd> : null}
+        </dl>
+      ) : null}
+    </div>
+  );
+}
+
+function LoopControls({ projectId, status, disabled }: { projectId: string; status: LoopStatus; disabled: boolean }) {
+  const [hardStop, setHardStop] = useState(false);
+  // Чем запускаться после ответа про незакоммиченные правки: циклом или разовым планированием
+  const [dirtyPrompt, setDirtyPrompt] = useState<'start' | 'plan' | null>(null);
+  const [abortConfirm, setAbortConfirm] = useState(false);
+  const [steerOpen, setSteerOpen] = useState(false);
+  const [steerText, setSteerText] = useState('');
+  const [stashConfirm, setStashConfirm] = useState(false);
+  const start = useAction('loop.start');
+  const plan = useAction('loop.planOnce');
+  const stop = useAction('loop.stop');
+  const cancel = useAction('loop.cancelStop');
+  const skip = useAction('loop.skipPause');
+  const abortIteration = useAction('loop.abortIteration');
+  const steer = useAction('loop.steer');
+  const stash = useAction('loop.discardDirty', () => [keys.tree(projectId)]);
+  const tree = useWorkingTree(projectId, dirtyPrompt !== null);
+  const startError = start.error ?? plan.error ?? abortIteration.error ?? steer.error;
+
+  const launch = (kind: 'start' | 'plan', allowDirty: boolean): void => {
+    const options = {
+      onSuccess: () => setDirtyPrompt(null),
+      onError: (error: Error) => {
+        if (error instanceof ApiError && error.code === 'repo-dirty') setDirtyPrompt(kind);
+      },
+    };
+    if (kind === 'plan') plan.mutate({ projectId, allowDirty }, options);
+    else start.mutate({ projectId, allowDirty }, options);
+  };
+
+  const active = status.phase !== 'stopped';
+  const pausing = status.phase === 'idle-pause' || status.phase === 'fail-pause' || status.phase === 'waiting-limit';
+  const iterating = status.phase === 'working' || status.phase === 'verifying' || status.phase === 'fixing' || status.phase === 'waiting-limit';
+  const dirtyRepos = tree.data?.filter((repo) => repo.dirty.length > 0) ?? [];
+
+  return (
+    <div className="no-drag flex flex-col items-end gap-2">
+      <div className="flex items-center gap-2">
+        {!active ? (
+          <>
+            <Button icon={Lightbulb} busy={plan.isPending} disabled={disabled} onClick={() => launch('plan', false)} title="Одна сессия планирования: агент допишет задачи в бэклог">
+              Спланировать
+            </Button>
+            <Button variant="primary" icon={Play} busy={start.isPending} disabled={disabled} onClick={() => launch('start', false)}>
+              Запустить цикл
+            </Button>
+          </>
+        ) : (
+          <>
+            {pausing ? (
+              <Button icon={FastForward} busy={skip.isPending} onClick={() => skip.mutate({ projectId })}>
+                {status.phase === 'waiting-limit' ? 'Проверить лимит' : 'Пропустить паузу'}
+              </Button>
+            ) : null}
+            {status.stopRequested ? (
+              status.phase !== 'stopping' ? (
+                <Button icon={Undo2} busy={cancel.isPending} onClick={() => cancel.mutate({ projectId })}>
+                  Не останавливать
+                </Button>
+              ) : null
+            ) : (
+              <Button icon={CircleStop} busy={stop.isPending} onClick={() => stop.mutate({ projectId, mode: 'soft' })} title="Текущая итерация доработает до конца">
+                Остановить после итерации
+              </Button>
+            )}
+            {(status.phase === 'working' || status.phase === 'fixing') && !status.stopRequested ? (
+              <Button icon={MessageSquareReply} onClick={() => setSteerOpen(true)} title="Остановить агента на ходу и продолжить его сессию с твоим указанием">
+                Поправить агента
+              </Button>
+            ) : null}
+            {iterating && status.phase !== 'stopping' ? (
+              <Button icon={SkipForward} onClick={() => setAbortConfirm(true)} title="Оборвать текущую итерацию и откатить её правки, цикл возьмёт следующую">
+                Прервать итерацию
+              </Button>
+            ) : null}
+            <IconButton icon={CircleStop} label="Остановить немедленно" disabled={status.phase === 'stopping'} className="text-fail hover:text-fail" onClick={() => setHardStop(true)} />
+          </>
+        )}
+      </div>
+      {startError && !(startError instanceof ApiError && startError.code === 'repo-dirty') ? (
+        <p role="alert" className="max-w-[460px] text-right text-[12.5px] text-fail">
+          {errorText(startError)}
+        </p>
+      ) : null}
+      {dirtyPrompt !== null && !active ? (
+        <div className="w-[460px] rounded-lg border border-warn/40 bg-warn-soft p-3.5 text-[13px]">
+          <p className="font-semibold text-warn">В рабочих папках есть незакоммиченные правки</p>
+          <ul className="mt-1.5 space-y-0.5 text-text-2">
+            {dirtyRepos.map((repo) => (
+              <li key={repo.repo}>
+                <span className="font-medium text-text">{repo.repo}</span>: {repo.dirty.length} файл(ов)
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 leading-relaxed text-text-2">
+            {dirtyPrompt === 'plan'
+              ? 'Планирование код не меняет: правки можно оставить как есть или убрать в git stash.'
+              : 'Агент может довести их как прерванную задачу, или правки уйдут в git stash и цикл начнёт с чистого дерева.'}
+          </p>
+          <div className="mt-3 flex justify-end gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setDirtyPrompt(null)}>
+              Отмена
+            </Button>
+            <Button size="sm" onClick={() => setStashConfirm(true)}>
+              Убрать в stash
+            </Button>
+            <Button size="sm" variant="primary" busy={start.isPending || plan.isPending} onClick={() => launch(dirtyPrompt, true)}>
+              {dirtyPrompt === 'plan' ? 'Спланировать с правками' : 'Запустить с правками'}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      <ConfirmDialog
+        open={hardStop}
+        onOpenChange={setHardStop}
+        title="Остановить цикл немедленно?"
+        confirmLabel="Оставить правки"
+        busy={stop.isPending && stop.variables.mode === 'now'}
+        onConfirm={() => stop.mutate({ projectId, mode: 'now' }, { onSettled: () => setHardStop(false) })}
+        secondary={
+          iterating
+            ? {
+                label: 'Откатить итерацию',
+                busy: stop.isPending && stop.variables.mode === 'revert',
+                onClick: () => stop.mutate({ projectId, mode: 'revert' }, { onSettled: () => setHardStop(false) }),
+              }
+            : undefined
+        }
+      >
+        Сессия агента и проверки прервутся. «Оставить правки» — незакоммиченное останется в рабочих папках: при следующем запуске его можно довести или убрать в stash.
+        {iterating ? ' «Откатить итерацию» — коммиты итерации уйдут в ветку …-failed-N, правки в git stash, бэклог вернётся как был.' : ''}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={stashConfirm}
+        onOpenChange={setStashConfirm}
+        title="Убрать правки в git stash?"
+        confirmLabel="Убрать в stash"
+        busy={stash.isPending}
+        onConfirm={() =>
+          stash.mutate(
+            { projectId },
+            {
+              onSettled: () => setStashConfirm(false),
+              onSuccess: () => launch(dirtyPrompt ?? 'start', false),
+            },
+          )
+        }
+      >
+        Правки в {dirtyRepos.map((repo) => repo.repo).join(', ')} сохранятся в stash каждого репозитория, а цикл стартует с чистого дерева.
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={steerOpen}
+        onOpenChange={setSteerOpen}
+        title="Поправить агента"
+        confirmLabel="Передать"
+        tone="primary"
+        busy={steer.isPending}
+        confirmDisabled={!steerText.trim()}
+        onConfirm={() =>
+          steer.mutate(
+            { projectId, text: steerText },
+            {
+              onSettled: () => setSteerOpen(false),
+              onSuccess: () => setSteerText(''),
+            },
+          )
+        }
+      >
+        <p>Агент остановится вместе с текущей командой и продолжит ту же сессию с твоим указанием: задачу и сделанное он помнит.</p>
+        <Textarea aria-label="Указание агенту" className="mt-3" rows={4} autoFocus placeholder="Например: 200 ботов не надо, хватит 100" value={steerText} onChange={(event) => setSteerText(event.target.value)} />
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={abortConfirm}
+        onOpenChange={setAbortConfirm}
+        title="Прервать текущую итерацию?"
+        confirmLabel="Прервать итерацию"
+        busy={abortIteration.isPending}
+        onConfirm={() => abortIteration.mutate({ projectId }, { onSettled: () => setAbortConfirm(false) })}
+      >
+        Сессия агента и проверки оборвутся. Коммиты итерации уйдут в ветку …-failed-N, правки в git stash, бэклог вернётся как был. Неудачей это не считается: цикл сразу возьмёт задачу из бэклога. Чтобы агент не взялся за ту же задачу снова, поправь её в бэклоге.
+      </ConfirmDialog>
+    </div>
+  );
+}
