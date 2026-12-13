@@ -151,7 +151,7 @@
     line-height: 1.45;
     -webkit-font-smoothing: antialiased;
     font-feature-settings: 'tnum' 0;
-    /* clip, а не hidden: hidden-контейнер всё равно прокручивается из scrollIntoView и уводит оболочку вверх */
+    /* clip: окно не прокручивается целиком, прокрутка только у областей внутри оболочки */
     overflow: clip;
   }
 

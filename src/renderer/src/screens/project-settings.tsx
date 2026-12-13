@@ -25,6 +25,7 @@ import { CopyFromProject, PresetPicker, VariablesEditor } from '../components/se
 import { Banner, Button } from '../components/ui';
 import { errorText } from '../lib/api';
 import { keys, useAction, useProject } from '../lib/queries';
+import { scrollToElement } from '../lib/scroll';
 
 type Patch = (change: (current: ProjectConfig) => ProjectConfig) => void;
 
@@ -146,7 +147,8 @@ export function ProjectSettingsScreen() {
   const sections = advanced ? ADVANCED : BASIC;
   const switchMode = (mode: 'advanced' | undefined): void => {
     void navigate({ search: { mode }, replace: true });
-    document.getElementById('project-settings-top')?.scrollIntoView({ block: 'start' });
+    const top = document.getElementById('project-settings-top');
+    if (top) scrollToElement(top);
   };
 
   return (
@@ -166,7 +168,8 @@ export function ProjectSettingsScreen() {
             href={`#settings-${section.id}`}
             onClick={(event) => {
               event.preventDefault();
-              document.getElementById(`settings-${section.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              const target = document.getElementById(`settings-${section.id}`);
+              if (target) scrollToElement(target, 'smooth');
             }}
             className="rounded-md px-2.5 py-1.5 text-[13.5px] text-text-2 no-underline transition-colors hover:bg-raised hover:text-text"
           >

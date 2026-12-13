@@ -21,6 +21,14 @@ export class GitClient {
     return result.code === 0 && result.output.trim() === 'true';
   }
 
+  // check-ignore отвечает кодом: 0 — путь игнорируется, 1 — нет; иное — ошибка git
+  public async isIgnored(dir: string, path: string): Promise<boolean> {
+    const result = await this.runner.run('git', ['-C', dir, 'check-ignore', '-q', '--', path], { cwd: dir, timeoutMs: 10_000 });
+    if (result.code === 0) return true;
+    if (result.code === 1) return false;
+    throw new DomainError('git-failed', `git check-ignore в ${dir}: ${result.output.trim().slice(-500)}`);
+  }
+
   public async head(dir: string): Promise<string> {
     return (await this.git(dir, ['rev-parse', 'HEAD'])).trim();
   }
