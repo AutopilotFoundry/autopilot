@@ -413,6 +413,17 @@ export function protectedGlob(pattern: string): string {
   return pattern.includes('/') ? pattern.replace(/^\.\//, '') : `**/${pattern}`;
 }
 
+// Память цикла (decisions.md, analysis.md): агент читает её почти каждую итерацию. Разросшийся файл цикл сам
+// сжимает дешёвой моделью после итерации; оригинал остаётся в logs
+export const memorySchema = z
+  .object({
+    // Порог сжатия в токенах; 0 — не сжимать
+    compactTokens: z.number().int().min(0).max(200_000),
+  })
+  .default({ compactTokens: 12_000 });
+export const DEFAULT_MEMORY = { compactTokens: 12_000 };
+export type MemorySettings = z.infer<typeof memorySchema>;
+
 export const projectConfigSchema = z.object({
   version: z.literal(1),
   name: z.string().trim().min(1).max(80),
@@ -427,6 +438,7 @@ export const projectConfigSchema = z.object({
   protectedPaths: z.array(protectedPathSchema).max(100).default([]),
   // Свои подстановки для промптов: {{имя}} заменяется значением. Встроенные имена ({{repos}} и др.) не перекрываются
   docs: docsSchema,
+  memory: memorySchema,
   // Какие задачи агент заводит сам при планировании и разбиении; уже стоящие в бэклоге делаются как есть
   focus: z
     .array(z.enum(TASK_FOCUS_KINDS))

@@ -1,12 +1,14 @@
 import type { DataSource } from 'typeorm';
 
 import type { Clock } from '../../shared/clock';
+import type { EventBus } from '../../shared/event-bus';
 import type { IterationModule } from '../iteration';
 import type { AgentCompletionService } from '../loop';
 import type { ProjectModule } from '../project';
 
 import { DigestService } from './application/digest.service';
 import { InsightsService } from './application/insights.service';
+import { MemoryCompactor } from './application/memory-compactor';
 import { ReportService } from './application/report.service';
 import { AnalyticsBuilder } from './domain/analytics-builder';
 import { ReportBuilder } from './domain/report-builder';
@@ -20,6 +22,7 @@ export interface ReportModuleDeps {
   iterations: IterationModule;
   completions: AgentCompletionService;
   clock: Clock;
+  bus: EventBus;
 }
 
 export function createReportModule(deps: ReportModuleDeps) {
@@ -41,7 +44,19 @@ export function createReportModule(deps: ReportModuleDeps) {
     new AnalyticsBuilder(),
     deps.clock,
   );
-  return { service, insights, digest: new DigestService(deps.projects.service, service) };
+  const compactor = new MemoryCompactor(
+    deps.projects.service,
+    deps.projects.files,
+    insights,
+    deps.bus,
+    deps.clock,
+  );
+  return {
+    service,
+    insights,
+    compactor,
+    digest: new DigestService(deps.projects.service, service),
+  };
 }
 
 export type ReportModule = ReturnType<typeof createReportModule>;
