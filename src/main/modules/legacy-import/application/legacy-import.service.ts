@@ -131,6 +131,7 @@ export class LegacyImportService {
       },
       tagRules: DEFAULT_TAG_RULES,
       subagents: [],
+      protectedPaths: [],
       docs: DEFAULT_DOCS,
       focus: [...TASK_FOCUS_KINDS],
       variables: {},

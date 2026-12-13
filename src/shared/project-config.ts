@@ -387,6 +387,28 @@ export function withAgentDocs(files: string[], provider: AgentProvider): string[
   return files.includes(own) ? files : [...files, own];
 }
 
+// Пути, которые агент не трогает: write — не менять, all — не менять и не читать. Шаблон от корня каждого
+// репозитория в стиле git (* и **); шаблон без слэша действует в любой папке (.env* — все .env файлы)
+export const PROTECTED_ACCESS = ['write', 'all'] as const;
+export const protectedPathSchema = z.object({
+  pattern: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .refine(
+      value => !value.split('/').includes('..') && !value.startsWith('/'),
+      'Путь от корня репозитория, без .. и /',
+    ),
+  access: z.enum(PROTECTED_ACCESS),
+});
+export type ProtectedPath = z.infer<typeof protectedPathSchema>;
+
+// Шаблон пути для git (pathspec :(glob)) и правил Claude: без слэша — в любой папке
+export function protectedGlob(pattern: string): string {
+  return pattern.includes('/') ? pattern.replace(/^\.\//, '') : `**/${pattern}`;
+}
+
 export const projectConfigSchema = z.object({
   version: z.literal(1),
   name: z.string().trim().min(1).max(80),
@@ -398,6 +420,7 @@ export const projectConfigSchema = z.object({
   models: modelProfilesSchema,
   tagRules: z.array(tagRuleSchema),
   subagents: z.array(subagentSchema).default([]),
+  protectedPaths: z.array(protectedPathSchema).max(100).default([]),
   // Свои подстановки для промптов: {{имя}} заменяется значением. Встроенные имена ({{repos}} и др.) не перекрываются
   docs: docsSchema,
   // Какие задачи агент заводит сам при планировании и разбиении; уже стоящие в бэклоге делаются как есть

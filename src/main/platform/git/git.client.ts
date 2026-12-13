@@ -191,6 +191,73 @@ export class GitClient {
     return result.code === 0 ? result.output.trim() : null;
   }
 
+  // Снимок рабочего дерева коммитом без изменения дерева и индекса; null — правок нет
+  public async stashCreate(dir: string): Promise<string | null> {
+    const output = (await this.git(dir, ['stash', 'create'])).trim();
+    return output || null;
+  }
+
+  // Изменённые файлы по шаблонам: между коммитами или (to = null) между коммитом и рабочим деревом
+  public async diffNames(
+    dir: string,
+    from: string,
+    to: string | null,
+    globs: string[],
+  ): Promise<string[]> {
+    const output = await this.git(dir, [
+      'diff',
+      '--name-only',
+      '--no-renames',
+      from,
+      ...(to ? [to] : []),
+      '--',
+      ...globs.map(glob => `:(glob)${glob}`),
+    ]);
+    return output.split('\n').filter(line => line.length > 0);
+  }
+
+  // Неотслеживаемые файлы по шаблонам; withIgnored — и скрытые .gitignore (.env и подобные)
+  public async untrackedFiles(
+    dir: string,
+    globs: string[],
+    withIgnored: boolean,
+  ): Promise<string[]> {
+    const output = await this.git(dir, [
+      'ls-files',
+      '--others',
+      ...(withIgnored ? [] : ['--exclude-standard']),
+      '--',
+      ...globs.map(glob => `:(glob)${glob}`),
+    ]);
+    return output.split('\n').filter(line => line.length > 0);
+  }
+
+  public async existsAt(dir: string, ref: string, path: string): Promise<boolean> {
+    const result = await this.runner.run('git', ['-C', dir, 'cat-file', '-e', `${ref}:${path}`], {
+      cwd: dir,
+      timeoutMs: GIT_TIMEOUT_MS,
+    });
+    return result.code === 0;
+  }
+
+  public async checkoutPaths(dir: string, ref: string, paths: string[]): Promise<void> {
+    if (paths.length > 0) await this.git(dir, ['checkout', ref, '--', ...paths]);
+  }
+
+  public async removePaths(dir: string, paths: string[]): Promise<void> {
+    if (paths.length > 0) await this.git(dir, ['rm', '-q', '-f', '--', ...paths]);
+  }
+
+  public async unstagePaths(dir: string, paths: string[]): Promise<void> {
+    if (paths.length > 0) await this.git(dir, ['reset', '-q', '--', ...paths]);
+  }
+
+  // Коммит только этих путей: остальные правки индекса и дерева не попадают
+  public async commitPaths(dir: string, message: string, paths: string[]): Promise<void> {
+    if (paths.length > 0)
+      await this.git(dir, ['commit', '-q', '--no-verify', '-m', message, '--', ...paths]);
+  }
+
   private async git(dir: string, args: string[]): Promise<string> {
     const result = await this.runner.run('git', ['-C', dir, ...args], {
       cwd: dir,
