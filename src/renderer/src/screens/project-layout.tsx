@@ -200,6 +200,78 @@ function Instrument({ details }: { details: ProjectDetails }) {
   );
 }
 
+// Что сделает решающая кнопка: по настройкам проекта, чтобы человек видел последствия до нажатия
+function ActionDescription({
+  kind,
+  project,
+  status,
+}: {
+  kind: 'start' | 'plan' | 'stop';
+  project: ProjectDetails | null;
+  status: LoopStatus;
+}) {
+  const config = project?.config ?? null;
+  if (kind === 'stop') {
+    return (
+      <div className="flex flex-col gap-2">
+        <p>
+          {status.iteration !== null
+            ? `Итерация №${status.iteration}${status.task ? ` «${status.task}»` : ''} доработает до конца и пройдёт проверки, затем цикл остановится.`
+            : 'Цикл остановится, не начиная следующую итерацию.'}
+        </p>
+        <p className="text-text-3">Передумаешь — нажми «Не останавливать», пока итерация идёт.</p>
+      </div>
+    );
+  }
+  if (kind === 'plan') {
+    return (
+      <div className="flex flex-col gap-2">
+        <p>
+          Одна сессия планирования: агент изучит проект, сверит его с целями и допишет задачи в
+          бэклог. Код он не меняет, после сессии цикл остановится.
+        </p>
+        <p className="text-text-3">
+          Удобно перед запуском: посмотреть и поправить план, а потом запустить цикл.
+          {config ? ` Модель — ${config.models.plan.model}.` : ''}
+        </p>
+      </div>
+    );
+  }
+  const limits: string[] = [];
+  if (config) {
+    if (config.loop.maxIterationsPerRun > 0)
+      limits.push(`${config.loop.maxIterationsPerRun} итераций`);
+    if (config.loop.maxCostPerRunUsd > 0) limits.push(`расход $${config.loop.maxCostPerRunUsd}`);
+    limits.push(`${config.loop.maxConsecutiveFails} неудач подряд`);
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <p>
+        Агент будет брать задачи из бэклога одну за другой: правки и коммиты, затем проверки —
+        итерация принимается или откатывается. Пустой бэклог он допишет сам.
+      </p>
+      <ul className="flex list-disc flex-col gap-1 pl-5 text-text-2">
+        {project ? <li>В бэклоге задач: {project.openTasks}</li> : null}
+        {config ? (
+          <li>
+            {config.loop.newBranchPerRun
+              ? `Коммиты пойдут в новую ветку ${config.loop.branchPrefix}/… — основные ветки не тронуты`
+              : 'Коммиты пойдут в текущие ветки репозиториев'}
+          </li>
+        ) : null}
+        {limits.length > 0 ? <li>Остановится сам: {limits.join(', ')}</li> : null}
+        {config ? (
+          <li>
+            {config.loop.stopOnLimit
+              ? 'На лимите подписки всей очереди агентов — остановится'
+              : 'На лимите подписки всей очереди агентов — дождётся сброса'}
+          </li>
+        ) : null}
+      </ul>
+    </div>
+  );
+}
+
 const STEER_OPTIONS: { mode: SteerMode; title: string; about: string }[] = [
   {
     mode: 'continue',
@@ -232,6 +304,9 @@ function LoopControls({
   const [steerText, setSteerText] = useState('');
   const [steerMode, setSteerMode] = useState<SteerMode>('continue');
   const [stashConfirm, setStashConfirm] = useState(false);
+  // Решающие действия сначала описываются в диалоге: что именно произойдёт и когда цикл остановится
+  const [confirm, setConfirm] = useState<'start' | 'plan' | 'stop' | null>(null);
+  const project = useProject(projectId);
   const start = useAction('loop.start');
   const plan = useAction('loop.planOnce');
   const stop = useAction('loop.stop');
@@ -275,8 +350,8 @@ function LoopControls({
               icon={Lightbulb}
               busy={plan.isPending}
               disabled={disabled}
-              onClick={() => launch('plan', false)}
-              title="Одна сессия планирования: агент допишет задачи в бэклог">
+              onClick={() => setConfirm('plan')}
+              title="Одна сессия планирования: агент допишет задачи в бэклог, код не меняет">
               Спланировать
             </Button>
             <Button
@@ -284,7 +359,8 @@ function LoopControls({
               icon={Play}
               busy={start.isPending}
               disabled={disabled}
-              onClick={() => launch('start', false)}>
+              onClick={() => setConfirm('start')}
+              title="Агент берёт задачи из бэклога одну за другой, пока цикл не остановят">
               Запустить цикл
             </Button>
           </>
@@ -311,7 +387,7 @@ function LoopControls({
               <Button
                 icon={CircleStop}
                 busy={stop.isPending}
-                onClick={() => stop.mutate({ projectId, mode: 'soft' })}
+                onClick={() => setConfirm('stop')}
                 title="Текущая итерация доработает до конца">
                 Остановить после итерации
               </Button>
@@ -380,6 +456,37 @@ function LoopControls({
           </div>
         </div>
       ) : null}
+      <ConfirmDialog
+        open={confirm !== null}
+        onOpenChange={open => {
+          if (!open) setConfirm(null);
+        }}
+        tone="primary"
+        title={
+          confirm === 'plan'
+            ? 'Спланировать бэклог?'
+            : confirm === 'stop'
+              ? 'Остановить после итерации?'
+              : 'Запустить цикл?'
+        }
+        confirmLabel={
+          confirm === 'plan'
+            ? 'Спланировать'
+            : confirm === 'stop'
+              ? 'Остановить после итерации'
+              : 'Запустить'
+        }
+        busy={start.isPending || plan.isPending || stop.isPending}
+        onConfirm={() => {
+          const kind = confirm;
+          setConfirm(null);
+          if (kind === 'stop') stop.mutate({ projectId, mode: 'soft' });
+          else if (kind) launch(kind, false);
+        }}>
+        {confirm ? (
+          <ActionDescription kind={confirm} project={project.data ?? null} status={status} />
+        ) : null}
+      </ConfirmDialog>
       <ConfirmDialog
         open={hardStop}
         onOpenChange={setHardStop}
