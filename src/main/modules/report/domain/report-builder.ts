@@ -36,7 +36,8 @@ export class ReportBuilder {
     for (const record of input.iterations) {
       outcomes[record.outcome] += 1;
       costUsd += record.costUsd ?? 0;
-      if (record.finishedAt) workMs += new Date(record.finishedAt).getTime() - new Date(record.startedAt).getTime();
+      if (record.finishedAt)
+        workMs += new Date(record.finishedAt).getTime() - new Date(record.startedAt).getTime();
       if (record.branch) branches.add(record.branch);
       if (record.outcome === 'committed' && record.task) doneTasks.push(record.task);
       for (const commit of record.commits) {

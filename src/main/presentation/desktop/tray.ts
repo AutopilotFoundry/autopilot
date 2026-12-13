@@ -1,6 +1,6 @@
-import { join } from 'node:path';
 import { Menu, nativeImage, Tray } from 'electron';
 import type { MenuItemConstructorOptions } from 'electron';
+import { join } from 'node:path';
 
 import type { ProjectSummary } from '@shared/api';
 import type { LoopPhase } from '@shared/loop';
@@ -37,7 +37,9 @@ export class LoopTray {
   ) {
     // macOS красит шаблонный значок под тему строки меню; Windows и Linux показывают цветной
     const isMac = process.platform === 'darwin';
-    const image = nativeImage.createFromPath(join(resourcesDir, isMac ? 'trayTemplate.png' : 'tray.png'));
+    const image = nativeImage.createFromPath(
+      join(resourcesDir, isMac ? 'trayTemplate.png' : 'tray.png'),
+    );
     if (isMac) image.setTemplateImage(true);
     this.tray = new Tray(image);
     this.tray.setToolTip('Autopilot');
@@ -45,16 +47,21 @@ export class LoopTray {
   }
 
   public update(projects: ProjectSummary[]): void {
-    const active = projects.filter((project) => project.status.phase !== 'stopped');
+    const active = projects.filter(project => project.status.phase !== 'stopped');
     // Число работающих циклов рядом со значком умеет показывать только macOS
-    if (process.platform === 'darwin') this.tray.setTitle(active.length > 0 ? String(active.length) : '');
-    this.tray.setToolTip(active.length > 0 ? `Autopilot: работает циклов — ${active.length}` : 'Autopilot');
-    const items: MenuItemConstructorOptions[] = projects.map((project) => ({
+    if (process.platform === 'darwin')
+      this.tray.setTitle(active.length > 0 ? String(active.length) : '');
+    this.tray.setToolTip(
+      active.length > 0 ? `Autopilot: работает циклов — ${active.length}` : 'Autopilot',
+    );
+    const items: MenuItemConstructorOptions[] = projects.map(project => ({
       label: `${project.name} — ${PHASE_LABELS[project.status.phase]}${project.status.iteration ? ` · №${project.status.iteration}` : ''}`,
       submenu: [
         { label: 'Открыть', click: () => this.actions.open(project.id) },
         {
-          label: project.status.stopRequested ? 'Остановится после итерации' : 'Остановить после итерации',
+          label: project.status.stopRequested
+            ? 'Остановится после итерации'
+            : 'Остановить после итерации',
           enabled: project.status.phase !== 'stopped' && !project.status.stopRequested,
           click: () => this.actions.softStop(project.id),
         },

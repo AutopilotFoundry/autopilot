@@ -4,18 +4,32 @@ import type { AgentEvent, AgentEventKind } from '@shared/loop';
 
 // Строки stream-json CLI Claude Code: разбираются только поля, нужные окну; остальное пропускается
 const textBlock = z.object({ type: z.literal('text'), text: z.string() });
-const toolUseBlock = z.object({ type: z.literal('tool_use'), name: z.string(), input: z.unknown() });
+const toolUseBlock = z.object({
+  type: z.literal('tool_use'),
+  name: z.string(),
+  input: z.unknown(),
+});
 const toolResultBlock = z.object({
   type: z.literal('tool_result'),
-  content: z.union([z.string(), z.array(z.object({ type: z.string(), text: z.string().optional() }))]).optional(),
+  content: z
+    .union([z.string(), z.array(z.object({ type: z.string(), text: z.string().optional() }))])
+    .optional(),
   is_error: z.boolean().optional(),
 });
 const block = z.union([textBlock, toolUseBlock, toolResultBlock, z.object({ type: z.string() })]);
 
 const line = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('system'), subtype: z.string().optional(), model: z.string().optional(), session_id: z.string().optional() }),
+  z.object({
+    type: z.literal('system'),
+    subtype: z.string().optional(),
+    model: z.string().optional(),
+    session_id: z.string().optional(),
+  }),
   z.object({ type: z.literal('assistant'), message: z.object({ content: z.array(block) }) }),
-  z.object({ type: z.literal('user'), message: z.object({ content: z.union([z.string(), z.array(block)]) }) }),
+  z.object({
+    type: z.literal('user'),
+    message: z.object({ content: z.union([z.string(), z.array(block)]) }),
+  }),
   z.object({
     type: z.literal('result'),
     subtype: z.string().optional(),
@@ -41,7 +55,12 @@ function clip(text: string): string {
   return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}…` : text;
 }
 
-function draft(kind: AgentEventKind, text: string, tool: string | null = null, isError = false): Draft {
+function draft(
+  kind: AgentEventKind,
+  text: string,
+  tool: string | null = null,
+  isError = false,
+): Draft {
   return { kind, text: clip(text), tool, isError };
 }
 
@@ -49,7 +68,16 @@ function draft(kind: AgentEventKind, text: string, tool: string | null = null, i
 function describeToolInput(input: unknown): string {
   const record = z.record(z.unknown()).safeParse(input);
   if (!record.success) return '';
-  for (const key of ['command', 'file_path', 'path', 'pattern', 'url', 'query', 'description', 'prompt']) {
+  for (const key of [
+    'command',
+    'file_path',
+    'path',
+    'pattern',
+    'url',
+    'query',
+    'description',
+    'prompt',
+  ]) {
     const value = record.data[key];
     if (typeof value === 'string' && value.length > 0) return value;
   }
@@ -59,7 +87,7 @@ function describeToolInput(input: unknown): string {
 function resultText(content: z.infer<typeof toolResultBlock>['content']): string {
   if (content === undefined) return '';
   if (typeof content === 'string') return content;
-  return content.map((part) => part.text ?? '').join('\n');
+  return content.map(part => part.text ?? '').join('\n');
 }
 
 export class ClaudeStreamParser {
@@ -116,13 +144,17 @@ export class ClaudeStreamParser {
     switch (entry.type) {
       case 'system':
         if (entry.subtype === 'init' && entry.session_id) this.sessionId = entry.session_id;
-        return entry.subtype === 'init' ? [draft('system', `Сессия начата${entry.model ? `: ${entry.model}` : ''}`)] : [];
+        return entry.subtype === 'init'
+          ? [draft('system', `Сессия начата${entry.model ? `: ${entry.model}` : ''}`)]
+          : [];
       case 'assistant':
         return entry.message.content.flatMap((part): Draft[] => {
           const text = textBlock.safeParse(part);
-          if (text.success) return text.data.text.trim() ? [draft('text', text.data.text.trim())] : [];
+          if (text.success)
+            return text.data.text.trim() ? [draft('text', text.data.text.trim())] : [];
           const tool = toolUseBlock.safeParse(part);
-          if (tool.success) return [draft('tool', describeToolInput(tool.data.input), tool.data.name)];
+          if (tool.success)
+            return [draft('tool', describeToolInput(tool.data.input), tool.data.name)];
           return [];
         });
       case 'user': {
@@ -130,14 +162,23 @@ export class ClaudeStreamParser {
         return entry.message.content.flatMap((part): Draft[] => {
           const result = toolResultBlock.safeParse(part);
           if (!result.success) return [];
-          return [draft('tool-result', resultText(result.data.content), null, result.data.is_error ?? false)];
+          return [
+            draft(
+              'tool-result',
+              resultText(result.data.content),
+              null,
+              result.data.is_error ?? false,
+            ),
+          ];
         });
       }
       case 'result':
         this.finished = true;
         this.usage.costUsd = entry.total_cost_usd ?? null;
         this.usage.turns = entry.num_turns ?? null;
-        return [draft('result', entry.result ?? entry.subtype ?? '', null, entry.is_error ?? false)];
+        return [
+          draft('result', entry.result ?? entry.subtype ?? '', null, entry.is_error ?? false),
+        ];
       case 'stderr':
         return entry.text.trim() ? [draft('stderr', entry.text.trim(), null, true)] : [];
     }
@@ -147,7 +188,7 @@ export class ClaudeStreamParser {
 // Сырой поток Claude: так писались логи итераций до общего формата событий
 export function parseClaudeStream(content: string): AgentEvent[] {
   const events: AgentEvent[] = [];
-  const parser = new ClaudeStreamParser((event) => events.push(event));
+  const parser = new ClaudeStreamParser(event => events.push(event));
   parser.push(content);
   parser.flush();
   return events;

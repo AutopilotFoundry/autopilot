@@ -1,6 +1,5 @@
-import { join } from 'node:path';
-
 import { app } from 'electron';
+import { join } from 'node:path';
 
 import { createIterationModule } from './modules/iteration';
 import { createLegacyImportModule } from './modules/legacy-import';
@@ -12,7 +11,12 @@ import type { ReportModule } from './modules/report';
 import { SettingsRepository } from './modules/settings';
 import { openDatabase } from './platform/database/data-source';
 import { adoptPreviousDatabase } from './platform/database/legacy-storage';
-import { ElectronNotifier, ElectronPowerSource, ElectronSleepGuard, ElectronTrash } from './platform/desktop/desktop';
+import {
+  ElectronNotifier,
+  ElectronPowerSource,
+  ElectronSleepGuard,
+  ElectronTrash,
+} from './platform/desktop/desktop';
 import { SecretBox } from './platform/desktop/secret-box';
 import { GitClient } from './platform/git/git.client';
 import { ProcessRunner } from './platform/process/process-runner';
@@ -43,7 +47,7 @@ export async function createApp(openProject: (projectId: string) => void) {
     bus,
     parseAgentLog: readAgentLog,
     trash: new ElectronTrash(),
-    loops: { isActive: (projectId) => loop?.supervisor.isActive(projectId) ?? false },
+    loops: { isActive: projectId => loop?.supervisor.isActive(projectId) ?? false },
   });
   const iterations = createIterationModule(dataSource);
   loop = createLoopModule({
@@ -60,11 +64,11 @@ export async function createApp(openProject: (projectId: string) => void) {
     power: new ElectronPowerSource(),
     openProject,
     // Конец запуска: бесплатная сводка за запуск в уведомлении; отчёт собирается после цикла, ссылка ленивая
-    onRunFinished: (projectId) => {
+    onRunFinished: projectId => {
       if (!settings.get().notifyRunReport || !report) return;
       void report.service
         .build(projectId, 'last-run')
-        .then((summary) => {
+        .then(summary => {
           if (summary.iterations === 0) return;
           const body = `${summary.iterations} итер.: готово ${summary.outcomes.committed}, откатов ${summary.outcomes['rolled-back']}${summary.costUsd > 0 ? `, $${summary.costUsd.toFixed(2)}` : ''}`;
           notifier.notify('Отчёт за запуск', body, () => openProject(projectId));
@@ -72,10 +76,27 @@ export async function createApp(openProject: (projectId: string) => void) {
         .catch((error: unknown) => console.error('[report]', error));
     },
   });
-  report = createReportModule({ dataSource, projects, iterations, completions: loop.completions, clock });
+  report = createReportModule({
+    dataSource,
+    projects,
+    iterations,
+    completions: loop.completions,
+    clock,
+  });
   const legacy = createLegacyImportModule(projects, iterations);
 
-  return { dataSource, environment, git, bus, settings, projects, iterations, loop, legacy, report };
+  return {
+    dataSource,
+    environment,
+    git,
+    bus,
+    settings,
+    projects,
+    iterations,
+    loop,
+    legacy,
+    report,
+  };
 }
 
 export type AutopilotApp = Awaited<ReturnType<typeof createApp>>;

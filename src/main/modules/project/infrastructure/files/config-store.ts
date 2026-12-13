@@ -7,6 +7,7 @@ import type { ProjectConfig } from '@shared/project-config';
 import { writeFileAtomic } from '../../../../platform/files/atomic-write';
 import type { ConfigReadResult, ConfigStorePort } from '../../application/ports/config-store.port';
 import { LOOP_DIR_NAME } from '../../domain/project.entity';
+
 import type { LoopDirMigrator } from './loop-dir-migrator';
 
 export const CONFIG_FILE_NAME = 'config.json';
@@ -28,12 +29,18 @@ export class ConfigStore implements ConfigStorePort {
     try {
       json = JSON.parse(raw);
     } catch (error) {
-      return { config: null, error: `${CONFIG_FILE_NAME} не является JSON: ${error instanceof Error ? error.message : ''}` };
+      return {
+        config: null,
+        error: `${CONFIG_FILE_NAME} не является JSON: ${error instanceof Error ? error.message : ''}`,
+      };
     }
     const parsed = projectConfigSchema.safeParse(json);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
-      return { config: null, error: `${issue?.path.join('.') ?? ''}: ${issue?.message ?? 'неверная схема'}` };
+      return {
+        config: null,
+        error: `${issue?.path.join('.') ?? ''}: ${issue?.message ?? 'неверная схема'}`,
+      };
     }
     return { config: parsed.data, error: null };
   }

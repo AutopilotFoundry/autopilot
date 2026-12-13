@@ -17,20 +17,26 @@ export class ProjectSummaryQuery {
 
   public async list(): Promise<ProjectSummary[]> {
     const projects = await this.projects.list();
-    return Promise.all(projects.map((project) => this.summary(project)));
+    return Promise.all(projects.map(project => this.summary(project)));
   }
 
   public async details(projectId: string): Promise<ProjectDetails> {
     const project = await this.projects.get(projectId);
-    return { ...(await this.summary(project)), config: project.maybeConfig, loopDir: project.loopDir };
+    return {
+      ...(await this.summary(project)),
+      config: project.maybeConfig,
+      loopDir: project.loopDir,
+    };
   }
 
   private async summary(project: Project): Promise<ProjectSummary> {
     const [backlog, lastIteration] = await Promise.all([
-      project.maybeConfig ? this.files.read(project, 'backlog') : Promise.resolve({ content: '', mtimeMs: null }),
+      project.maybeConfig
+        ? this.files.read(project, 'backlog')
+        : Promise.resolve({ content: '', mtimeMs: null }),
       this.iterations.latest(project.id),
     ]);
-    const open = parseBacklog(backlog.content).filter((task) => task.mark === 'open');
+    const open = parseBacklog(backlog.content).filter(task => task.mark === 'open');
     return {
       id: project.id,
       name: project.name,

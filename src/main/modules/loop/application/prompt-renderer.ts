@@ -1,6 +1,7 @@
 import { relative } from 'node:path';
+
 import { TASK_FOCUS_KINDS, TASK_FOCUS_LABELS } from '@shared/project-config';
-import type { Check, ProjectConfig, TaskFocusKind } from '@shared/project-config';
+import type { Check, ProjectConfig, SessionSubagent, TaskFocusKind } from '@shared/project-config';
 
 import type { Project } from '../../project';
 
@@ -25,7 +26,7 @@ export class PromptRenderer {
 
   private repos(project: Project, config: ProjectConfig): string {
     return config.repos
-      .map((repo) => {
+      .map(repo => {
         const path = relative(project.workDir, project.repoDir(repo)) || '.';
         return `- ${repo.name} (${repo.kind === 'lib' ? 'библиотека' : 'приложение'}): ${path}`;
       })
@@ -34,8 +35,8 @@ export class PromptRenderer {
 
   private checks(config: ProjectConfig): string {
     return config.repos
-      .filter((repo) => repo.checks.length > 0)
-      .map((repo) => `- ${repo.name}: ${repo.checks.map((check) => this.describe(check)).join('; ')}`)
+      .filter(repo => repo.checks.length > 0)
+      .map(repo => `- ${repo.name}: ${repo.checks.map(check => this.describe(check)).join('; ')}`)
       .join('\n');
   }
 
@@ -77,10 +78,10 @@ export function docsUpkeepAddendum(file: string, localRepos: string[]): string {
 
 // Фокус проекта: какие задачи агент заводит сам. Все виды включены — ограничения нет и приписки тоже
 export function focusAddendum(focus: TaskFocusKind[]): string {
-  if (TASK_FOCUS_KINDS.every((kind) => focus.includes(kind))) return '';
-  const allowed = focus.map((kind) => `- ${TASK_FOCUS_LABELS[kind].prompt}`).join('\n');
-  const banned = TASK_FOCUS_KINDS.filter((kind) => !focus.includes(kind))
-    .map((kind) => `- ${TASK_FOCUS_LABELS[kind].prompt}`)
+  if (TASK_FOCUS_KINDS.every(kind => focus.includes(kind))) return '';
+  const allowed = focus.map(kind => `- ${TASK_FOCUS_LABELS[kind].prompt}`).join('\n');
+  const banned = TASK_FOCUS_KINDS.filter(kind => !focus.includes(kind))
+    .map(kind => `- ${TASK_FOCUS_LABELS[kind].prompt}`)
     .join('\n');
   return `
 
@@ -104,6 +105,46 @@ ${text.trim()}
 Продолжи задачу с учётом указания. Незаконченную команду, на которой тебя остановили, не повторяй, если указание её не требует.`;
 }
 
+// Картинки и файлы в задачах бэклога: ссылки от корня проекта, агент может работать в другой папке
+export function attachmentsAddendum(rootDir: string): string {
+  return `
+
+## Вложения в задачах
+
+Ссылки вида \`.autopilot/attachments/…\` в задачах бэклога считаются от корня проекта: ${rootDir}.
+Открой вложения своей задачи и учти их; картинки смотри инструментом чтения файлов.
+`;
+}
+
+// Роли субагентов для агента без своих субагентов: он выполняет их сам, когда задача доходит до такой работы
+export function subagentRolesAddendum(subagents: SessionSubagent[]): string {
+  if (subagents.length === 0) return '';
+  const roles = subagents.map(
+    subagent => `### ${subagent.name}\nКогда: ${subagent.description}\n\n${subagent.prompt}`,
+  );
+  return `
+
+## Роли помощников
+
+Своих субагентов у тебя нет: когда задача доходит до работы одной из ролей, выполни её сам по инструкции роли.
+
+${roles.join('\n\n')}
+`;
+}
+
+// Поправка с откатом: правки прошлой попытки убраны, задача делается заново с учётом указания
+export function steerRevertAddendum(text: string): string {
+  return `
+
+## Поправка человека
+
+Прошлую попытку этой итерации человек остановил и откатил: рабочие папки вернулись к состоянию до итерации.
+Сделай задачу заново, следуя указанию человека. Оно важнее остального промпта:
+
+${text.trim()}
+`;
+}
+
 // Поправка для агента без продолжения сессии: задача начинается заново, правки прошлой попытки уже в рабочих папках
 export function steerRestartAddendum(text: string): string {
   return `
@@ -124,5 +165,5 @@ export function notesAddendum(texts: string[]): string {
 ## Указания человека
 
 Решения человека для этой итерации, они важнее общих правил промпта:
-${texts.map((text) => `- ${text.trim().replaceAll('\n', '\n  ')}`).join('\n')}`;
+${texts.map(text => `- ${text.trim().replaceAll('\n', '\n  ')}`).join('\n')}`;
 }

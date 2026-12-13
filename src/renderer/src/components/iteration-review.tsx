@@ -1,13 +1,14 @@
-import { useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, MessageSquareWarning, RotateCcw, Undo2, X } from 'lucide-react';
+import { useState } from 'react';
 
 import type { IterationRecord, ReviewDecision } from '@shared/loop';
 
 import { call, errorText } from '../lib/api';
 import { dateTime } from '../lib/format';
-import { keys } from '../lib/queries';
+import { keys, upsertIterationPages } from '../lib/queries';
+
 import { ConfirmDialog } from './confirm';
 import { Button, Textarea } from './ui';
 
@@ -28,9 +29,17 @@ export function IterationReviewBar({ record }: { record: IterationRecord }) {
   // Решённая итерация показывает решение; кнопки снова появляются, только если решение пересматривают
   const [reopened, setReopened] = useState(false);
   const review = useMutation({
-    mutationFn: (action: Action) => call('iterations.review', { iterationId: record.id, decision: action, comment: comment.trim() || null }),
-    onSuccess: (result) => {
-      client.setQueryData<IterationRecord[]>(keys.iterations(record.projectId), (list) => list?.map((item) => (item.id === record.id ? result.record : item)));
+    mutationFn: (action: Action) =>
+      call('iterations.review', {
+        iterationId: record.id,
+        decision: action,
+        comment: comment.trim() || null,
+      }),
+    onSuccess: result => {
+      client.setQueryData<IterationRecord[]>(keys.iterations(record.projectId), list =>
+        list?.map(item => (item.id === record.id ? result.record : item)),
+      );
+      upsertIterationPages(client, result.record);
       void client.invalidateQueries({ queryKey: keys.file(record.projectId, 'backlog') });
       setMode(null);
       setComment('');
@@ -39,7 +48,7 @@ export function IterationReviewBar({ record }: { record: IterationRecord }) {
     },
   });
   if (record.outcome === 'running') return null;
-  const hasCommits = record.commits.some((commit) => commit.sha);
+  const hasCommits = record.commits.some(commit => commit.sha);
   const canResume = record.outcome === 'rolled-back' && record.failedBranch !== null;
   if (!hasCommits && !canResume) return null;
 
@@ -48,7 +57,9 @@ export function IterationReviewBar({ record }: { record: IterationRecord }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="mr-1 text-[12.5px] font-medium text-text-3">Ревью</span>
         {record.review ? (
-          <span className={`rounded-full px-2 py-0.5 text-[12px] font-medium ${REVIEW_TEXT[record.review.decision].tone}`} title={record.review.comment ?? undefined}>
+          <span
+            className={`rounded-full px-2 py-0.5 text-[12px] font-medium ${REVIEW_TEXT[record.review.decision].tone}`}
+            title={record.review.comment ?? undefined}>
             {REVIEW_TEXT[record.review.decision].label} · {dateTime(record.review.at)}
           </span>
         ) : (
@@ -62,13 +73,22 @@ export function IterationReviewBar({ record }: { record: IterationRecord }) {
           ) : null}
           {(!record.review || reopened) && hasCommits ? (
             <>
-              <Button size="sm" icon={Check} busy={review.isPending && review.variables === 'accepted'} onClick={() => review.mutate('accepted')}>
+              <Button
+                size="sm"
+                icon={Check}
+                busy={review.isPending && review.variables === 'accepted'}
+                onClick={() => review.mutate('accepted')}>
                 Принять
               </Button>
               <Button size="sm" icon={MessageSquareWarning} onClick={() => setMode('changes')}>
                 На доработку
               </Button>
-              <Button size="sm" variant="ghost" icon={Undo2} className="text-fail" onClick={() => setConfirmRevert(true)}>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={Undo2}
+                className="text-fail"
+                onClick={() => setConfirmRevert(true)}>
                 Отменить
               </Button>
             </>
@@ -86,15 +106,24 @@ export function IterationReviewBar({ record }: { record: IterationRecord }) {
             autoFocus
             rows={2}
             value={comment}
-            onChange={(event) => setComment(event.target.value)}
-            placeholder={mode === 'changes' ? 'Что поправить — уйдёт агенту первой задачей' : 'Уточнение для агента (необязательно)'}
+            onChange={event => setComment(event.target.value)}
+            placeholder={
+              mode === 'changes'
+                ? 'Что поправить — уйдёт агенту первой задачей'
+                : 'Уточнение для агента (необязательно)'
+            }
             aria-label="Комментарий"
           />
           <div className="flex justify-end gap-2">
             <Button size="sm" variant="ghost" onClick={() => setMode(null)}>
               Отмена
             </Button>
-            <Button size="sm" variant="primary" disabled={mode === 'changes' && !comment.trim()} busy={review.isPending} onClick={() => review.mutate(mode)}>
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={mode === 'changes' && !comment.trim()}
+              busy={review.isPending}
+              onClick={() => review.mutate(mode)}>
               Поставить задачу
             </Button>
           </div>
@@ -108,16 +137,24 @@ export function IterationReviewBar({ record }: { record: IterationRecord }) {
         title={`Отменить итерацию №${record.number}?`}
         confirmLabel="Отменить коммиты"
         busy={review.isPending}
-        onConfirm={() => review.mutate('reverted')}
-      >
-        Если цикл остановлен, коммиты отменятся сразу через git revert — новыми коммитами, история не переписывается. Если цикл идёт, отмена встанет агенту первой задачей.
+        onConfirm={() => review.mutate('reverted')}>
+        Если цикл остановлен, коммиты отменятся сразу через git revert — новыми коммитами, история
+        не переписывается. Если цикл идёт, отмена встанет агенту первой задачей.
       </ConfirmDialog>
     </div>
   );
 }
 
 // Полный текст коммита: строки добавлений и удалений подсвечены
-export function CommitPatchDialog({ iterationId, sha, onClose }: { iterationId: string; sha: string | null; onClose: () => void }) {
+export function CommitPatchDialog({
+  iterationId,
+  sha,
+  onClose,
+}: {
+  iterationId: string;
+  sha: string | null;
+  onClose: () => void;
+}) {
   const patch = useQuery({
     queryKey: ['patch', iterationId, sha],
     queryFn: () => call('iterations.patch', { iterationId, sha: sha ?? '' }),
@@ -125,13 +162,15 @@ export function CommitPatchDialog({ iterationId, sha, onClose }: { iterationId: 
     staleTime: Infinity,
   });
   return (
-    <Dialog.Root open={sha !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
+    <Dialog.Root open={sha !== null} onOpenChange={open => (open ? undefined : onClose())}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40" />
         <Dialog.Content className="fixed top-[6vh] left-1/2 z-50 flex max-h-[88vh] w-[min(1100px,calc(100vw-48px))] -translate-x-1/2 flex-col overflow-hidden rounded-xl border border-line bg-raised shadow-pop focus:outline-none">
           <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
             <Dialog.Title className="font-mono text-[13px]">{sha?.slice(0, 12)}</Dialog.Title>
-            <Dialog.Close className="inline-flex size-7 items-center justify-center rounded-md text-text-2 hover:bg-surface" aria-label="Закрыть">
+            <Dialog.Close
+              className="inline-flex size-7 items-center justify-center rounded-md text-text-2 hover:bg-surface"
+              aria-label="Закрыть">
               <X className="size-4" aria-hidden />
             </Dialog.Close>
           </div>
@@ -152,12 +191,15 @@ export function CommitPatchDialog({ iterationId, sha, onClose }: { iterationId: 
                         : line.startsWith('diff ')
                           ? 'mt-3 font-semibold text-text'
                           : 'text-text-2'
-                }`}
-              >
+                }`}>
                 {line || ' '}
               </div>
             ))}
-            {patch.data?.truncated ? <p className="mt-3 text-warn">Коммит большой: показана только часть, целиком — в git</p> : null}
+            {patch.data?.truncated ? (
+              <p className="mt-3 text-warn">
+                Коммит большой: показана только часть, целиком — в git
+              </p>
+            ) : null}
           </div>
         </Dialog.Content>
       </Dialog.Portal>

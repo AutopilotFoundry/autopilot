@@ -3,6 +3,7 @@ import type { DataSource, Repository } from 'typeorm';
 import type { ReportSummary } from '@shared/report';
 
 import type { ReportStorePort } from '../application/ports/report-store.port';
+
 import { ReportMarkOrmEntity, ReportSummaryOrmEntity } from './report-orm.entities';
 
 export class ReportStoreRepository implements ReportStorePort {
@@ -24,10 +25,16 @@ export class ReportStoreRepository implements ReportStorePort {
 
   public async findSummary(digestHash: string): Promise<ReportSummary | null> {
     const row = await this.summaries.findOneBy({ digestHash });
-    return row ? { text: row.text, model: row.model, createdAt: row.createdAt, costUsd: row.costUsd } : null;
+    return row
+      ? { text: row.text, model: row.model, createdAt: row.createdAt, costUsd: row.costUsd }
+      : null;
   }
 
-  public async saveSummary(projectId: string, digestHash: string, summary: ReportSummary): Promise<void> {
+  public async saveSummary(
+    projectId: string,
+    digestHash: string,
+    summary: ReportSummary,
+  ): Promise<void> {
     await this.summaries.save({ digestHash, projectId, ...summary });
   }
 }

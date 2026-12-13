@@ -4,6 +4,7 @@ import type { Clock } from '../../shared/clock';
 import type { IterationModule } from '../iteration';
 import type { AgentCompletionService } from '../loop';
 import type { ProjectModule } from '../project';
+
 import { DigestService } from './application/digest.service';
 import { InsightsService } from './application/insights.service';
 import { ReportService } from './application/report.service';
@@ -33,7 +34,13 @@ export function createReportModule(deps: ReportModuleDeps) {
     new ReportDigest(),
     deps.clock,
   );
-  const insights = new InsightsService(deps.projects.service, deps.iterations.repository, deps.completions, new AnalyticsBuilder(), deps.clock);
+  const insights = new InsightsService(
+    deps.projects.service,
+    deps.iterations.repository,
+    deps.completions,
+    new AnalyticsBuilder(),
+    deps.clock,
+  );
   return { service, insights, digest: new DigestService(deps.projects.service, service) };
 }
 

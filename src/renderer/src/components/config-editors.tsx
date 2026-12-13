@@ -1,10 +1,43 @@
-import { useEffect, useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, FolderPlus, Plus, Trash2 } from 'lucide-react';
-import { AGENT_PROVIDERS, agentChain, agentKey, EFFORTS, LIMIT_RETURN_MODES, isValidPattern, MODEL_PROFILE_KEYS, primaryAgent, TASK_FOCUS_KINDS, TASK_FOCUS_LABELS } from '@shared/project-config';
-import type { AgentProvider, AgentSetup, Check, CheckKind, CustomAgent, Effort, FallbackAgent, LoopSettings, ModelProfile, ModelProfileKey, ModelProfiles, ProjectConfig, RepoConfig, TagRule, TaskFocusKind, BacklogReviewSettings } from '@shared/project-config';
+import { useId, useState } from 'react';
+
+import {
+  AGENT_PROVIDERS,
+  agentChain,
+  agentKey,
+  EFFORTS,
+  isValidPattern,
+  LIMIT_RETURN_MODES,
+  MODEL_PROFILE_KEYS,
+  primaryAgent,
+  TASK_FOCUS_KINDS,
+  TASK_FOCUS_LABELS,
+} from '@shared/project-config';
+import type {
+  AgentProvider,
+  AgentSetup,
+  BacklogReviewSettings,
+  Check,
+  CheckKind,
+  CustomAgent,
+  Effort,
+  FallbackAgent,
+  LoopSettings,
+  ModelProfile,
+  ModelProfileKey,
+  ModelProfiles,
+  ProjectConfig,
+  RepoConfig,
+  Subagent,
+  TagRule,
+  TaskFocusKind,
+} from '@shared/project-config';
+
 import { call } from '../lib/api';
 import { useEnvironment, useSettings } from '../lib/queries';
+import { useDebounced } from '../lib/use-debounced';
+
 import { Button, Field, IconButton, Input, Select, Switch, Textarea } from './ui';
 
 type Patch = (change: (config: ProjectConfig) => ProjectConfig) => void;
@@ -14,18 +47,33 @@ export const PROFILE_TEXT: Record<ModelProfileKey, { name: string; about: string
   simple: { name: 'Простая задача', about: 'Задачи с меткой, которая назначает этот профиль' },
   plan: { name: 'Планирование', about: 'Когда открытых задач нет и агент пишет новые' },
   fix: { name: 'Починка', about: 'Короткая сессия после красной проверки' },
-  summary: { name: 'Отчёт', about: 'Пересказ отчёта по кнопке: один короткий ответ, хватит самой дешёвой модели' },
+  summary: {
+    name: 'Отчёт',
+    about: 'Пересказ отчёта по кнопке: один короткий ответ, хватит самой дешёвой модели',
+  },
 };
 
 // Подсказки моделей по агентам; поле свободное — подойдёт любое имя, которое понимает CLI
 const MODEL_SUGGESTIONS: Record<AgentProvider, string[]> = {
-  claude: ['opus', 'sonnet', 'haiku', 'fable', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-1'],
+  claude: [
+    'opus',
+    'sonnet',
+    'haiku',
+    'fable',
+    'claude-opus-5-5',
+    'claude-sonnet-5-5',
+    'claude-haiku-5-5',
+    'claude-fable-5-1',
+  ],
   codex: ['gpt-5-codex', 'gpt-5', 'o4-mini'],
   custom: [],
 };
 
 export const AGENT_TEXT: Record<AgentProvider, { name: string; about: string }> = {
-  claude: { name: 'Claude Code', about: 'CLI claude: поток событий, расход, браузер для задач с меткой' },
+  claude: {
+    name: 'Claude Code',
+    about: 'CLI claude: поток событий, расход, браузер для задач с меткой',
+  },
   codex: { name: 'Codex', about: 'CLI codex от OpenAI: поток событий и ходы, расход не сообщает' },
   custom: { name: 'Свой CLI', about: 'Любая команда: промпт на stdin, ответ на stdout' },
 };
@@ -56,9 +104,9 @@ export function defaultModelsFor(provider: AgentProvider, current: ModelProfiles
 // Найден ли встроенный агент на этом компьютере; null — ещё проверяется. Свой CLI проверяется по команде
 export function useAgentFound(): (provider: AgentProvider) => boolean | null {
   const environment = useEnvironment();
-  return (provider) => {
+  return provider => {
     if (provider === 'custom') return true;
-    const found = environment.data?.agents.find((agent) => agent.provider === provider);
+    const found = environment.data?.agents.find(agent => agent.provider === provider);
     return found === undefined ? null : found.version !== null;
   };
 }
@@ -66,12 +114,13 @@ export function useAgentFound(): (provider: AgentProvider) => boolean | null {
 // Запускается ли команда своего агента: проверка после паузы в наборе, чтобы не запускать CLI на каждую букву
 export function useCommandProbe(command: string): boolean | null {
   const trimmed = command.trim();
-  const [debounced, setDebounced] = useState(trimmed);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(trimmed), 400);
-    return () => clearTimeout(timer);
-  }, [trimmed]);
-  const probe = useQuery({ queryKey: ['probe-agent', debounced], queryFn: () => call('app.probeAgent', { command: debounced }), enabled: debounced.length > 0, staleTime: 60_000 });
+  const debounced = useDebounced(trimmed, 400);
+  const probe = useQuery({
+    queryKey: ['probe-agent', debounced],
+    queryFn: () => call('app.probeAgent', { command: debounced }),
+    enabled: debounced.length > 0,
+    staleTime: 60_000,
+  });
   if (!trimmed) return false;
   if (debounced !== trimmed || !probe.data) return null;
   return probe.data.version !== null;
@@ -89,26 +138,37 @@ export function agentTitle(agent: Pick<AgentSetup, 'provider' | 'custom'>): stri
 }
 
 // Свой CLI: выбор из библиотеки приложения или команда вручную; общий для основного и запасных агентов
-function CustomAgentFields({ custom, onChange }: { custom: CustomAgent; onChange: (custom: CustomAgent) => void }) {
+function CustomAgentFields({
+  custom,
+  onChange,
+}: {
+  custom: CustomAgent;
+  onChange: (custom: CustomAgent) => void;
+}) {
   const id = useId();
   const presets = useSettings().data?.customAgents ?? [];
   const found = useCommandProbe(custom.command);
-  const chosen = presets.find((preset) => preset.command === custom.command && preset.args.join(' ') === custom.args.join(' '));
+  const chosen = presets.find(
+    preset => preset.command === custom.command && preset.args.join(' ') === custom.args.join(' '),
+  );
   return (
     <div className="flex flex-col gap-3">
       {presets.length > 0 ? (
-        <Field label="Из библиотеки" htmlFor={`${id}-preset`} hint="Свои агенты из настроек приложения: имя, команда и аргументы скопируются в проект">
+        <Field
+          label="Из библиотеки"
+          htmlFor={`${id}-preset`}
+          hint="Свои агенты из настроек приложения: имя, команда и аргументы скопируются в проект">
           <Select
             id={`${id}-preset`}
             className="max-w-[320px]"
             value={chosen?.id ?? ''}
-            onChange={(event) => {
-              const preset = presets.find((item) => item.id === event.target.value);
-              if (preset) onChange({ name: preset.name, command: preset.command, args: preset.args });
-            }}
-          >
+            onChange={event => {
+              const preset = presets.find(item => item.id === event.target.value);
+              if (preset)
+                onChange({ name: preset.name, command: preset.command, args: preset.args });
+            }}>
             <option value="">Вручную</option>
-            {presets.map((preset) => (
+            {presets.map(preset => (
               <option key={preset.id} value={preset.id}>
                 {preset.name}
               </option>
@@ -116,22 +176,47 @@ function CustomAgentFields({ custom, onChange }: { custom: CustomAgent; onChange
           </Select>
         </Field>
       ) : (
-        <p className="text-[12.5px] text-text-3">Часто нужный CLI можно сохранить в библиотеку: Настройки приложения → Свои агенты. Тогда он выбирается здесь одним списком.</p>
+        <p className="text-[12.5px] text-text-3">
+          Часто нужный CLI можно сохранить в библиотеку: Настройки приложения → Свои агенты. Тогда
+          он выбирается здесь одним списком.
+        </p>
       )}
       <div className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1.6fr)] gap-3">
         <Field label="Имя" htmlFor={`${id}-name`} hint="В журнале и уведомлениях">
-          <Input id={`${id}-name`} value={custom.name ?? ''} placeholder="Aider" onChange={(event) => onChange({ ...custom, name: event.target.value.trim() ? event.target.value : null })} />
+          <Input
+            id={`${id}-name`}
+            value={custom.name ?? ''}
+            placeholder="Aider"
+            onChange={event =>
+              onChange({ ...custom, name: event.target.value.trim() ? event.target.value : null })
+            }
+          />
         </Field>
-        <Field label="Команда" htmlFor={`${id}-command`} hint={found === false && custom.command.trim() ? undefined : probeText(found)} error={found === false && custom.command.trim() ? probeText(false) : null}>
-          <Input id={`${id}-command`} className="font-mono text-[13px]" value={custom.command} placeholder="aider" onChange={(event) => onChange({ ...custom, command: event.target.value })} />
+        <Field
+          label="Команда"
+          htmlFor={`${id}-command`}
+          hint={found === false && custom.command.trim() ? undefined : probeText(found)}
+          error={found === false && custom.command.trim() ? probeText(false) : null}>
+          <Input
+            id={`${id}-command`}
+            className="font-mono text-[13px]"
+            value={custom.command}
+            placeholder="aider"
+            onChange={event => onChange({ ...custom, command: event.target.value })}
+          />
         </Field>
-        <Field label="Аргументы" htmlFor={`${id}-args`} hint="Через пробел; подстановки {model}, {effort}, {cwd}. Промпт придёт на stdin">
+        <Field
+          label="Аргументы"
+          htmlFor={`${id}-args`}
+          hint="Через пробел; подстановки {model}, {effort}, {cwd}. Промпт придёт на stdin">
           <Input
             id={`${id}-args`}
             className="font-mono text-[13px]"
             value={custom.args.join(' ')}
             placeholder="--model {model} --yes"
-            onChange={(event) => onChange({ ...custom, args: event.target.value.split(/\s+/).filter(Boolean) })}
+            onChange={event =>
+              onChange({ ...custom, args: event.target.value.split(/\s+/).filter(Boolean) })
+            }
           />
         </Field>
       </div>
@@ -155,7 +240,11 @@ function swapWithPrimary(config: ProjectConfig, index: number): ProjectConfig {
       provider: fallback.provider,
       custom: fallback.custom ?? config.agent.custom,
       extraArgs: fallback.extraArgs,
-      fallbacks: config.agent.fallbacks.map((item, position) => (position === index ? { ...primary, custom: primary.provider === 'custom' ? primary.custom : null } : item)),
+      fallbacks: config.agent.fallbacks.map((item, position) =>
+        position === index
+          ? { ...primary, custom: primary.provider === 'custom' ? primary.custom : null }
+          : item,
+      ),
     },
   };
 }
@@ -163,11 +252,21 @@ function swapWithPrimary(config: ProjectConfig, index: number): ProjectConfig {
 // Встроенный CLI в очереди один раз; своих CLI с разными командами может быть несколько
 function providerTaken(config: ProjectConfig, provider: AgentProvider, except: number): boolean {
   if (provider === 'custom') return false;
-  return provider === config.agent.provider || config.agent.fallbacks.some((item, position) => position !== except && item.provider === provider);
+  return (
+    provider === config.agent.provider ||
+    config.agent.fallbacks.some(
+      (item, position) => position !== except && item.provider === provider,
+    )
+  );
 }
 
 function freshFallback(provider: AgentProvider, current: ModelProfiles): FallbackAgent {
-  return { provider, custom: provider === 'custom' ? NEW_CUSTOM_AGENT : null, models: defaultModelsFor(provider, current), extraArgs: [] };
+  return {
+    provider,
+    custom: provider === 'custom' ? NEW_CUSTOM_AGENT : null,
+    models: defaultModelsFor(provider, current),
+    extraArgs: [],
+  };
 }
 
 // Очередь запасных агентов: при лимите сессия сразу переходит к следующему агенту без лимита, а не ждёт сброса
@@ -175,67 +274,127 @@ function FallbackQueue({ config, patch }: { config: ProjectConfig; patch: Patch 
   const fallbacks = config.agent.fallbacks;
   const found = useAgentFound();
   const setFallbacks = (change: (fallbacks: FallbackAgent[]) => FallbackAgent[]): void =>
-    patch((current) => ({ ...current, agent: { ...current.agent, fallbacks: change(current.agent.fallbacks) } }));
-  const update = (index: number, next: FallbackAgent): void => setFallbacks((items) => items.map((item, position) => (position === index ? next : item)));
+    patch(current => ({
+      ...current,
+      agent: { ...current.agent, fallbacks: change(current.agent.fallbacks) },
+    }));
+  const update = (index: number, next: FallbackAgent): void =>
+    setFallbacks(items => items.map((item, position) => (position === index ? next : item)));
   const move = (index: number, by: number): void =>
-    setFallbacks((items) => {
+    setFallbacks(items => {
       const target = index + by;
       const moved = items[index];
       const other = items[target];
       if (!moved || !other) return items;
-      return items.map((item, position) => (position === index ? other : position === target ? moved : item));
+      return items.map((item, position) =>
+        position === index ? other : position === target ? moved : item,
+      );
     });
   const add = (): void => {
     // Новым запасным становится свободный агент, который есть на этом компьютере
-    const provider = AGENT_PROVIDERS.find((option) => !providerTaken(config, option, -1) && found(option) !== false) ?? 'custom';
-    setFallbacks((items) => [...items, freshFallback(provider, config.models)]);
+    const provider =
+      AGENT_PROVIDERS.find(
+        option => !providerTaken(config, option, -1) && found(option) !== false,
+      ) ?? 'custom';
+    setFallbacks(items => [...items, freshFallback(provider, config.models)]);
   };
   return (
     <div className="flex flex-col gap-3">
       <div>
         <p className="text-[13.5px] font-medium">Запасные агенты при лимите</p>
-        <p className="text-[12.5px] text-text-3">Кончилась подписка — сессия продолжается следующим агентом очереди с моделью того же профиля, пока лимит не сбросится</p>
+        <p className="text-[12.5px] text-text-3">
+          Кончилась подписка — сессия продолжается следующим агентом очереди с моделью того же
+          профиля, пока лимит не сбросится
+        </p>
       </div>
       {fallbacks.map((fallback, index) => (
-        <div key={index} className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-4">
+        <div
+          key={index}
+          className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-4">
           <div className="flex items-center gap-3">
             <span className="w-24 text-[13px] font-medium text-text-2">Запасной {index + 1}</span>
             <Select
               aria-label={`Запасной агент ${index + 1}`}
               className="max-w-[200px]"
               value={fallback.provider}
-              onChange={(event) => {
-                const provider = AGENT_PROVIDERS.find((option) => option === event.target.value);
+              onChange={event => {
+                const provider = AGENT_PROVIDERS.find(option => option === event.target.value);
                 if (provider) update(index, freshFallback(provider, fallback.models));
-              }}
-            >
-              {AGENT_PROVIDERS.filter((provider) => provider === fallback.provider || !providerTaken(config, provider, index)).map((provider) => (
-                <option key={provider} value={provider} disabled={provider !== fallback.provider && found(provider) === false}>
+              }}>
+              {AGENT_PROVIDERS.filter(
+                provider =>
+                  provider === fallback.provider || !providerTaken(config, provider, index),
+              ).map(provider => (
+                <option
+                  key={provider}
+                  value={provider}
+                  disabled={provider !== fallback.provider && found(provider) === false}>
                   {AGENT_TEXT[provider].name}
                   {found(provider) === false ? ' — не найден' : ''}
                 </option>
               ))}
             </Select>
             <div className="ml-auto flex items-center gap-1">
-              <Button size="sm" variant="ghost" onClick={() => patch((current) => swapWithPrimary(current, index))}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => patch(current => swapWithPrimary(current, index))}>
                 Сделать основным
               </Button>
-              <IconButton icon={ArrowUp} label="Раньше в очереди" disabled={index === 0} onClick={() => move(index, -1)} />
-              <IconButton icon={ArrowDown} label="Позже в очереди" disabled={index === fallbacks.length - 1} onClick={() => move(index, 1)} />
-              <IconButton icon={Trash2} label={`Убрать запасного ${index + 1}`} className="hover:text-fail" onClick={() => setFallbacks((items) => items.filter((_, position) => position !== index))} />
+              <IconButton
+                icon={ArrowUp}
+                label="Раньше в очереди"
+                disabled={index === 0}
+                onClick={() => move(index, -1)}
+              />
+              <IconButton
+                icon={ArrowDown}
+                label="Позже в очереди"
+                disabled={index === fallbacks.length - 1}
+                onClick={() => move(index, 1)}
+              />
+              <IconButton
+                icon={Trash2}
+                label={`Убрать запасного ${index + 1}`}
+                className="hover:text-fail"
+                onClick={() =>
+                  setFallbacks(items => items.filter((_, position) => position !== index))
+                }
+              />
             </div>
           </div>
           {found(fallback.provider) === false ? (
-            <p className="text-[12.5px] text-fail">{AGENT_TEXT[fallback.provider].name} не найден на этом компьютере: на лимите очередь его не сможет запустить, и цикл не стартует. Укажи путь в настройках приложения или выбери другого агента.</p>
+            <p className="text-[12.5px] text-fail">
+              {AGENT_TEXT[fallback.provider].name} не найден на этом компьютере: на лимите очередь
+              его не сможет запустить, и цикл не стартует. Укажи путь в настройках приложения или
+              выбери другого агента.
+            </p>
           ) : null}
-          {fallback.provider === 'custom' ? <CustomAgentFields custom={fallback.custom ?? NEW_CUSTOM_AGENT} onChange={(custom) => update(index, { ...fallback, custom })} /> : null}
-          <ModelRows provider={fallback.provider} models={fallback.models} onChange={(models) => update(index, { ...fallback, models })} compact />
-          <Field label="Дополнительные аргументы" hint="Через пробел, только этому агенту: флаги одного CLI другой не поймёт">
+          {fallback.provider === 'custom' ? (
+            <CustomAgentFields
+              custom={fallback.custom ?? NEW_CUSTOM_AGENT}
+              onChange={custom => update(index, { ...fallback, custom })}
+            />
+          ) : null}
+          <ModelRows
+            provider={fallback.provider}
+            models={fallback.models}
+            onChange={models => update(index, { ...fallback, models })}
+            compact
+          />
+          <Field
+            label="Дополнительные аргументы"
+            hint="Через пробел, только этому агенту: флаги одного CLI другой не поймёт">
             <Input
               aria-label={`Аргументы запасного ${index + 1}`}
               className="font-mono text-[13px]"
               value={fallback.extraArgs.join(' ')}
-              onChange={(event) => update(index, { ...fallback, extraArgs: event.target.value.split(/\s+/).filter(Boolean) })}
+              onChange={event =>
+                update(index, {
+                  ...fallback,
+                  extraArgs: event.target.value.split(/\s+/).filter(Boolean),
+                })
+              }
             />
           </Field>
         </div>
@@ -244,16 +403,18 @@ function FallbackQueue({ config, patch }: { config: ProjectConfig; patch: Patch 
         Добавить запасного агента
       </Button>
       {fallbacks.length > 0 ? (
-        <Field label="Возврат к агенту после лимита" hint="Что делать с агентом, который упёрся в лимит, пока работу ведёт следующий">
+        <Field
+          label="Возврат к агенту после лимита"
+          hint="Что делать с агентом, который упёрся в лимит, пока работу ведёт следующий">
           <Select
             aria-label="Возврат к агенту после лимита"
             className="max-w-[420px]"
             value={config.loop.limitReturn}
-            onChange={(event) => {
-              const mode = LIMIT_RETURN_MODES.find((option) => option === event.target.value);
-              if (mode) patch((current) => ({ ...current, loop: { ...current.loop, limitReturn: mode } }));
-            }}
-          >
+            onChange={event => {
+              const mode = LIMIT_RETURN_MODES.find(option => option === event.target.value);
+              if (mode)
+                patch(current => ({ ...current, loop: { ...current.loop, limitReturn: mode } }));
+            }}>
             <option value="probe">Пробовать снова каждые {config.loop.limitProbeMin} мин</option>
             <option value="stay">Не возвращаться до конца запуска</option>
           </Select>
@@ -274,21 +435,31 @@ export function AgentPicker({ config, patch }: { config: ProjectConfig; patch: P
   const found = useAgentFound();
   // Агент, уже стоящий в очереди запасных, меняется местами с основным и уносит свои модели
   const choose = (provider: AgentProvider): void =>
-    patch((current) => {
+    patch(current => {
       if (current.agent.provider === provider) return current;
-      const queued = provider === 'custom' ? -1 : current.agent.fallbacks.findIndex((item) => item.provider === provider);
+      const queued =
+        provider === 'custom'
+          ? -1
+          : current.agent.fallbacks.findIndex(item => item.provider === provider);
       if (queued >= 0) return swapWithPrimary(current, queued);
       return {
         ...current,
         models: defaultModelsFor(provider, current.models),
         docs: { ...current.docs, file: docsFileFor(provider, current.docs.file) },
-        agent: { ...current.agent, provider, custom: provider === 'custom' ? (current.agent.custom ?? NEW_CUSTOM_AGENT) : current.agent.custom },
+        agent: {
+          ...current.agent,
+          provider,
+          custom:
+            provider === 'custom'
+              ? (current.agent.custom ?? NEW_CUSTOM_AGENT)
+              : current.agent.custom,
+        },
       };
     });
   return (
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Агент">
-        {AGENT_PROVIDERS.map((provider) => {
+        {AGENT_PROVIDERS.map(provider => {
           const missing = found(provider) === false;
           return (
             <button
@@ -298,11 +469,17 @@ export function AgentPicker({ config, patch }: { config: ProjectConfig; patch: P
               aria-checked={config.agent.provider === provider}
               disabled={missing && config.agent.provider !== provider}
               onClick={() => choose(provider)}
-              className="flex flex-col gap-1 rounded-lg border border-line bg-raised px-4 py-3 text-left transition-colors hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-line aria-checked:border-ink aria-checked:bg-ink-soft"
-            >
+              className="flex flex-col gap-1 rounded-lg border border-line bg-raised px-4 py-3 text-left transition-colors hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-line aria-checked:border-ink aria-checked:bg-ink-soft">
               <span className="text-[13.5px] font-semibold">{AGENT_TEXT[provider].name}</span>
-              <span className={missing ? 'text-[12px] leading-snug text-fail' : 'text-[12px] leading-snug text-text-3'}>
-                {missing ? 'Не найден на этом компьютере — путь к CLI в настройках приложения' : AGENT_TEXT[provider].about}
+              <span
+                className={
+                  missing
+                    ? 'text-[12px] leading-snug text-fail'
+                    : 'text-[12px] leading-snug text-text-3'
+                }>
+                {missing
+                  ? 'Не найден на этом компьютере — путь к CLI в настройках приложения'
+                  : AGENT_TEXT[provider].about}
               </span>
             </button>
           );
@@ -311,7 +488,9 @@ export function AgentPicker({ config, patch }: { config: ProjectConfig; patch: P
       {config.agent.provider === 'custom' ? (
         <CustomAgentFields
           custom={config.agent.custom ?? NEW_CUSTOM_AGENT}
-          onChange={(custom) => patch((current) => ({ ...current, agent: { ...current.agent, custom } }))}
+          onChange={custom =>
+            patch(current => ({ ...current, agent: { ...current.agent, custom } }))
+          }
         />
       ) : null}
       <FallbackQueue config={config} patch={patch} />
@@ -319,14 +498,20 @@ export function AgentPicker({ config, patch }: { config: ProjectConfig; patch: P
   );
 }
 
-const EFFORT_TEXT: Record<Effort, string> = { low: 'низкое', medium: 'среднее', high: 'высокое', xhigh: 'очень высокое', max: 'максимальное' };
+const EFFORT_TEXT: Record<Effort, string> = {
+  low: 'низкое',
+  medium: 'среднее',
+  high: 'высокое',
+  xhigh: 'очень высокое',
+  max: 'максимальное',
+};
 
 function isEffort(value: string): value is Effort {
-  return EFFORTS.some((effort) => effort === value);
+  return EFFORTS.some(effort => effort === value);
 }
 
 function isProfile(value: string): value is ModelProfileKey {
-  return MODEL_PROFILE_KEYS.some((key) => key === value);
+  return MODEL_PROFILE_KEYS.some(key => key === value);
 }
 
 const CHECK_KINDS: { kind: CheckKind; label: string }[] = [
@@ -336,7 +521,7 @@ const CHECK_KINDS: { kind: CheckKind; label: string }[] = [
 ];
 
 function isCheckKind(value: string): value is CheckKind {
-  return CHECK_KINDS.some((option) => option.kind === value);
+  return CHECK_KINDS.some(option => option.kind === value);
 }
 
 export function GeneralEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
@@ -344,17 +529,43 @@ export function GeneralEditor({ config, patch }: { config: ProjectConfig; patch:
   return (
     <div className="flex flex-col gap-5">
       <Field label="Название" htmlFor={`${id}-name`}>
-        <Input id={`${id}-name`} value={config.name} onChange={(event) => patch((current) => ({ ...current, name: event.target.value }))} />
+        <Input
+          id={`${id}-name`}
+          value={config.name}
+          onChange={event => patch(current => ({ ...current, name: event.target.value }))}
+        />
       </Field>
-      <Field label="Идея проекта" htmlFor={`${id}-idea`} hint="Что строим и для кого. Попадает в промпт как {{idea}}: агент опирается на это при планировании.">
-        <Textarea id={`${id}-idea`} rows={5} value={config.idea} onChange={(event) => patch((current) => ({ ...current, idea: event.target.value }))} />
+      <Field
+        label="Идея проекта"
+        htmlFor={`${id}-idea`}
+        hint="Что строим и для кого. Попадает в промпт как {{idea}}: агент опирается на это при планировании.">
+        <Textarea
+          id={`${id}-idea`}
+          rows={5}
+          value={config.idea}
+          onChange={event => patch(current => ({ ...current, idea: event.target.value }))}
+        />
       </Field>
-      <Field label="Цели и планка качества" htmlFor={`${id}-goals`} hint="Куда двигаемся и что считается готовым. Подстановка {{goals}}.">
-        <Textarea id={`${id}-goals`} rows={5} value={config.goals} onChange={(event) => patch((current) => ({ ...current, goals: event.target.value }))} />
+      <Field
+        label="Цели и планка качества"
+        htmlFor={`${id}-goals`}
+        hint="Куда двигаемся и что считается готовым. Подстановка {{goals}}.">
+        <Textarea
+          id={`${id}-goals`}
+          rows={5}
+          value={config.goals}
+          onChange={event => patch(current => ({ ...current, goals: event.target.value }))}
+        />
       </Field>
-      <Field label="Рабочая папка агента" htmlFor={`${id}-work`} hint="Где запускается сессия; остальные репозитории подключаются к ней.">
-        <Select id={`${id}-work`} value={config.workDir} onChange={(event) => patch((current) => ({ ...current, workDir: event.target.value }))}>
-          {[...new Set(['.', ...config.repos.map((repo) => repo.path)])].map((path) => (
+      <Field
+        label="Рабочая папка агента"
+        htmlFor={`${id}-work`}
+        hint="Где запускается сессия; остальные репозитории подключаются к ней.">
+        <Select
+          id={`${id}-work`}
+          value={config.workDir}
+          onChange={event => patch(current => ({ ...current, workDir: event.target.value }))}>
+          {[...new Set(['.', ...config.repos.map(repo => repo.path)])].map(path => (
             <option key={path} value={path}>
               {path === '.' ? 'корень проекта' : path}
             </option>
@@ -372,22 +583,43 @@ function blankCheck(kind: CheckKind, name: string): Check {
     case 'ratchet':
       return { kind, name, command: '', countPattern: 'error TS' };
     case 'progressive':
-      return { kind, name, fullCommand: 'npx eslint . --max-warnings 0', changedCommand: 'npx eslint --max-warnings 0', globs: ['*.ts', '*.tsx'] };
+      return {
+        kind,
+        name,
+        fullCommand: 'npx eslint . --max-warnings 0',
+        changedCommand: 'npx eslint --max-warnings 0',
+        globs: ['*.ts', '*.tsx'],
+      };
   }
 }
 
-export function ReposEditor({ config, patch, rootDir }: { config: ProjectConfig; patch: Patch; rootDir: string }) {
+export function ReposEditor({
+  config,
+  patch,
+  rootDir,
+}: {
+  config: ProjectConfig;
+  patch: Patch;
+  rootDir: string;
+}) {
   const updateRepo = (index: number, change: (repo: RepoConfig) => RepoConfig): void =>
-    patch((current) => ({ ...current, repos: current.repos.map((repo, i) => (i === index ? change(repo) : repo)) }));
+    patch(current => ({
+      ...current,
+      repos: current.repos.map((repo, i) => (i === index ? change(repo) : repo)),
+    }));
 
   const addRepo = async (): Promise<void> => {
     const folder = await call('app.pickFolder', { title: 'Папка репозитория внутри проекта' });
     if (!folder) return;
     const inspection = await call('projects.inspectFolder', { path: folder });
     const detected = inspection.repos[0];
-    const path = folder.startsWith(`${rootDir}/`) ? folder.slice(rootDir.length + 1) : folder === rootDir ? '.' : null;
+    const path = folder.startsWith(`${rootDir}/`)
+      ? folder.slice(rootDir.length + 1)
+      : folder === rootDir
+        ? '.'
+        : null;
     if (!path) return;
-    patch((current) => ({
+    patch(current => ({
       ...current,
       repos: [
         ...current.repos,
@@ -409,8 +641,10 @@ export function ReposEditor({ config, patch, rootDir }: { config: ProjectConfig;
           key={`${repo.path}-${index}`}
           repo={repo}
           canRemove={config.repos.length > 1}
-          onChange={(change) => updateRepo(index, change)}
-          onRemove={() => patch((current) => ({ ...current, repos: current.repos.filter((_, i) => i !== index) }))}
+          onChange={change => updateRepo(index, change)}
+          onRemove={() =>
+            patch(current => ({ ...current, repos: current.repos.filter((_, i) => i !== index) }))
+          }
         />
       ))}
       <Button icon={FolderPlus} className="self-start" onClick={() => void addRepo()}>
@@ -420,51 +654,119 @@ export function ReposEditor({ config, patch, rootDir }: { config: ProjectConfig;
   );
 }
 
-function RepoCard({ repo, canRemove, onChange, onRemove }: { repo: RepoConfig; canRemove: boolean; onChange: (change: (repo: RepoConfig) => RepoConfig) => void; onRemove: () => void }) {
+function RepoCard({
+  repo,
+  canRemove,
+  onChange,
+  onRemove,
+}: {
+  repo: RepoConfig;
+  canRemove: boolean;
+  onChange: (change: (repo: RepoConfig) => RepoConfig) => void;
+  onRemove: () => void;
+}) {
   const id = useId();
-  const updateCheck = (index: number, check: Check): void => onChange((current) => ({ ...current, checks: current.checks.map((item, i) => (i === index ? check : item)) }));
+  const updateCheck = (index: number, check: Check): void =>
+    onChange(current => ({
+      ...current,
+      checks: current.checks.map((item, i) => (i === index ? check : item)),
+    }));
   return (
     <fieldset className="rounded-lg border border-line bg-raised p-4 shadow-card">
       <legend className="sr-only">Репозиторий {repo.name}</legend>
       <div className="grid grid-cols-[1fr_1.4fr_auto_auto] items-end gap-3">
         <Field label="Имя" htmlFor={`${id}-name`}>
-          <Input id={`${id}-name`} value={repo.name} onChange={(event) => onChange((current) => ({ ...current, name: event.target.value }))} />
+          <Input
+            id={`${id}-name`}
+            value={repo.name}
+            onChange={event => onChange(current => ({ ...current, name: event.target.value }))}
+          />
         </Field>
         <Field label="Путь от корня" htmlFor={`${id}-path`}>
-          <Input id={`${id}-path`} className="font-mono text-[13px]" value={repo.path} onChange={(event) => onChange((current) => ({ ...current, path: event.target.value }))} />
+          <Input
+            id={`${id}-path`}
+            className="font-mono text-[13px]"
+            value={repo.path}
+            onChange={event => onChange(current => ({ ...current, path: event.target.value }))}
+          />
         </Field>
         <Field label="Роль" htmlFor={`${id}-kind`}>
-          <Select id={`${id}-kind`} value={repo.kind} onChange={(event) => onChange((current) => ({ ...current, kind: event.target.value === 'lib' ? 'lib' : 'app' }))}>
+          <Select
+            id={`${id}-kind`}
+            value={repo.kind}
+            onChange={event =>
+              onChange(current => ({
+                ...current,
+                kind: event.target.value === 'lib' ? 'lib' : 'app',
+              }))
+            }>
             <option value="app">приложение</option>
             <option value="lib">библиотека</option>
           </Select>
         </Field>
-        <IconButton icon={Trash2} label={`Убрать ${repo.name}`} disabled={!canRemove} className="mb-0.5 hover:text-fail" onClick={onRemove} />
+        <IconButton
+          icon={Trash2}
+          label={`Убрать ${repo.name}`}
+          disabled={!canRemove}
+          className="mb-0.5 hover:text-fail"
+          onClick={onRemove}
+        />
       </div>
       {repo.kind === 'lib' ? (
         <div className="mt-3">
-          <Field label="Пересборка после отката" htmlFor={`${id}-rebuild`} hint="Сборка библиотеки не в git: после отката её пересобирают, чтобы потребители не видели откатенные типы.">
+          <Field
+            label="Пересборка после отката"
+            htmlFor={`${id}-rebuild`}
+            hint="Сборка библиотеки не в git: после отката её пересобирают, чтобы потребители не видели откатенные типы.">
             <Input
               id={`${id}-rebuild`}
               className="font-mono text-[13px]"
               value={repo.rebuildCommand ?? ''}
               placeholder="npm run -s build"
-              onChange={(event) => onChange((current) => ({ ...current, rebuildCommand: event.target.value }))}
+              onChange={event =>
+                onChange(current => ({ ...current, rebuildCommand: event.target.value }))
+              }
             />
           </Field>
         </div>
       ) : null}
       <div className="mt-4">
         <p className="mb-2 text-[13px] font-medium">Проверки после итерации</p>
-        {repo.checks.length === 0 ? <p className="mb-2 text-[12.5px] text-text-3">Без проверок цикл примет любой коммит в этом репозитории.</p> : null}
+        {repo.checks.length === 0 ? (
+          <p className="mb-2 text-[12.5px] text-text-3">
+            Без проверок цикл примет любой коммит в этом репозитории.
+          </p>
+        ) : null}
         <ol className="flex flex-col gap-2">
           {repo.checks.map((check, index) => (
             <li key={index}>
-              <CheckRow check={check} onChange={(next) => updateCheck(index, next)} onRemove={() => onChange((current) => ({ ...current, checks: current.checks.filter((_, i) => i !== index) }))} />
+              <CheckRow
+                check={check}
+                onChange={next => updateCheck(index, next)}
+                onRemove={() =>
+                  onChange(current => ({
+                    ...current,
+                    checks: current.checks.filter((_, i) => i !== index),
+                  }))
+                }
+              />
             </li>
           ))}
         </ol>
-        <Button size="sm" variant="ghost" icon={Plus} className="mt-2" onClick={() => onChange((current) => ({ ...current, checks: [...current.checks, blankCheck('command', `проверка ${current.checks.length + 1}`)] }))}>
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={Plus}
+          className="mt-2"
+          onClick={() =>
+            onChange(current => ({
+              ...current,
+              checks: [
+                ...current.checks,
+                blankCheck('command', `проверка ${current.checks.length + 1}`),
+              ],
+            }))
+          }>
           Добавить проверку
         </Button>
       </div>
@@ -472,69 +774,136 @@ function RepoCard({ repo, canRemove, onChange, onRemove }: { repo: RepoConfig; c
   );
 }
 
-function CheckRow({ check, onChange, onRemove }: { check: Check; onChange: (check: Check) => void; onRemove: () => void }) {
+function CheckRow({
+  check,
+  onChange,
+  onRemove,
+}: {
+  check: Check;
+  onChange: (check: Check) => void;
+  onRemove: () => void;
+}) {
   return (
     <div className="grid grid-cols-[150px_120px_minmax(0,1fr)_auto] items-start gap-2 rounded-md bg-sunken p-2">
       <Select
         aria-label="Вид проверки"
         value={check.kind}
-        onChange={(event) => {
+        onChange={event => {
           if (isCheckKind(event.target.value)) onChange(blankCheck(event.target.value, check.name));
-        }}
-      >
-        {CHECK_KINDS.map((option) => (
+        }}>
+        {CHECK_KINDS.map(option => (
           <option key={option.kind} value={option.kind}>
             {option.label}
           </option>
         ))}
       </Select>
-      <Input aria-label="Название проверки" value={check.name} onChange={(event) => onChange({ ...check, name: event.target.value })} />
+      <Input
+        aria-label="Название проверки"
+        value={check.name}
+        onChange={event => onChange({ ...check, name: event.target.value })}
+      />
       <div className="flex min-w-0 flex-col gap-2">
         {check.kind === 'command' ? (
-          <Input aria-label="Команда" className="font-mono text-[12.5px]" placeholder="npx tsc --noEmit" value={check.command} onChange={(event) => onChange({ ...check, command: event.target.value })} />
+          <Input
+            aria-label="Команда"
+            className="font-mono text-[12.5px]"
+            placeholder="npx tsc --noEmit"
+            value={check.command}
+            onChange={event => onChange({ ...check, command: event.target.value })}
+          />
         ) : null}
         {check.kind === 'ratchet' ? (
           <>
-            <Input aria-label="Команда" className="font-mono text-[12.5px]" value={check.command} onChange={(event) => onChange({ ...check, command: event.target.value })} />
-            <Input aria-label="Шаблон ошибки" className="font-mono text-[12.5px]" value={check.countPattern} onChange={(event) => onChange({ ...check, countPattern: event.target.value })} />
-            <p className="text-[12px] text-text-3">Число совпадений шаблона в выводе не должно расти; после удачной итерации планка опускается.</p>
+            <Input
+              aria-label="Команда"
+              className="font-mono text-[12.5px]"
+              value={check.command}
+              onChange={event => onChange({ ...check, command: event.target.value })}
+            />
+            <Input
+              aria-label="Шаблон ошибки"
+              className="font-mono text-[12.5px]"
+              value={check.countPattern}
+              onChange={event => onChange({ ...check, countPattern: event.target.value })}
+            />
+            <p className="text-[12px] text-text-3">
+              Число совпадений шаблона в выводе не должно расти; после удачной итерации планка
+              опускается.
+            </p>
           </>
         ) : null}
         {check.kind === 'progressive' ? (
           <>
-            <Input aria-label="Команда целиком" className="font-mono text-[12.5px]" value={check.fullCommand} onChange={(event) => onChange({ ...check, fullCommand: event.target.value })} />
-            <Input aria-label="Команда для файлов" className="font-mono text-[12.5px]" value={check.changedCommand} onChange={(event) => onChange({ ...check, changedCommand: event.target.value })} />
+            <Input
+              aria-label="Команда целиком"
+              className="font-mono text-[12.5px]"
+              value={check.fullCommand}
+              onChange={event => onChange({ ...check, fullCommand: event.target.value })}
+            />
+            <Input
+              aria-label="Команда для файлов"
+              className="font-mono text-[12.5px]"
+              value={check.changedCommand}
+              onChange={event => onChange({ ...check, changedCommand: event.target.value })}
+            />
             <Input
               aria-label="Маски файлов"
               className="font-mono text-[12.5px]"
               value={check.globs.join(' ')}
-              onChange={(event) => onChange({ ...check, globs: event.target.value.split(/\s+/).filter(Boolean) })}
+              onChange={event =>
+                onChange({ ...check, globs: event.target.value.split(/\s+/).filter(Boolean) })
+              }
             />
-            <p className="text-[12px] text-text-3">Пока полная команда красная, проверяются только файлы итерации по маскам; став зелёной, она проверяется целиком.</p>
+            <p className="text-[12px] text-text-3">
+              Пока полная команда красная, проверяются только файлы итерации по маскам; став
+              зелёной, она проверяется целиком.
+            </p>
           </>
         ) : null}
       </div>
-      <IconButton icon={Trash2} label="Убрать проверку" className="hover:text-fail" onClick={onRemove} />
+      <IconButton
+        icon={Trash2}
+        label="Убрать проверку"
+        className="hover:text-fail"
+        onClick={onRemove}
+      />
     </div>
   );
 }
 
 // У Codex нет усилия выше high: лишние уровни он свёл бы к high, поэтому их нет и в списке
-const EFFORTS_BY_AGENT: Record<AgentProvider, readonly Effort[]> = { claude: EFFORTS, codex: ['low', 'medium', 'high'], custom: EFFORTS };
+const EFFORTS_BY_AGENT: Record<AgentProvider, readonly Effort[]> = {
+  claude: EFFORTS,
+  codex: ['low', 'medium', 'high'],
+  custom: EFFORTS,
+};
 
 // Модели по профилям одного агента: основного или запасного
-function ModelRows({ provider, models, onChange, compact = false }: { provider: AgentProvider; models: ModelProfiles; onChange: (models: ModelProfiles) => void; compact?: boolean }) {
+function ModelRows({
+  provider,
+  models,
+  onChange,
+  compact = false,
+}: {
+  provider: AgentProvider;
+  models: ModelProfiles;
+  onChange: (models: ModelProfiles) => void;
+  compact?: boolean;
+}) {
   const id = useId();
-  const set = (key: ModelProfileKey, profile: ModelProfile): void => onChange({ ...models, [key]: profile });
+  const set = (key: ModelProfileKey, profile: ModelProfile): void =>
+    onChange({ ...models, [key]: profile });
   return (
     <div className={compact ? 'flex flex-col gap-1.5' : 'flex flex-col gap-3'}>
       <datalist id={`${id}-models`}>
-        {MODEL_SUGGESTIONS[provider].map((model) => (
+        {MODEL_SUGGESTIONS[provider].map(model => (
           <option key={model} value={model} />
         ))}
       </datalist>
-      {MODEL_PROFILE_KEYS.map((key) => {
-        const efforts = EFFORTS_BY_AGENT[provider].includes(models[key].effort) ? EFFORTS_BY_AGENT[provider] : [...EFFORTS_BY_AGENT[provider], models[key].effort];
+      {MODEL_PROFILE_KEYS.map(key => {
+        const efforts = EFFORTS_BY_AGENT[provider].includes(models[key].effort)
+          ? EFFORTS_BY_AGENT[provider]
+          : [...EFFORTS_BY_AGENT[provider], models[key].effort];
         return (
           <div
             key={key}
@@ -542,28 +911,30 @@ function ModelRows({ provider, models, onChange, compact = false }: { provider: 
               compact
                 ? 'grid grid-cols-[minmax(0,1fr)_200px_170px] items-center gap-3'
                 : 'grid grid-cols-[minmax(0,1fr)_200px_170px] items-center gap-3 rounded-lg border border-line bg-raised px-4 py-3'
-            }
-          >
+            }>
             <div>
-              <p className={compact ? 'text-[13px] text-text-2' : 'text-[13.5px] font-medium'}>{PROFILE_TEXT[key].name}</p>
-              {compact ? null : <p className="text-[12.5px] text-text-3">{PROFILE_TEXT[key].about}</p>}
+              <p className={compact ? 'text-[13px] text-text-2' : 'text-[13.5px] font-medium'}>
+                {PROFILE_TEXT[key].name}
+              </p>
+              {compact ? null : (
+                <p className="text-[12.5px] text-text-3">{PROFILE_TEXT[key].about}</p>
+              )}
             </div>
             <Input
               aria-label={`Модель: ${PROFILE_TEXT[key].name}`}
               list={`${id}-models`}
               className="font-mono text-[13px]"
               value={models[key].model}
-              onChange={(event) => set(key, { ...models[key], model: event.target.value })}
+              onChange={event => set(key, { ...models[key], model: event.target.value })}
             />
             <Select
               aria-label={`Усилие: ${PROFILE_TEXT[key].name}`}
               value={models[key].effort}
-              onChange={(event) => {
+              onChange={event => {
                 const effort = event.target.value;
                 if (isEffort(effort)) set(key, { ...models[key], effort });
-              }}
-            >
-              {efforts.map((effort) => (
+              }}>
+              {efforts.map(effort => (
                 <option key={effort} value={effort}>
                   {EFFORT_TEXT[effort]}
                 </option>
@@ -578,61 +949,114 @@ function ModelRows({ provider, models, onChange, compact = false }: { provider: 
 
 // Модели основного агента; у запасных свои — в очереди на шаге агента
 export function ModelsEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
-  return <ModelRows provider={config.agent.provider} models={config.models} onChange={(models) => patch((current) => ({ ...current, models }))} />;
+  return (
+    <ModelRows
+      provider={config.agent.provider}
+      models={config.models}
+      onChange={models => patch(current => ({ ...current, models }))}
+    />
+  );
 }
 
 // Метка: профиль для всей очереди и, точечно, своя модель у любого агента очереди. Пустое поле — модель профиля этого агента
 export function TagRulesEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
   const id = useId();
   const chain = agentChain(config);
-  const update = (index: number, rule: TagRule): void => patch((current) => ({ ...current, tagRules: current.tagRules.map((item, i) => (i === index ? rule : item)) }));
-  const setModel = (index: number, rule: TagRule, agent: AgentSetup, change: { model?: string; effort?: Effort }): void => {
+  const update = (index: number, rule: TagRule): void =>
+    patch(current => ({
+      ...current,
+      tagRules: current.tagRules.map((item, i) => (i === index ? rule : item)),
+    }));
+  const setModel = (
+    index: number,
+    rule: TagRule,
+    agent: AgentSetup,
+    change: { model?: string; effort?: Effort },
+  ): void => {
     const key = agentKey(agent);
-    const current = rule.models.find((item) => item.agent === key);
+    const current = rule.models.find(item => item.agent === key);
     const base = sessionProfile(agent, rule);
     const model = change.model ?? current?.model ?? '';
     const effort = change.effort ?? current?.effort ?? base.effort;
-    const others = rule.models.filter((item) => item.agent !== key);
-    update(index, { ...rule, models: model.trim() ? [...others, { agent: key, model, effort }] : others });
+    const others = rule.models.filter(item => item.agent !== key);
+    update(index, {
+      ...rule,
+      models: model.trim() ? [...others, { agent: key, model, effort }] : others,
+    });
   };
   return (
     <div className="flex flex-col gap-2">
       {config.tagRules.map((rule, index) => (
-        <div key={index} className="flex flex-col gap-3 rounded-lg border border-line bg-raised px-4 py-3">
+        <div
+          key={index}
+          className="flex flex-col gap-3 rounded-lg border border-line bg-raised px-4 py-3">
           <div className="grid grid-cols-[160px_minmax(0,1fr)_auto_auto] items-center gap-3">
-            <Input aria-label="Метка" className="font-mono text-[13px]" value={rule.tag} onChange={(event) => update(index, { ...rule, tag: event.target.value.replace(/[[\]\s]/g, '') })} />
+            <Input
+              aria-label="Метка"
+              className="font-mono text-[13px]"
+              value={rule.tag}
+              onChange={event =>
+                update(index, { ...rule, tag: event.target.value.replace(/[[\]\s]/g, '') })
+              }
+            />
             <Select
               aria-label="Профиль модели"
               value={rule.profile ?? ''}
-              onChange={(event) => {
+              onChange={event => {
                 const value = event.target.value;
-                update(index, isProfile(value) ? { ...rule, profile: value } : { tag: rule.tag, models: rule.models, chrome: rule.chrome });
-              }}
-            >
+                update(
+                  index,
+                  isProfile(value)
+                    ? { ...rule, profile: value }
+                    : { tag: rule.tag, models: rule.models, chrome: rule.chrome },
+                );
+              }}>
               <option value="">профиль задачи не меняется</option>
-              {MODEL_PROFILE_KEYS.map((key) => (
+              {MODEL_PROFILE_KEYS.map(key => (
                 <option key={key} value={key}>
                   профиль «{PROFILE_TEXT[key].name}»
                 </option>
               ))}
             </Select>
             <label className="flex items-center gap-2 text-[13px] text-text-2">
-              <input type="checkbox" className="size-4 accent-[var(--ink)]" checked={rule.chrome} onChange={(event) => update(index, { ...rule, chrome: event.target.checked })} />
-              браузер{chain.every((agent) => agent.provider === 'claude') ? '' : ' (только у Claude)'}
+              <input
+                type="checkbox"
+                className="size-4 accent-[var(--ink)]"
+                checked={rule.chrome}
+                onChange={event => update(index, { ...rule, chrome: event.target.checked })}
+              />
+              браузер{chain.every(agent => agent.provider === 'claude') ? '' : ' (только у Claude)'}
             </label>
-            <IconButton icon={Trash2} label={`Убрать метку ${rule.tag}`} className="hover:text-fail" onClick={() => patch((current) => ({ ...current, tagRules: current.tagRules.filter((_, i) => i !== index) }))} />
+            <IconButton
+              icon={Trash2}
+              label={`Убрать метку ${rule.tag}`}
+              className="hover:text-fail"
+              onClick={() =>
+                patch(current => ({
+                  ...current,
+                  tagRules: current.tagRules.filter((_, i) => i !== index),
+                }))
+              }
+            />
           </div>
           <div className="flex flex-col gap-1.5 border-t border-line pt-3">
-            <p className="text-[12.5px] text-text-3">Модель по агентам очереди. Пусто — агент берёт модель профиля «{PROFILE_TEXT[rule.profile ?? 'task'].name}» из своих настроек</p>
+            <p className="text-[12.5px] text-text-3">
+              Модель по агентам очереди. Пусто — агент берёт модель профиля «
+              {PROFILE_TEXT[rule.profile ?? 'task'].name}» из своих настроек
+            </p>
             {chain.map((agent, position) => {
-              const own = rule.models.find((item) => item.agent === agentKey(agent));
+              const own = rule.models.find(item => item.agent === agentKey(agent));
               const base = sessionProfile(agent, rule);
               const efforts = EFFORTS_BY_AGENT[agent.provider];
               return (
-                <div key={position} className="grid grid-cols-[minmax(0,1fr)_200px_170px] items-center gap-3">
+                <div
+                  key={position}
+                  className="grid grid-cols-[minmax(0,1fr)_200px_170px] items-center gap-3">
                   <p className="truncate text-[13px] text-text-2">
                     {agentTitle(agent)}
-                    <span className="text-text-3">{position === 0 ? ' · основной' : ` · запасной ${position}`}</span>
+                    <span className="text-text-3">
+                      {position === 0 ? ' · основной' : ` · запасной ${position}`}
+                    </span>
                   </p>
                   <Input
                     aria-label={`Модель метки ${rule.tag}: ${agentTitle(agent)}`}
@@ -640,18 +1064,20 @@ export function TagRulesEditor({ config, patch }: { config: ProjectConfig; patch
                     className="font-mono text-[13px]"
                     value={own?.model ?? ''}
                     placeholder={base.model}
-                    onChange={(event) => setModel(index, rule, agent, { model: event.target.value })}
+                    onChange={event => setModel(index, rule, agent, { model: event.target.value })}
                   />
                   <Select
                     aria-label={`Усилие метки ${rule.tag}: ${agentTitle(agent)}`}
                     value={own?.effort ?? base.effort}
                     disabled={!own}
-                    onChange={(event) => {
+                    onChange={event => {
                       const effort = event.target.value;
                       if (isEffort(effort)) setModel(index, rule, agent, { effort });
-                    }}
-                  >
-                    {(efforts.includes(own?.effort ?? base.effort) ? efforts : [...efforts, own?.effort ?? base.effort]).map((effort) => (
+                    }}>
+                    {(efforts.includes(own?.effort ?? base.effort)
+                      ? efforts
+                      : [...efforts, own?.effort ?? base.effort]
+                    ).map(effort => (
                       <option key={effort} value={effort}>
                         {EFFORT_TEXT[effort]}
                       </option>
@@ -663,14 +1089,24 @@ export function TagRulesEditor({ config, patch }: { config: ProjectConfig; patch
           </div>
         </div>
       ))}
-      {AGENT_PROVIDERS.map((provider) => (
+      {AGENT_PROVIDERS.map(provider => (
         <datalist key={provider} id={`${id}-models-${provider}`}>
-          {MODEL_SUGGESTIONS[provider].map((model) => (
+          {MODEL_SUGGESTIONS[provider].map(model => (
             <option key={model} value={model} />
           ))}
         </datalist>
       ))}
-      <Button size="sm" variant="ghost" icon={Plus} className="self-start" onClick={() => patch((current) => ({ ...current, tagRules: [...current.tagRules, { tag: 'метка', models: [], chrome: false }] }))}>
+      <Button
+        size="sm"
+        variant="ghost"
+        icon={Plus}
+        className="self-start"
+        onClick={() =>
+          patch(current => ({
+            ...current,
+            tagRules: [...current.tagRules, { tag: 'метка', models: [], chrome: false }],
+          }))
+        }>
         Добавить метку
       </Button>
     </div>
@@ -682,23 +1118,95 @@ function sessionProfile(agent: AgentSetup, rule: TagRule): ModelProfile {
   return agent.models[rule.profile ?? 'task'];
 }
 
-type NumericLoopSetting = { [K in keyof LoopSettings]: LoopSettings[K] extends number ? K : never }[keyof LoopSettings];
+type NumericLoopSetting = {
+  [K in keyof LoopSettings]: LoopSettings[K] extends number ? K : never;
+}[keyof LoopSettings];
 
 const NUMBER_FIELDS: { key: NumericLoopSetting; label: string; hint: string; unit: string }[] = [
-  { key: 'iterationTimeoutMin', label: 'Таймаут сессии', hint: 'Сессия дольше этого прерывается', unit: 'мин' },
-  { key: 'maxConsecutiveFails', label: 'Неудач подряд до остановки', hint: 'Откаты и пустые итерации', unit: 'шт' },
-  { key: 'fixAttempts', label: 'Попыток починки', hint: 'Коротких сессий после красной проверки', unit: 'шт' },
-  { key: 'idlePauseMin', label: 'Пауза после пустой итерации', hint: 'Обычно лимит или ошибка запуска', unit: 'мин' },
-  { key: 'failPauseSec', label: 'Пауза после отката', hint: 'Перед следующей попыткой', unit: 'сек' },
-  { key: 'limitProbeMin', label: 'Проверка лимита', hint: 'Как часто спрашивать модель, сброшен ли лимит', unit: 'мин' },
-  { key: 'autoCompactTokens', label: 'Сжатие контекста', hint: 'Окно, после которого CLI сжимает разговор', unit: 'токенов' },
-  { key: 'maxIterationsPerRun', label: 'Лимит итераций запуска', hint: 'Дойдя до него, цикл остановится сам; 0 — без лимита', unit: 'шт' },
-  { key: 'maxCostPerRunUsd', label: 'Лимит расхода запуска', hint: 'Сумма по отчётам CLI; 0 — без лимита', unit: '$' },
-  { key: 'maxSessionCostUsd', label: 'Потолок одной сессии', hint: 'Claude Code останавливает сессию сам; 0 — без потолка', unit: '$' },
-  { key: 'costAlertFactor', label: 'Дорогая итерация', hint: 'Во сколько раз дороже обычной, чтобы предупредить; 0 — не следить', unit: '×' },
-  { key: 'durationAlertFactor', label: 'Долгая итерация', hint: 'Во сколько раз дольше обычной, чтобы предупредить; 0 — не следить', unit: '×' },
-  { key: 'silenceAlertMin', label: 'Агент молчит', hint: 'Без событий столько минут — запись в журнал и уведомление; 0 — не следить', unit: 'мин' },
-  { key: 'maxTaskRollbacks', label: 'Откатов задачи до блокировки', hint: 'Задача уходит в blocked.md, цикл берёт следующую; 0 — решает агент', unit: 'шт' },
+  {
+    key: 'iterationTimeoutMin',
+    label: 'Таймаут сессии',
+    hint: 'Сессия дольше этого прерывается',
+    unit: 'мин',
+  },
+  {
+    key: 'maxConsecutiveFails',
+    label: 'Неудач подряд до остановки',
+    hint: 'Откаты и пустые итерации',
+    unit: 'шт',
+  },
+  {
+    key: 'fixAttempts',
+    label: 'Попыток починки',
+    hint: 'Коротких сессий после красной проверки',
+    unit: 'шт',
+  },
+  {
+    key: 'idlePauseMin',
+    label: 'Пауза после пустой итерации',
+    hint: 'Обычно лимит или ошибка запуска',
+    unit: 'мин',
+  },
+  {
+    key: 'failPauseSec',
+    label: 'Пауза после отката',
+    hint: 'Перед следующей попыткой',
+    unit: 'сек',
+  },
+  {
+    key: 'limitProbeMin',
+    label: 'Проверка лимита',
+    hint: 'Как часто спрашивать модель, сброшен ли лимит',
+    unit: 'мин',
+  },
+  {
+    key: 'autoCompactTokens',
+    label: 'Сжатие контекста',
+    hint: 'Окно, после которого CLI сжимает разговор',
+    unit: 'токенов',
+  },
+  {
+    key: 'maxIterationsPerRun',
+    label: 'Лимит итераций запуска',
+    hint: 'Дойдя до него, цикл остановится сам; 0 — без лимита',
+    unit: 'шт',
+  },
+  {
+    key: 'maxCostPerRunUsd',
+    label: 'Лимит расхода запуска',
+    hint: 'Сумма по отчётам CLI; 0 — без лимита',
+    unit: '$',
+  },
+  {
+    key: 'maxSessionCostUsd',
+    label: 'Потолок одной сессии',
+    hint: 'Claude Code останавливает сессию сам; 0 — без потолка',
+    unit: '$',
+  },
+  {
+    key: 'costAlertFactor',
+    label: 'Дорогая итерация',
+    hint: 'Во сколько раз дороже обычной, чтобы предупредить; 0 — не следить',
+    unit: '×',
+  },
+  {
+    key: 'durationAlertFactor',
+    label: 'Долгая итерация',
+    hint: 'Во сколько раз дольше обычной, чтобы предупредить; 0 — не следить',
+    unit: '×',
+  },
+  {
+    key: 'silenceAlertMin',
+    label: 'Агент молчит',
+    hint: 'Без событий столько минут — запись в журнал и уведомление; 0 — не следить',
+    unit: 'мин',
+  },
+  {
+    key: 'maxTaskRollbacks',
+    label: 'Откатов задачи до блокировки',
+    hint: 'Задача уходит в blocked.md, цикл берёт следующую; 0 — решает агент',
+    unit: 'шт',
+  },
 ];
 
 const WEEK_DAYS = [
@@ -713,23 +1221,47 @@ const WEEK_DAYS = [
 
 type NumberFieldSpec = (typeof NUMBER_FIELDS)[number];
 
-const BASIC_LIMITS: NumericLoopSetting[] = ['maxIterationsPerRun', 'maxCostPerRunUsd', 'maxSessionCostUsd'];
+const BASIC_LIMITS: NumericLoopSetting[] = [
+  'maxIterationsPerRun',
+  'maxCostPerRunUsd',
+  'maxSessionCostUsd',
+];
 
-function NumberFields({ config, patch, fields }: { config: ProjectConfig; patch: Patch; fields: NumberFieldSpec[] }) {
+function NumberFields({
+  config,
+  patch,
+  fields,
+}: {
+  config: ProjectConfig;
+  patch: Patch;
+  fields: NumberFieldSpec[];
+}) {
   const id = useId();
   return (
     <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-x-6 gap-y-5">
-      {fields.map((field) => (
+      {fields.map(field => (
         <Field key={field.key} label={field.label} hint={field.hint} htmlFor={`${id}-${field.key}`}>
           <div className="flex items-center gap-2">
             <Input
               id={`${id}-${field.key}`}
               type="number"
               min={0}
-              step={field.key === 'maxCostPerRunUsd' || field.key === 'maxSessionCostUsd' || field.key === 'costAlertFactor' || field.key === 'durationAlertFactor' ? 0.5 : 1}
+              step={
+                field.key === 'maxCostPerRunUsd' ||
+                field.key === 'maxSessionCostUsd' ||
+                field.key === 'costAlertFactor' ||
+                field.key === 'durationAlertFactor'
+                  ? 0.5
+                  : 1
+              }
               className="font-mono tabular"
               value={config.loop[field.key]}
-              onChange={(event) => patch((current) => ({ ...current, loop: { ...current.loop, [field.key]: Number(event.target.value) } }))}
+              onChange={event =>
+                patch(current => ({
+                  ...current,
+                  loop: { ...current.loop, [field.key]: Number(event.target.value) },
+                }))
+              }
             />
             <span className="w-16 shrink-0 text-[12.5px] text-text-3">{field.unit}</span>
           </div>
@@ -742,15 +1274,20 @@ function NumberFields({ config, patch, fields }: { config: ProjectConfig; patch:
 // Основное о работе цикла: сколько ему можно потратить и когда работать
 export function LimitsEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
   const id = useId();
-  const set = <K extends keyof LoopSettings>(key: K, value: LoopSettings[K]): void => patch((current) => ({ ...current, loop: { ...current.loop, [key]: value } }));
+  const set = <K extends keyof LoopSettings>(key: K, value: LoopSettings[K]): void =>
+    patch(current => ({ ...current, loop: { ...current.loop, [key]: value } }));
   return (
     <div className="flex flex-col gap-6">
-      <NumberFields config={config} patch={patch} fields={NUMBER_FIELDS.filter((field) => BASIC_LIMITS.includes(field.key))} />
+      <NumberFields
+        config={config}
+        patch={patch}
+        fields={NUMBER_FIELDS.filter(field => BASIC_LIMITS.includes(field.key))}
+      />
       <div className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4">
         <Switch
           id={`${id}-schedule`}
           checked={config.loop.schedule.enabled}
-          onChange={(value) => set('schedule', { ...config.loop.schedule, enabled: value })}
+          onChange={value => set('schedule', { ...config.loop.schedule, enabled: value })}
           label="Работать по расписанию"
           description="Вне окна цикл ждёт его начала. Окно может переходить через полночь"
         />
@@ -758,11 +1295,25 @@ export function LimitsEditor({ config, patch }: { config: ProjectConfig; patch: 
           <div className="flex flex-wrap items-center gap-4">
             <label className="flex items-center gap-2 text-[13px] text-text-2">
               с
-              <Input type="time" className="w-28 font-mono" value={config.loop.schedule.from} onChange={(event) => set('schedule', { ...config.loop.schedule, from: event.target.value })} />
+              <Input
+                type="time"
+                className="w-28 font-mono"
+                value={config.loop.schedule.from}
+                onChange={event =>
+                  set('schedule', { ...config.loop.schedule, from: event.target.value })
+                }
+              />
             </label>
             <label className="flex items-center gap-2 text-[13px] text-text-2">
               до
-              <Input type="time" className="w-28 font-mono" value={config.loop.schedule.to} onChange={(event) => set('schedule', { ...config.loop.schedule, to: event.target.value })} />
+              <Input
+                type="time"
+                className="w-28 font-mono"
+                value={config.loop.schedule.to}
+                onChange={event =>
+                  set('schedule', { ...config.loop.schedule, to: event.target.value })
+                }
+              />
             </label>
             <div className="flex gap-1" role="group" aria-label="Дни недели">
               {WEEK_DAYS.map(({ day, label }) => {
@@ -775,11 +1326,12 @@ export function LimitsEditor({ config, patch }: { config: ProjectConfig; patch: 
                     onClick={() =>
                       set('schedule', {
                         ...config.loop.schedule,
-                        days: on ? config.loop.schedule.days.filter((item) => item !== day) : [...config.loop.schedule.days, day],
+                        days: on
+                          ? config.loop.schedule.days.filter(item => item !== day)
+                          : [...config.loop.schedule.days, day],
                       })
                     }
-                    className="size-8 rounded-md border border-line text-[12.5px] text-text-2 transition-colors aria-pressed:border-ink aria-pressed:bg-ink-soft aria-pressed:text-ink"
-                  >
+                    className="size-8 rounded-md border border-line text-[12.5px] text-text-2 transition-colors aria-pressed:border-ink aria-pressed:bg-ink-soft aria-pressed:text-ink">
                     {label}
                   </button>
                 );
@@ -792,7 +1344,7 @@ export function LimitsEditor({ config, patch }: { config: ProjectConfig; patch: 
         <Switch
           id={`${id}-battery`}
           checked={config.loop.pauseOnBattery}
-          onChange={(value) => set('pauseOnBattery', value)}
+          onChange={value => set('pauseOnBattery', value)}
           label="Ждать зарядки"
           description="От батареи новая итерация не начинается; текущая доработает"
         />
@@ -801,7 +1353,7 @@ export function LimitsEditor({ config, patch }: { config: ProjectConfig; patch: 
         <Switch
           id={`${id}-limit`}
           checked={config.loop.stopOnLimit}
-          onChange={(value) => set('stopOnLimit', value)}
+          onChange={value => set('stopOnLimit', value)}
           label="Останавливаться при лимите подписки"
           description={
             config.agent.fallbacks.length > 0
@@ -819,24 +1371,59 @@ const DOCS_FILE_SUGGESTIONS = ['CLAUDE.md', 'AGENTS.md', 'docs/ARCHITECTURE.md']
 // Документ проекта: какой файл агент поддерживает в актуальном состоянии и как часто сверяет его с кодом
 export function DocsEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
   const id = useId();
-  const set = (docs: Partial<ProjectConfig['docs']>): void => patch((current) => ({ ...current, docs: { ...current.docs, ...docs } }));
+  const set = (docs: Partial<ProjectConfig['docs']>): void =>
+    patch(current => ({ ...current, docs: { ...current.docs, ...docs } }));
   const every = config.docs.everyIterations;
   return (
     <div className="flex flex-col gap-5">
-      <Field label="Файл" hint="В корне каждого репозитория. CLAUDE.md читает Claude Code, AGENTS.md — Codex и большинство других агентов" htmlFor={`${id}-file`}>
+      <Field
+        label="Файл"
+        hint="В корне каждого репозитория. CLAUDE.md читает Claude Code, AGENTS.md — Codex и большинство других агентов"
+        htmlFor={`${id}-file`}>
         <div className="flex flex-wrap items-center gap-2">
-          <Input id={`${id}-file`} className="max-w-[240px] font-mono" value={config.docs.file} onChange={(event) => set({ file: event.target.value.trim() })} />
-          {DOCS_FILE_SUGGESTIONS.filter((option) => option !== config.docs.file).map((option) => (
-            <button key={option} type="button" onClick={() => set({ file: option })} className="rounded border border-line px-2 py-0.5 font-mono text-[12px] text-text-2 hover:border-line-strong hover:text-text">
+          <Input
+            id={`${id}-file`}
+            className="max-w-[240px] font-mono"
+            value={config.docs.file}
+            onChange={event => set({ file: event.target.value.trim() })}
+          />
+          {DOCS_FILE_SUGGESTIONS.filter(option => option !== config.docs.file).map(option => (
+            <button
+              key={option}
+              type="button"
+              onClick={() => set({ file: option })}
+              className="rounded border border-line px-2 py-0.5 font-mono text-[12px] text-text-2 hover:border-line-strong hover:text-text">
               {option}
             </button>
           ))}
         </div>
       </Field>
-      <Field label="Сверять с кодом" htmlFor={`${id}-every`} hint={every > 0 ? `Каждая ${every}-я итерация с задачей: агент правит устаревшее и дописывает новое отдельным коммитом docs` : 'Не напоминать: агент правит документ только сам по себе'}>
+      <Field
+        label="Сверять с кодом"
+        htmlFor={`${id}-every`}
+        hint={
+          every > 0
+            ? `Каждая ${every}-я итерация с задачей: агент правит устаревшее и дописывает новое отдельным коммитом docs`
+            : 'Не напоминать: агент правит документ только сам по себе'
+        }>
         <div className="flex items-center gap-2">
           <span className="text-[13px] text-text-2">раз в</span>
-          <Input id={`${id}-every`} type="number" min={0} max={100} className="w-[90px] font-mono" value={every} onChange={(event) => set({ everyIterations: Math.max(0, Math.min(100, Math.round(Number(event.target.value) || 0))) })} />
+          <Input
+            id={`${id}-every`}
+            type="number"
+            min={0}
+            max={100}
+            className="w-[90px] font-mono"
+            value={every}
+            onChange={event =>
+              set({
+                everyIterations: Math.max(
+                  0,
+                  Math.min(100, Math.round(Number(event.target.value) || 0)),
+                ),
+              })
+            }
+          />
           <span className="text-[13px] text-text-2">итераций · 0 — выключено</span>
         </div>
       </Field>
@@ -850,27 +1437,42 @@ const BRANCH_PREFIX_SUGGESTIONS = ['night', 'autopilot', 'agent', 'auto/loop'];
 // Ветка запуска: префикс, пример полного имени и выбор между новой веткой и текущими
 export function BranchEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
   const id = useId();
-  const set = <K extends keyof LoopSettings>(key: K, value: LoopSettings[K]): void => patch((current) => ({ ...current, loop: { ...current.loop, [key]: value } }));
+  const set = <K extends keyof LoopSettings>(key: K, value: LoopSettings[K]): void =>
+    patch(current => ({ ...current, loop: { ...current.loop, [key]: value } }));
   const prefix = config.loop.branchPrefix;
-  const valid = BRANCH_PREFIX_PATTERN.test(prefix) && !prefix.endsWith('/') && !prefix.startsWith('/');
+  const valid =
+    BRANCH_PREFIX_PATTERN.test(prefix) && !prefix.endsWith('/') && !prefix.startsWith('/');
   const now = new Date();
   const pad = (value: number): string => String(value).padStart(2, '0');
   const example = `${prefix || '…'}/${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
   return (
     <div className="flex flex-col gap-4">
-      <Switch id={`${id}-newbranch`} checked={config.loop.newBranchPerRun} onChange={(value) => set('newBranchPerRun', value)} label="Новая ветка на каждый запуск" description="Иначе цикл коммитит в текущие ветки репозиториев" />
+      <Switch
+        id={`${id}-newbranch`}
+        checked={config.loop.newBranchPerRun}
+        onChange={value => set('newBranchPerRun', value)}
+        label="Новая ветка на каждый запуск"
+        description="Иначе цикл коммитит в текущие ветки репозиториев"
+      />
       {config.loop.newBranchPerRun ? (
-        <Field label="Префикс ветки" hint="Латиница, цифры, точки, дефисы и / внутри: например night или team/autopilot" htmlFor={`${id}-branch`}>
+        <Field
+          label="Префикс ветки"
+          hint="Латиница, цифры, точки, дефисы и / внутри: например night или team/autopilot"
+          htmlFor={`${id}-branch`}>
           <div className="flex flex-wrap items-center gap-2">
             <Input
               id={`${id}-branch`}
               className="max-w-[240px] font-mono"
               value={prefix}
               aria-invalid={!valid}
-              onChange={(event) => set('branchPrefix', event.target.value.trim())}
+              onChange={event => set('branchPrefix', event.target.value.trim())}
             />
-            {BRANCH_PREFIX_SUGGESTIONS.filter((option) => option !== prefix).map((option) => (
-              <button key={option} type="button" onClick={() => set('branchPrefix', option)} className="rounded border border-line px-2 py-0.5 font-mono text-[12px] text-text-2 hover:border-line-strong hover:text-text">
+            {BRANCH_PREFIX_SUGGESTIONS.filter(option => option !== prefix).map(option => (
+              <button
+                key={option}
+                type="button"
+                onClick={() => set('branchPrefix', option)}
+                className="rounded border border-line px-2 py-0.5 font-mono text-[12px] text-text-2 hover:border-line-strong hover:text-text">
                 {option}
               </button>
             ))}
@@ -878,7 +1480,8 @@ export function BranchEditor({ config, patch }: { config: ProjectConfig; patch: 
           <p className={`mt-2 text-[12.5px] ${valid ? 'text-text-3' : 'text-fail'}`}>
             {valid ? (
               <>
-                Ветка запуска сейчас: <span className="font-mono text-text-2">{example}</span>, откаты — <span className="font-mono text-text-2">{example}-failed-N</span>
+                Ветка запуска сейчас: <span className="font-mono text-text-2">{example}</span>,
+                откаты — <span className="font-mono text-text-2">{example}-failed-N</span>
               </>
             ) : (
               'Такой префикс git не примет: оставь латиницу, цифры, . _ - и / между словами'
@@ -893,47 +1496,72 @@ export function BranchEditor({ config, patch }: { config: ProjectConfig; patch: 
 // Тонкая настройка цикла: таймауты, паузы, починки, отправка ветки
 export function LoopTuningEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
   const id = useId();
-  const set = <K extends keyof LoopSettings>(key: K, value: LoopSettings[K]): void => patch((current) => ({ ...current, loop: { ...current.loop, [key]: value } }));
+  const set = <K extends keyof LoopSettings>(key: K, value: LoopSettings[K]): void =>
+    patch(current => ({ ...current, loop: { ...current.loop, [key]: value } }));
   return (
     <div className="flex flex-col gap-6">
-      <NumberFields config={config} patch={patch} fields={NUMBER_FIELDS.filter((field) => !BASIC_LIMITS.includes(field.key))} />
+      <NumberFields
+        config={config}
+        patch={patch}
+        fields={NUMBER_FIELDS.filter(field => !BASIC_LIMITS.includes(field.key))}
+      />
       <div className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4">
         <Switch
           id={`${id}-push`}
           checked={config.loop.pushBranch}
-          onChange={(value) => set('pushBranch', value)}
+          onChange={value => set('pushBranch', value)}
           label="Отправлять ветку после запуска"
           description="git push -u origin в репозиториях с origin, когда цикл остановится. Действие наружу: включай осознанно"
         />
-        <Switch id={`${id}-sleep`} checked={config.loop.preventSleep} onChange={(value) => set('preventSleep', value)} label="Не давать компьютеру засыпать" description="Пока цикл работает" />
+        <Switch
+          id={`${id}-sleep`}
+          checked={config.loop.preventSleep}
+          onChange={value => set('preventSleep', value)}
+          label="Не давать компьютеру засыпать"
+          description="Пока цикл работает"
+        />
       </div>
-      <BannedCommandsEditor patterns={config.loop.bannedCommands} onChange={(value) => set('bannedCommands', value)} />
+      <BannedCommandsEditor
+        patterns={config.loop.bannedCommands}
+        onChange={value => set('bannedCommands', value)}
+      />
     </div>
   );
 }
 
 // Запрещённые команды: по шаблону на строку. Строки правятся черновиком, в конфигурацию уходят только верные шаблоны
-function BannedCommandsEditor({ patterns, onChange }: { patterns: string[]; onChange: (patterns: string[]) => void }) {
+function BannedCommandsEditor({
+  patterns,
+  onChange,
+}: {
+  patterns: string[];
+  onChange: (patterns: string[]) => void;
+}) {
   const id = useId();
   const [draft, setDraft] = useState(patterns.join('\n'));
-  const lines = draft.split('\n').map((line) => line.trim()).filter((line) => line.length > 0);
-  const invalid = lines.filter((line) => !isValidPattern(line));
+  const lines = draft
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => line.length > 0);
+  const invalid = lines.filter(line => !isValidPattern(line));
   return (
     <Field
       label="Запрещённые команды"
       htmlFor={`${id}-banned`}
       hint="Регулярное выражение на строку, сравнивается с командой агента. Попавшую команду цикл останавливает и объясняет агенту запрет"
-      error={invalid.length > 0 ? `Неверные шаблоны: ${invalid.join(', ')}` : null}
-    >
+      error={invalid.length > 0 ? `Неверные шаблоны: ${invalid.join(', ')}` : null}>
       <Textarea
         id={`${id}-banned`}
         rows={4}
         className="font-mono text-[12.5px]"
         placeholder={'git push\nload:bots .* [2-9][0-9]{2}'}
         value={draft}
-        onChange={(event) => {
+        onChange={event => {
           setDraft(event.target.value);
-          const next = event.target.value.split('\n').map((line) => line.trim()).filter((line) => line.length > 0);
+          const next = event.target.value
+            .split('\n')
+            .map(line => line.trim())
+            .filter(line => line.length > 0);
           if (next.every(isValidPattern)) onChange(next);
         }}
       />
@@ -941,11 +1569,14 @@ function BannedCommandsEditor({ patterns, onChange }: { patterns: string[]; onCh
   );
 }
 
-
 export function AgentEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
   const id = useId();
   const env = Object.entries(config.agent.env);
-  const setEnv = (entries: [string, string][]): void => patch((current) => ({ ...current, agent: { ...current.agent, env: Object.fromEntries(entries) } }));
+  const setEnv = (entries: [string, string][]): void =>
+    patch(current => ({
+      ...current,
+      agent: { ...current.agent, env: Object.fromEntries(entries) },
+    }));
   return (
     <div className="flex flex-col gap-5">
       <div>
@@ -953,23 +1584,62 @@ export function AgentEditor({ config, patch }: { config: ProjectConfig; patch: P
         <div className="flex flex-col gap-2">
           {env.map(([key, value], index) => (
             <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2">
-              <Input aria-label="Переменная" className="font-mono text-[12.5px]" value={key} onChange={(event) => setEnv(env.map((entry, i) => (i === index ? [event.target.value, entry[1]] : entry)))} />
-              <Input aria-label="Значение" className="font-mono text-[12.5px]" value={value} onChange={(event) => setEnv(env.map((entry, i) => (i === index ? [entry[0], event.target.value] : entry)))} />
-              <IconButton icon={Trash2} label="Убрать переменную" className="hover:text-fail" onClick={() => setEnv(env.filter((_, i) => i !== index))} />
+              <Input
+                aria-label="Переменная"
+                className="font-mono text-[12.5px]"
+                value={key}
+                onChange={event =>
+                  setEnv(
+                    env.map((entry, i) => (i === index ? [event.target.value, entry[1]] : entry)),
+                  )
+                }
+              />
+              <Input
+                aria-label="Значение"
+                className="font-mono text-[12.5px]"
+                value={value}
+                onChange={event =>
+                  setEnv(
+                    env.map((entry, i) => (i === index ? [entry[0], event.target.value] : entry)),
+                  )
+                }
+              />
+              <IconButton
+                icon={Trash2}
+                label="Убрать переменную"
+                className="hover:text-fail"
+                onClick={() => setEnv(env.filter((_, i) => i !== index))}
+              />
             </div>
           ))}
         </div>
-        <Button size="sm" variant="ghost" icon={Plus} className="mt-2" onClick={() => setEnv([...env, ['CLAUDE_CODE_', '']])}>
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={Plus}
+          className="mt-2"
+          onClick={() => setEnv([...env, ['CLAUDE_CODE_', '']])}>
           Добавить переменную
         </Button>
       </div>
-      <Field label="Дополнительные аргументы CLI" hint="По одному на строку, передаются claude как есть" htmlFor={`${id}-args`}>
+      <Field
+        label="Дополнительные аргументы CLI"
+        hint="По одному на строку, передаются claude как есть"
+        htmlFor={`${id}-args`}>
         <Textarea
           id={`${id}-args`}
           rows={3}
           className="font-mono text-[12.5px]"
           value={config.agent.extraArgs.join('\n')}
-          onChange={(event) => patch((current) => ({ ...current, agent: { ...current.agent, extraArgs: event.target.value.split('\n').filter((line) => line.trim()) } }))}
+          onChange={event =>
+            patch(current => ({
+              ...current,
+              agent: {
+                ...current.agent,
+                extraArgs: event.target.value.split('\n').filter(line => line.trim()),
+              },
+            }))
+          }
         />
       </Field>
     </div>
@@ -980,19 +1650,21 @@ export function AgentEditor({ config, patch }: { config: ProjectConfig; patch: P
 export function FocusEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
   const id = useId();
   const toggle = (kind: TaskFocusKind, on: boolean): void =>
-    patch((current) => {
-      const next = on ? [...current.focus, kind] : current.focus.filter((entry) => entry !== kind);
+    patch(current => {
+      const next = on ? [...current.focus, kind] : current.focus.filter(entry => entry !== kind);
       // Хотя бы один вид должен остаться: иначе агенту нечего планировать
-      return next.length === 0 ? current : { ...current, focus: TASK_FOCUS_KINDS.filter((entry) => next.includes(entry)) };
+      return next.length === 0
+        ? current
+        : { ...current, focus: TASK_FOCUS_KINDS.filter(entry => next.includes(entry)) };
     });
   return (
     <div className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4">
-      {TASK_FOCUS_KINDS.map((kind) => (
+      {TASK_FOCUS_KINDS.map(kind => (
         <Switch
           key={kind}
           id={`${id}-${kind}`}
           checked={config.focus.includes(kind)}
-          onChange={(value) => toggle(kind, value)}
+          onChange={value => toggle(kind, value)}
           label={TASK_FOCUS_LABELS[kind].label}
           description={TASK_FOCUS_LABELS[kind].prompt}
         />
@@ -1006,7 +1678,10 @@ export function BacklogReviewEditor({ config, patch }: { config: ProjectConfig; 
   const id = useId();
   const review = config.loop.backlogReview;
   const set = (change: Partial<BacklogReviewSettings>): void =>
-    patch((current) => ({ ...current, loop: { ...current.loop, backlogReview: { ...current.loop.backlogReview, ...change } } }));
+    patch(current => ({
+      ...current,
+      loop: { ...current.loop, backlogReview: { ...current.loop.backlogReview, ...change } },
+    }));
   const focusRestricted = config.focus.length < TASK_FOCUS_KINDS.length;
   return (
     <div className="flex flex-col gap-5">
@@ -1014,7 +1689,7 @@ export function BacklogReviewEditor({ config, patch }: { config: ProjectConfig; 
         <Switch
           id={`${id}-enabled`}
           checked={review.enabled}
-          onChange={(value) => set({ enabled: value })}
+          onChange={value => set({ enabled: value })}
           label="Проверять новые задачи"
           description={`После итерации, которая дописала задачи, их сверяет модель профиля «Отчёт» (${config.models.summary.model}). Стоит центы`}
         />
@@ -1023,14 +1698,18 @@ export function BacklogReviewEditor({ config, patch }: { config: ProjectConfig; 
             <Switch
               id={`${id}-focus`}
               checked={review.checkFocus}
-              onChange={(value) => set({ checkFocus: value })}
+              onChange={value => set({ checkFocus: value })}
               label="Сверять с фокусом задач"
-              description={focusRestricted ? 'Задачи выключенных видов отклоняются' : 'Сейчас в фокусе все виды: сверять не с чем'}
+              description={
+                focusRestricted
+                  ? 'Задачи выключенных видов отклоняются'
+                  : 'Сейчас в фокусе все виды: сверять не с чем'
+              }
             />
             <Switch
               id={`${id}-blocked`}
               checked={review.checkBlocked}
-              onChange={(value) => set({ checkBlocked: value })}
+              onChange={value => set({ checkBlocked: value })}
               label="Сверять с blocked.md"
               description="Задачи о том, что уже отклонено или отложено, отклоняются"
             />
@@ -1040,16 +1719,202 @@ export function BacklogReviewEditor({ config, patch }: { config: ProjectConfig; 
       {review.enabled ? (
         <>
           <Field label="Отклонённые задачи" htmlFor={`${id}-action`}>
-            <Select id={`${id}-action`} className="max-w-[420px]" value={review.action} onChange={(event) => set({ action: event.target.value === 'flag' ? 'flag' : 'block' })}>
+            <Select
+              id={`${id}-action`}
+              className="max-w-[420px]"
+              value={review.action}
+              onChange={event => set({ action: event.target.value === 'flag' ? 'flag' : 'block' })}>
               <option value="block">Убирать в blocked.md с причиной</option>
               <option value="flag">Оставлять, только предупреждать</option>
             </Select>
           </Field>
-          <Field label="Свои правила" hint="Чего агенту нельзя заводить, своими словами. Например: не заводить задачи на документацию" htmlFor={`${id}-rules`}>
-            <Textarea id={`${id}-rules`} rows={3} value={review.rules} onChange={(event) => set({ rules: event.target.value })} />
+          <Field
+            label="Свои правила"
+            hint="Чего агенту нельзя заводить, своими словами. Например: не заводить задачи на документацию"
+            htmlFor={`${id}-rules`}>
+            <Textarea
+              id={`${id}-rules`}
+              rows={3}
+              value={review.rules}
+              onChange={event => set({ rules: event.target.value })}
+            />
           </Field>
         </>
       ) : null}
+    </div>
+  );
+}
+
+// Готовые субагенты для быстрого старта: добавляются копией и правятся как свои
+const SUBAGENT_TEMPLATES: Subagent[] = [
+  {
+    name: 'reviewer',
+    description:
+      'Перед коммитом: проверить свежие правки на ошибки, гонки и нарушения правил проекта',
+    prompt:
+      'Ты ревьюер. Прочитай изменения (git diff), найди ошибки логики, гонки, утечки и нарушения правил из документа проекта. Ответь списком находок с файлом и строкой, без правок кода.',
+    tools: ['Read', 'Grep', 'Glob', 'Bash'],
+    models: [],
+  },
+  {
+    name: 'explorer',
+    description: 'Найти в кодовой базе, где и как устроено нужное, не засоряя основной контекст',
+    prompt:
+      'Ты разведчик. Найди файлы и места, относящиеся к вопросу, и коротко объясни, как это устроено. Код не меняй.',
+    tools: ['Read', 'Grep', 'Glob'],
+    models: [],
+  },
+];
+
+// Субагенты проекта: описываются один раз, модель — отдельно у каждого агента очереди.
+// Claude Code получает их своими субагентами, агенты без такой поддержки — ролями в промпте
+export function SubagentsEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
+  const id = useId();
+  const chain = agentChain(config);
+  const update = (index: number, change: Partial<Subagent>): void =>
+    patch(current => ({
+      ...current,
+      subagents: current.subagents.map((item, i) => (i === index ? { ...item, ...change } : item)),
+    }));
+  const add = (template: Subagent | null): void =>
+    patch(current => {
+      const taken = new Set(current.subagents.map(item => item.name));
+      const base = template ?? {
+        name: 'helper',
+        description: '',
+        prompt: '',
+        tools: [],
+        models: [],
+      };
+      let name = base.name;
+      for (let suffix = 2; taken.has(name); suffix += 1) name = `${base.name}-${suffix}`;
+      return { ...current, subagents: [...current.subagents, { ...base, name }] };
+    });
+  const unused = SUBAGENT_TEMPLATES.filter(
+    template => !config.subagents.some(item => item.name === template.name),
+  );
+  return (
+    <div className="flex flex-col gap-3">
+      {config.subagents.map((subagent, index) => (
+        <div
+          key={index}
+          className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-4">
+          <div className="grid grid-cols-[200px_minmax(0,1fr)_auto] items-start gap-3">
+            <Field label="Имя" htmlFor={`${id}-${index}-name`} hint="латиница и дефис">
+              <Input
+                id={`${id}-${index}-name`}
+                className="font-mono text-[13px]"
+                value={subagent.name}
+                onChange={event =>
+                  update(index, {
+                    name: event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''),
+                  })
+                }
+              />
+            </Field>
+            <Field
+              label="Когда звать"
+              htmlFor={`${id}-${index}-description`}
+              hint="По этому описанию агент решает, поручить ли работу субагенту">
+              <Input
+                id={`${id}-${index}-description`}
+                value={subagent.description}
+                onChange={event => update(index, { description: event.target.value })}
+              />
+            </Field>
+            <IconButton
+              icon={Trash2}
+              label={`Убрать субагента ${subagent.name}`}
+              className="mt-7 hover:text-fail"
+              onClick={() =>
+                patch(current => ({
+                  ...current,
+                  subagents: current.subagents.filter((_, i) => i !== index),
+                }))
+              }
+            />
+          </div>
+          <Field label="Инструкция" htmlFor={`${id}-${index}-prompt`}>
+            <Textarea
+              id={`${id}-${index}-prompt`}
+              rows={3}
+              value={subagent.prompt}
+              onChange={event => update(index, { prompt: event.target.value })}
+            />
+          </Field>
+          <Field
+            label="Инструменты"
+            htmlFor={`${id}-${index}-tools`}
+            hint="Через пробел, например Read Grep Bash; пусто — все инструменты агента. Действует у Claude">
+            <Input
+              id={`${id}-${index}-tools`}
+              className="font-mono text-[13px]"
+              value={subagent.tools.join(' ')}
+              onChange={event =>
+                update(index, { tools: event.target.value.split(/\s+/).filter(Boolean) })
+              }
+            />
+          </Field>
+          <div className="flex flex-col gap-1.5 border-t border-line pt-3">
+            <p className="text-[12.5px] text-text-3">
+              Модель по агентам очереди. Пусто — модель, которой идёт сессия
+            </p>
+            {chain.map((agent, position) => {
+              const key = agentKey(agent);
+              const own = subagent.models.find(item => item.agent === key);
+              const native = agent.provider === 'claude';
+              return (
+                <div
+                  key={position}
+                  className="grid grid-cols-[minmax(0,1fr)_200px] items-center gap-3">
+                  <p className="truncate text-[13px] text-text-2">
+                    {agentTitle(agent)}
+                    <span className="text-text-3">
+                      {position === 0 ? ' · основной' : ` · запасной ${position}`}
+                      {native ? '' : ' · роль в промпте'}
+                    </span>
+                  </p>
+                  {native ? (
+                    <Input
+                      aria-label={`Модель субагента ${subagent.name}: ${agentTitle(agent)}`}
+                      list={`${id}-models`}
+                      className="font-mono text-[13px]"
+                      value={own?.model ?? ''}
+                      placeholder="как у сессии"
+                      onChange={event => {
+                        const model = event.target.value;
+                        const others = subagent.models.filter(item => item.agent !== key);
+                        update(index, {
+                          models: model.trim() ? [...others, { agent: key, model }] : others,
+                        });
+                      }}
+                    />
+                  ) : (
+                    <span className="text-[12px] text-text-3">
+                      своих субагентов нет — выполнит сам
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      <datalist id={`${id}-models`}>
+        {MODEL_SUGGESTIONS.claude.map(model => (
+          <option key={model} value={model} />
+        ))}
+      </datalist>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="ghost" icon={Plus} onClick={() => add(null)}>
+          Добавить субагента
+        </Button>
+        {unused.map(template => (
+          <Button key={template.name} size="sm" variant="ghost" onClick={() => add(template)}>
+            + {template.name}
+          </Button>
+        ))}
+      </div>
     </div>
   );
 }

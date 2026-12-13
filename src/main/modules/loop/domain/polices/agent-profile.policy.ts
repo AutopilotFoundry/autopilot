@@ -36,6 +36,15 @@ export class AgentProfilePolicy {
     }
     const models = [...tagModels.values()];
     const { model, effort } = sessionModel(primaryAgent(config), profile, models);
-    return { mode, profile, model, effort, chrome, tagModels: models, task: mode === 'task' && open ? open.title : null, tags };
+    return {
+      mode,
+      profile,
+      model,
+      effort,
+      chrome,
+      tagModels: models,
+      task: mode === 'task' && open ? open.title : null,
+      tags,
+    };
   }
 }

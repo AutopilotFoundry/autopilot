@@ -1,11 +1,17 @@
-import type { LoopFileKey, LoopLogLine } from '@shared/loop';
+import type { LoopFileKey, LoopLogLine, SteerMode } from '@shared/loop';
 
 import type { Clock } from '../../../shared/clock';
 import type { EventBus } from '../../../shared/event-bus';
 import type { Iteration, IterationRepositoryPort } from '../../iteration';
 import type { LoopFilesPort, Project } from '../../project';
 import type { LoopRun } from '../domain/loop-run.entity';
+
 import { CheckBaselines } from './verification.service';
+
+export interface SteerRequest {
+  text: string;
+  mode: SteerMode;
+}
 
 // Жёсткий стоп обрывает сессию агента и проверки. Итерация получает итог «оборвано», правки остаются на месте
 export class RunAborted extends Error {
@@ -23,7 +29,8 @@ export class IterationAborted extends Error {
   }
 }
 
-export type PausePhase = 'idle-pause' | 'fail-pause' | 'waiting-limit' | 'waiting-schedule' | 'waiting-power';
+export type PausePhase =
+  'idle-pause' | 'fail-pause' | 'waiting-limit' | 'waiting-schedule' | 'waiting-power';
 
 export interface RunContextDeps {
   files: LoopFilesPort;
@@ -42,7 +49,7 @@ export class RunContext {
   private iterationSignal: AbortSignal | null = null;
   // Текущая сессия агента и поправка человека, ради которой её остановили
   private sessionStop: AbortController | null = null;
-  private steerText: string | null = null;
+  private steerRequest: SteerRequest | null = null;
 
   public constructor(
     public project: Project,
@@ -84,22 +91,22 @@ export class RunContext {
   // Сигнал одной сессии агента: её обрывают стоп цикла, стоп итерации и поправка человека
   public beginSession(): AbortSignal {
     this.sessionStop = new AbortController();
-    this.steerText = null;
+    this.steerRequest = null;
     return AbortSignal.any([this.signal, this.sessionStop.signal]);
   }
 
   // Возвращает поправку, если сессию остановили ради неё
-  public endSession(): string | null {
-    const steer = this.steerText;
+  public endSession(): SteerRequest | null {
+    const steer = this.steerRequest;
     this.sessionStop = null;
-    this.steerText = null;
+    this.steerRequest = null;
     return steer;
   }
 
   // false — сессия сейчас не идёт или уже останавливается ради другой поправки
-  public steer(text: string): boolean {
+  public steer(request: SteerRequest): boolean {
     if (!this.sessionStop || this.sessionStop.signal.aborted) return false;
-    this.steerText = text;
+    this.steerRequest = request;
     this.sessionStop.abort();
     return true;
   }

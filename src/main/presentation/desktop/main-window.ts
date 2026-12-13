@@ -1,6 +1,5 @@
-import { join } from 'node:path';
-
 import { BrowserWindow, session, shell } from 'electron';
+import { join } from 'node:path';
 
 const DEV_URL = process.env.ELECTRON_RENDERER_URL;
 
@@ -15,7 +14,9 @@ export function createMainWindow(iconPath: string): BrowserWindow {
     show: false,
     backgroundColor: '#141414',
     // На macOS кнопки окна встроены в боковую панель; Windows и Linux получают системную рамку
-    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 18 } } : { autoHideMenuBar: true }),
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 18 } }
+      : { autoHideMenuBar: true }),
     // Иконка окна нужна Linux: macOS и Windows берут её из сборки
     icon: iconPath,
     title: 'Autopilot',
@@ -42,7 +43,9 @@ export function createMainWindow(iconPath: string): BrowserWindow {
 
 // Приложению не нужны камера, микрофон и прочие разрешения: все запросы отклоняются
 export function denyPermissions(): void {
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) =>
+    callback(false),
+  );
 }
 
 // Вызовы API принимаются только от страницы самого приложения

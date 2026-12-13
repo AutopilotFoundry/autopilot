@@ -5,11 +5,18 @@ import type { IterationRecord, IterationReview } from '@shared/loop';
 
 import { Iteration } from '../../domain/iteration.entity';
 import type { FileMarks } from '../../domain/iteration.entity';
+
 import { IterationOrmEntity } from './iteration-orm.entity';
 
 const commitsSchema = z.array(z.object({ repo: z.string(), sha: z.string(), subject: z.string() }));
-const reviewSchema = z.object({ decision: z.enum(REVIEW_DECISIONS), comment: z.string().nullable(), at: z.string() });
-const marksSchema = z.object({ decisions: z.number(), analysis: z.number(), blocked: z.number() }).partial();
+const reviewSchema = z.object({
+  decision: z.enum(REVIEW_DECISIONS),
+  comment: z.string().nullable(),
+  at: z.string(),
+});
+const marksSchema = z
+  .object({ decisions: z.number(), analysis: z.number(), blocked: z.number() })
+  .partial();
 
 export class IterationMapper {
   public static toRecord(row: IterationOrmEntity): IterationRecord {
@@ -43,7 +50,11 @@ export class IterationMapper {
   }
 
   public static toDomain(row: IterationOrmEntity): Iteration {
-    return Iteration.restore(IterationMapper.toRecord(row), row.agentPid, IterationMapper.marks(row));
+    return Iteration.restore(
+      IterationMapper.toRecord(row),
+      row.agentPid,
+      IterationMapper.marks(row),
+    );
   }
 
   public static marks(row: IterationOrmEntity): FileMarks | null {
@@ -52,7 +63,11 @@ export class IterationMapper {
     return parsed.success ? parsed.data : null;
   }
 
-  public static toPersistence(record: IterationRecord, agentPid: number | null, marks: FileMarks | null = null): IterationOrmEntity {
+  public static toPersistence(
+    record: IterationRecord,
+    agentPid: number | null,
+    marks: FileMarks | null = null,
+  ): IterationOrmEntity {
     const row = new IterationOrmEntity();
     row.id = record.id;
     row.projectId = record.projectId;

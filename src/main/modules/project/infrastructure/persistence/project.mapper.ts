@@ -1,5 +1,6 @@
 import type { ConfigReadResult } from '../../application/ports/config-store.port';
 import { Project } from '../../domain/project.entity';
+
 import type { ProjectOrmEntity } from './project-orm.entity';
 
 // Запись реестра и config.json из папки вместе дают доменный проект

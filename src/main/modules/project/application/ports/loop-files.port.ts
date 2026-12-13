@@ -17,6 +17,10 @@ export interface LoopFilesPort {
   // Очередь указаний человека агенту (notes.json)
   readNotes(project: Project): Promise<AgentNote[]>;
   writeNotes(project: Project, notes: AgentNote[]): Promise<void>;
+  // Вложение человека в .autopilot/attachments; возвращает имя сохранённого файла
+  saveAttachment(project: Project, name: string, data: Buffer): Promise<string>;
+  readAttachment(project: Project, file: string): Promise<Buffer>;
+  attachmentPath(project: Project, file: string): string;
   appendLog(project: Project, line: LoopLogLine): Promise<void>;
   readLog(project: Project, limit: number): Promise<LoopLogLine[]>;
   archiveFailures(project: Project): Promise<void>;

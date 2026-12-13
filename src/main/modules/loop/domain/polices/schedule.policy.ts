@@ -15,7 +15,10 @@ export class SchedulePolicy {
     if (from === to) return schedule.days.includes(today);
     if (from < to) return schedule.days.includes(today) && now >= from && now < to;
     // Окно через полночь: вечерняя часть — сегодняшнего дня, утренняя — вчерашнего
-    return (schedule.days.includes(today) && now >= from) || (schedule.days.includes(yesterday) && now < to);
+    return (
+      (schedule.days.includes(today) && now >= from) ||
+      (schedule.days.includes(yesterday) && now < to)
+    );
   }
 
   // Ближайшее открытие окна; null — окно никогда не откроется (не выбрано ни одного дня)

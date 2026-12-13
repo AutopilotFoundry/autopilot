@@ -1,6 +1,7 @@
 import type { DataSource, Repository } from 'typeorm';
 
 import type { ActiveRun, RunJournalPort } from '../../application/ports/run-journal.port';
+
 import { LoopRunOrmEntity } from './loop-run-orm.entity';
 
 export class RunJournalRepository implements RunJournalPort {
@@ -26,7 +27,7 @@ export class RunJournalRepository implements RunJournalPort {
 
   public async list(): Promise<ActiveRun[]> {
     const rows = await this.repository.find();
-    return rows.map((row) => ({
+    return rows.map(row => ({
       projectId: row.projectId,
       branch: row.branch,
       startedAt: row.startedAt,

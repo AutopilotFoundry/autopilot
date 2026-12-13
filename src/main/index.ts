@@ -1,28 +1,35 @@
-import 'reflect-metadata';
-
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeImage,
+  nativeTheme,
+  shell,
+} from 'electron';
 import { join } from 'node:path';
-
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, shell } from 'electron';
+import 'reflect-metadata';
 
 import type { EnvironmentInfo } from '@shared/api';
 import { API_INVOKE_CHANNEL, LOOP_EVENT_CHANNEL } from '@shared/ipc';
 
 import { createApp } from './app';
 import type { AutopilotApp } from './app';
-import { scheduleDevCaptures } from './presentation/desktop/dev-capture';
-import { createMainWindow, denyPermissions, isAppUrl } from './presentation/desktop/main-window';
-import { DigestScheduler } from './presentation/desktop/digest-scheduler';
-import { MiniWindow } from './presentation/desktop/mini-window';
-import { LoopTray } from './presentation/desktop/tray';
 import { DigestDelivery } from './platform/notify/digest-delivery';
 import { TelegramClient } from './platform/telegram/telegram-client';
-import { TelegramBot } from './presentation/telegram/telegram-bot';
-import { TelegramCommands } from './presentation/telegram/telegram-commands';
-import { TelegramEvents } from './presentation/telegram/telegram-events';
+import { scheduleDevCaptures } from './presentation/desktop/dev-capture';
+import { DigestScheduler } from './presentation/desktop/digest-scheduler';
+import { createMainWindow, denyPermissions, isAppUrl } from './presentation/desktop/main-window';
+import { MiniWindow } from './presentation/desktop/mini-window';
+import { LoopTray } from './presentation/desktop/tray';
 import { ApiRouter } from './presentation/ipc/api-router';
 import { ControlSocket, controlSocketPath } from './presentation/ipc/control-socket';
 import { IterationDiffQuery } from './presentation/ipc/iteration-diff.query';
 import { ProjectSummaryQuery } from './presentation/ipc/project-summary.query';
+import { TelegramBot } from './presentation/telegram/telegram-bot';
+import { TelegramCommands } from './presentation/telegram/telegram-commands';
+import { TelegramEvents } from './presentation/telegram/telegram-events';
 
 app.setName('Autopilot');
 
@@ -35,7 +42,9 @@ if (!app.requestSingleInstanceLock()) {
 let window: BrowserWindow | null = null;
 
 function resourcesDir(): string {
-  return app.isPackaged ? join(process.resourcesPath, 'resources') : join(app.getAppPath(), 'resources');
+  return app.isPackaged
+    ? join(process.resourcesPath, 'resources')
+    : join(app.getAppPath(), 'resources');
 }
 
 function showWindow(projectId: string | null): void {
@@ -51,12 +60,21 @@ async function bootstrap(): Promise<void> {
   nativeTheme.themeSource = autopilot.settings.get().theme;
   const mini = new MiniWindow(join(__dirname, '../preload/index.js'));
   const toggleMini = (): void => mini.toggle(autopilot.settings.get().miniWindow.alwaysOnTop);
-  const digest = new DigestScheduler(autopilot.settings, autopilot.report.digest, new DigestDelivery());
+  const digest = new DigestScheduler(
+    autopilot.settings,
+    autopilot.report.digest,
+    new DigestDelivery(),
+  );
   digest.start();
   const telegram = new TelegramClient();
   // Бот создаётся до роутера (окно просит у него код привязки), а команды получают роутер после
   let telegramBot: TelegramBot | null = null;
-  const summaries = new ProjectSummaryQuery(autopilot.projects.service, autopilot.projects.files, autopilot.iterations.repository, autopilot.loop.supervisor);
+  const summaries = new ProjectSummaryQuery(
+    autopilot.projects.service,
+    autopilot.projects.files,
+    autopilot.iterations.repository,
+    autopilot.loop.supervisor,
+  );
   const router = new ApiRouter({
     projects: autopilot.projects.service,
     summaries,
@@ -68,7 +86,11 @@ async function bootstrap(): Promise<void> {
     reports: autopilot.report.service,
     insights: autopilot.report.insights,
     review: autopilot.loop.review,
-    diffs: new IterationDiffQuery(autopilot.iterations.repository, autopilot.projects.service, autopilot.git),
+    diffs: new IterationDiffQuery(
+      autopilot.iterations.repository,
+      autopilot.projects.service,
+      autopilot.git,
+    ),
     desktop: {
       ...desktopActions(autopilot),
       toggleMini,
@@ -96,41 +118,60 @@ async function bootstrap(): Promise<void> {
   const quit = createQuit(autopilot);
   const tray = new LoopTray(resourcesDir(), {
     open: showWindow,
-    softStop: (projectId) => autopilot.loop.supervisor.stop(projectId, 'soft'),
+    softStop: projectId => autopilot.loop.supervisor.stop(projectId, 'soft'),
     toggleMini,
     quit: () => void quit(),
   });
-  const refreshTray = throttle(() => void summaries.list().then((list) => tray.update(list)), 500);
+  const refreshTray = throttle(() => void summaries.list().then(list => tray.update(list)), 500);
 
-  autopilot.bus.subscribe((event) => {
+  autopilot.bus.subscribe(event => {
     for (const target of BrowserWindow.getAllWindows()) {
       if (!target.isDestroyed()) target.webContents.send(LOOP_EVENT_CHANNEL, event);
     }
     if (event.type === 'status') refreshTray();
   });
 
-  telegramBot = new TelegramBot(telegram, autopilot.settings, new TelegramCommands(router, autopilot.settings));
+  telegramBot = new TelegramBot(
+    telegram,
+    autopilot.settings,
+    new TelegramCommands(router, autopilot.settings),
+  );
   telegramBot.start();
-  const telegramEvents = new TelegramEvents(telegram, autopilot.settings, autopilot.bus, autopilot.projects.service, autopilot.report.service);
+  const telegramEvents = new TelegramEvents(
+    telegram,
+    autopilot.settings,
+    autopilot.bus,
+    autopilot.projects.service,
+    autopilot.report.service,
+  );
   telegramEvents.start();
 
   const socket = new ControlSocket(controlSocketPath(app.getPath('userData')), router);
   socket.listen();
   // Меню приложения — привычка macOS; на Windows и Linux окно обходится без строки меню
-  Menu.setApplicationMenu(process.platform === 'darwin' || !app.isPackaged ? applicationMenu(quit) : null);
-  if (!app.isPackaged) app.dock?.setIcon(nativeImage.createFromPath(join(resourcesDir(), 'icon.png')));
+  Menu.setApplicationMenu(
+    process.platform === 'darwin' || !app.isPackaged ? applicationMenu(quit) : null,
+  );
+  if (!app.isPackaged)
+    app.dock?.setIcon(nativeImage.createFromPath(join(resourcesDir(), 'icon.png')));
 
   showWindow(null);
-  if (autopilot.settings.get().miniWindow.enabled) mini.open(autopilot.settings.get().miniWindow.alwaysOnTop);
+  if (autopilot.settings.get().miniWindow.enabled)
+    mini.open(autopilot.settings.get().miniWindow.alwaysOnTop);
   scheduleDevCaptures(() => window, app.isPackaged);
-  for (const note of await autopilot.loop.supervisor.recoverAfterCrash()) console.warn(`[recovery] ${note}`);
+  for (const note of await autopilot.loop.supervisor.recoverAfterCrash())
+    console.warn(`[recovery] ${note}`);
   refreshTray();
 
   app.on('second-instance', () => showWindow(null));
   app.on('activate', () => showWindow(null));
   // Закрытое окно не останавливает циклы: приложение остаётся в строке меню
   app.on('window-all-closed', () => {
-    if (!autopilot.settings.get().keepRunningInTray && autopilot.loop.supervisor.activeCount() === 0) void quit();
+    if (
+      !autopilot.settings.get().keepRunningInTray &&
+      autopilot.loop.supervisor.activeCount() === 0
+    )
+      void quit();
   });
   app.on('will-quit', () => {
     digest.stop();
@@ -153,7 +194,8 @@ function createQuit(autopilot: AutopilotApp): () => Promise<void> {
         defaultId: 1,
         cancelId: 1,
         message: 'Циклы ещё работают',
-        detail: 'Выход немедленно остановит их: текущие итерации прервутся, правки останутся в рабочих папках.',
+        detail:
+          'Выход немедленно остановит их: текущие итерации прервутся, правки останутся в рабочих папках.',
       });
       if (choice.response !== 0) return;
       autopilot.loop.supervisor.stopAll('now');
@@ -161,7 +203,7 @@ function createQuit(autopilot: AutopilotApp): () => Promise<void> {
     confirmed = true;
     app.quit();
   };
-  app.on('before-quit', (event) => {
+  app.on('before-quit', event => {
     if (confirmed) return;
     event.preventDefault();
     void quit();
@@ -172,7 +214,10 @@ function createQuit(autopilot: AutopilotApp): () => Promise<void> {
 function desktopActions(autopilot: AutopilotApp) {
   return {
     async pickFolder(title: string): Promise<string | null> {
-      const result = await dialog.showOpenDialog({ title, properties: ['openDirectory', 'createDirectory'] });
+      const result = await dialog.showOpenDialog({
+        title,
+        properties: ['openDirectory', 'createDirectory'],
+      });
       return result.canceled ? null : (result.filePaths[0] ?? null);
     },
     async openPath(path: string): Promise<void> {
@@ -193,17 +238,25 @@ function desktopActions(autopilot: AutopilotApp) {
         agents.claude.version(),
         agents.codex.version(),
         autopilot.git.version(app.getPath('userData')),
-        Promise.all(presets.map((preset) => agents.probe(preset.command))),
+        Promise.all(presets.map(preset => agents.probe(preset.command))),
       ]);
       return {
         agents: [
           { provider: 'claude', version: claude },
           { provider: 'codex', version: codex },
         ],
-        customAgents: presets.map((preset, index) => ({ id: preset.id, version: custom[index] ?? null })),
+        customAgents: presets.map((preset, index) => ({
+          id: preset.id,
+          version: custom[index] ?? null,
+        })),
         gitVersion,
         shellPath: autopilot.environment.variables.PATH ?? '',
-        platform: process.platform === 'darwin' || process.platform === 'win32' || process.platform === 'linux' ? process.platform : 'other',
+        platform:
+          process.platform === 'darwin' ||
+          process.platform === 'win32' ||
+          process.platform === 'linux'
+            ? process.platform
+            : 'other',
       };
     },
   };
@@ -226,7 +279,12 @@ function applicationMenu(quit: () => Promise<void>): Menu {
       label: 'Вид',
       submenu: app.isPackaged
         ? [{ role: 'togglefullscreen', label: 'Во весь экран' }]
-        : [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Во весь экран' }],
+        : [
+            { role: 'reload' },
+            { role: 'toggleDevTools' },
+            { type: 'separator' },
+            { role: 'togglefullscreen', label: 'Во весь экран' },
+          ],
     },
     { role: 'windowMenu', label: 'Окно' },
   ]);
@@ -245,6 +303,11 @@ function throttle(action: () => void, ms: number): () => void {
 }
 
 function fatal(error: unknown): void {
-  dialog.showErrorBox('Autopilot не запустился', error instanceof Error ? (error.stack ?? error.message) : String(error));
+  // В консоль тоже: диалог не виден при запуске из терминала без экрана
+  console.error('[fatal]', error);
+  dialog.showErrorBox(
+    'Autopilot не запустился',
+    error instanceof Error ? (error.stack ?? error.message) : String(error),
+  );
   app.exit(1);
 }

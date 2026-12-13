@@ -1,10 +1,11 @@
 import { isAbsolute, join, relative, resolve } from 'node:path';
 
+import { LOOP_DIR_NAME } from '@shared/loop';
 import type { ProjectConfig, RepoConfig } from '@shared/project-config';
 
 import { DomainError } from '../../../shared/domain-error';
 
-export const LOOP_DIR_NAME = '.autopilot';
+export { LOOP_DIR_NAME };
 // Прежнее имя папки цикла: такие проекты переезжают в LOOP_DIR_NAME при первом обращении
 export const LEGACY_LOOP_DIR_NAME = '.ai-loop';
 
@@ -36,7 +37,10 @@ export class Project {
 
   public get config(): ProjectConfig {
     if (!this.loadedConfig) {
-      throw new DomainError('config-invalid', `Конфигурация проекта не читается: ${this.configError ?? 'нет файла'}`);
+      throw new DomainError(
+        'config-invalid',
+        `Конфигурация проекта не читается: ${this.configError ?? 'нет файла'}`,
+      );
     }
     return this.loadedConfig;
   }
@@ -57,7 +61,8 @@ export class Project {
 
   private inside(path: string): string {
     const full = resolve(this.rootDir, path);
-    if (!this.contains(full)) throw new DomainError('path-outside', `Путь ${path} выходит за папку проекта`);
+    if (!this.contains(full))
+      throw new DomainError('path-outside', `Путь ${path} выходит за папку проекта`);
     return full;
   }
 }

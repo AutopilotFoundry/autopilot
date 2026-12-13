@@ -1,6 +1,5 @@
-import { join } from 'node:path';
-
 import { BrowserWindow } from 'electron';
+import { join } from 'node:path';
 
 const DEV_URL = process.env.ELECTRON_RENDERER_URL;
 
@@ -36,8 +35,15 @@ export class MiniWindow {
       alwaysOnTop,
       fullscreenable: false,
       maximizable: false,
-      ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 10, y: 10 } } : { autoHideMenuBar: true }),
-      webPreferences: { preload: this.preload, sandbox: true, contextIsolation: true, nodeIntegration: false },
+      ...(process.platform === 'darwin'
+        ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 10, y: 10 } }
+        : { autoHideMenuBar: true }),
+      webPreferences: {
+        preload: this.preload,
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
     });
     if (alwaysOnTop) window.setAlwaysOnTop(true, 'floating');
     window.once('ready-to-show', () => window.show());

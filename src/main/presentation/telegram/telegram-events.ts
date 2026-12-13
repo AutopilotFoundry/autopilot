@@ -3,9 +3,10 @@ import type { LoopEvent, LoopPhase } from '@shared/loop';
 import type { ProjectService } from '../../modules/project';
 import type { ReportService } from '../../modules/report';
 import type { SettingsRepository } from '../../modules/settings';
-import type { EventBus } from '../../shared/event-bus';
 import { escapeHtml } from '../../platform/telegram/telegram-client';
 import type { OutgoingMessage, TelegramClient } from '../../platform/telegram/telegram-client';
+import type { EventBus } from '../../shared/event-bus';
+
 import { iterationMessage, reportText } from './telegram-format';
 
 // Итерация публикуется много раз (каждое сохранение); отправленные помнятся, чтобы не слать дважды
@@ -27,7 +28,12 @@ export class TelegramEvents {
   ) {}
 
   public start(): void {
-    this.unsubscribe = this.bus.subscribe((event) => void this.handle(event).catch((error: unknown) => console.warn('[telegram]', error instanceof Error ? error.message : error)));
+    this.unsubscribe = this.bus.subscribe(
+      event =>
+        void this.handle(event).catch((error: unknown) =>
+          console.warn('[telegram]', error instanceof Error ? error.message : error),
+        ),
+    );
   }
 
   public stop(): void {
@@ -40,28 +46,46 @@ export class TelegramEvents {
       const iteration = event.iteration;
       if (iteration.outcome === 'running' || this.sent.has(iteration.id)) return;
       this.remember(iteration.id);
-      if (events.iterations === 'off' || (events.iterations === 'failures' && iteration.outcome !== 'rolled-back')) return;
+      if (
+        events.iterations === 'off' ||
+        (events.iterations === 'failures' && iteration.outcome !== 'rolled-back')
+      )
+        return;
       await this.deliver(iterationMessage(await this.projectName(iteration.projectId), iteration));
       return;
     }
     if (event.type === 'limit') {
       if (!events.limits) return;
       const name = escapeHtml(await this.projectName(event.projectId));
-      const next = event.next ? `→ продолжает <b>${escapeHtml(event.next)}</b>` : 'Запасных без лимита нет: цикл ждёт сброса или останавливается по настройке';
-      await this.deliver({ text: `⏳ <b>${name}</b> · лимит ${escapeHtml(event.agent)}\n${next}\n<i>${escapeHtml(event.limit)}</i>`, buttons: [[{ text: '📋 Открыть проект', data: `open:${event.projectId}` }]] });
+      const next = event.next
+        ? `→ продолжает <b>${escapeHtml(event.next)}</b>`
+        : 'Запасных без лимита нет: цикл ждёт сброса или останавливается по настройке';
+      await this.deliver({
+        text: `⏳ <b>${name}</b> · лимит ${escapeHtml(event.agent)}\n${next}\n<i>${escapeHtml(event.limit)}</i>`,
+        buttons: [[{ text: '📋 Открыть проект', data: `open:${event.projectId}` }]],
+      });
       return;
     }
     if (event.type === 'status') {
       const { projectId, phase, message } = event.status;
       const previous = this.phases.get(projectId);
       this.phases.set(projectId, phase);
-      if (phase !== 'stopped' || previous === undefined || previous === 'stopped' || !events.stops) return;
+      if (phase !== 'stopped' || previous === undefined || previous === 'stopped' || !events.stops)
+        return;
       const name = await this.projectName(projectId);
       const report = await this.reports.build(projectId, 'last-run').catch(() => null);
       const lines = [`⏹ <b>${escapeHtml(name)}</b> · цикл остановлен`];
       if (message) lines.push(`<i>${escapeHtml(message)}</i>`);
       if (report && report.iterations > 0) lines.push('', reportText(name, report));
-      await this.deliver({ text: lines.join('\n'), buttons: [[{ text: '▶️ Запустить снова', data: `run:${projectId}` }, { text: '📋 Проект', data: `open:${projectId}` }]] });
+      await this.deliver({
+        text: lines.join('\n'),
+        buttons: [
+          [
+            { text: '▶️ Запустить снова', data: `run:${projectId}` },
+            { text: '📋 Проект', data: `open:${projectId}` },
+          ],
+        ],
+      });
     }
   }
 

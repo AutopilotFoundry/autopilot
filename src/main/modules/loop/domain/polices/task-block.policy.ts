@@ -17,7 +17,7 @@ export class TaskBlockPolicy {
   // Строка задачи в бэклоге становится «- [!]» с причиной; цикл при архивации перенесёт её в blocked.md
   public markBlocked(backlog: string, task: string, reason: string): string {
     const lines = backlog.split('\n');
-    const index = lines.findIndex((line) => /^- \[ \]/.test(line) && line.includes(task));
+    const index = lines.findIndex(line => /^- \[ \]/.test(line) && line.includes(task));
     if (index === -1) return backlog;
     lines[index] = `${(lines[index] ?? '').replace('- [ ]', '- [!]')} (${reason})`;
     return lines.join('\n');

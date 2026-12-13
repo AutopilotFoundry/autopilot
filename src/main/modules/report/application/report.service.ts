@@ -1,14 +1,15 @@
-import type { ProjectReport, ReportRange } from '@shared/report';
 import { parseBacklog } from '@shared/backlog';
+import type { ProjectReport, ReportRange } from '@shared/report';
 
-import { DomainError } from '../../../shared/domain-error';
 import type { Clock } from '../../../shared/clock';
+import { DomainError } from '../../../shared/domain-error';
 import type { IterationRepositoryPort } from '../../iteration';
 import type { AgentCompletionService } from '../../loop';
 import type { LoopFilesPort, Project, ProjectService } from '../../project';
 import type { ReportBuilder } from '../domain/report-builder';
 import type { ReportDigest } from '../domain/report-digest';
 import type { ReportRangePolicy } from '../domain/report-range.policy';
+
 import type { ReportStorePort } from './ports/report-store.port';
 
 const RECENT_FOR_RANGE = 300;
@@ -38,14 +39,26 @@ export class ReportService {
   public async summarize(projectId: string, range: ReportRange): Promise<ProjectReport> {
     const project = await this.projects.get(projectId);
     const report = await this.collect(project, range);
-    if (report.iterations === 0) throw new DomainError('report-empty', 'За этот период итераций не было: пересказывать нечего');
+    if (report.iterations === 0)
+      throw new DomainError(
+        'report-empty',
+        'За этот период итераций не было: пересказывать нечего',
+      );
     const config = project.config;
     const digestText = this.digest.text(report);
     const hash = this.digest.hash(project.id, report, config.models.summary.model);
     const cached = await this.store.findSummary(hash);
     if (cached) return { ...report, summary: cached };
-    const result = await this.completions.complete(config, 'summary', { prompt: this.digest.prompt(digestText), cwd: project.rootDir });
-    const summary = { text: result.text, model: result.model, createdAt: this.clock.now().toISOString(), costUsd: result.costUsd };
+    const result = await this.completions.complete(config, 'summary', {
+      prompt: this.digest.prompt(digestText),
+      cwd: project.rootDir,
+    });
+    const summary = {
+      text: result.text,
+      model: result.model,
+      createdAt: this.clock.now().toISOString(),
+      costUsd: result.costUsd,
+    };
     await this.store.saveSummary(project.id, hash, summary);
     return { ...report, summary };
   }
@@ -54,7 +67,10 @@ export class ReportService {
     await this.store.markSeen((await this.projects.get(projectId)).id, to);
   }
 
-  private async collect(project: Project, range: ReportRange): Promise<Omit<ProjectReport, 'summary'>> {
+  private async collect(
+    project: Project,
+    range: ReportRange,
+  ): Promise<Omit<ProjectReport, 'summary'>> {
     const now = this.clock.now();
     const [seenTo, recent, backlog] = await Promise.all([
       this.store.seenTo(project.id),
@@ -67,17 +83,19 @@ export class ReportService {
     // Дописанное в файлы памяти — от отметки первой итерации периода; у старых итераций отметок нет
     const marks = iterations[0]?.marks ?? null;
     const [decisions, analysis, blocked] = await Promise.all(
-      (['decisions', 'analysis', 'blocked'] as const).map((key) =>
-        iterations.length === 0 ? Promise.resolve('') : this.files.readSince(project, key, marks?.[key] ?? Number.MAX_SAFE_INTEGER),
+      (['decisions', 'analysis', 'blocked'] as const).map(key =>
+        iterations.length === 0
+          ? Promise.resolve('')
+          : this.files.readSince(project, key, marks?.[key] ?? Number.MAX_SAFE_INTEGER),
       ),
     );
-    const open = parseBacklog(backlog.content).filter((task) => task.mark === 'open');
+    const open = parseBacklog(backlog.content).filter(task => task.mark === 'open');
     return this.builder.build({
       projectId: project.id,
       range,
       from,
       to,
-      iterations: iterations.map((entry) => entry.record),
+      iterations: iterations.map(entry => entry.record),
       memory: { decisions: decisions ?? '', analysis: analysis ?? '', blocked: blocked ?? '' },
       openTasks: open.length,
       nextTask: open[0]?.title ?? null,

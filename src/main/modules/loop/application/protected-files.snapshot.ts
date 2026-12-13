@@ -7,7 +7,12 @@ import type { Project } from '../../project';
 
 // Файлы, которые меняет только человек: конфигурация с проверками, промпты и очередь указаний агенту.
 // Агент, которому мешает проверка, иначе мог бы ослабить её для следующих итераций
-const PROTECTED = [CONFIG_FILE_NAME, LOOP_FILE_NAMES.prompt, LOOP_FILE_NAMES.fixPrompt, NOTES_FILE_NAME];
+const PROTECTED = [
+  CONFIG_FILE_NAME,
+  LOOP_FILE_NAMES.prompt,
+  LOOP_FILE_NAMES.fixPrompt,
+  NOTES_FILE_NAME,
+];
 
 // Снимок защищённых файлов на время одной сессии агента
 export class ProtectedFilesSnapshot {

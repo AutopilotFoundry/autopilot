@@ -15,7 +15,8 @@ export class LegacyJournalParser {
       if (!current) return;
       if (current.outcome === 'running') {
         current.outcome = 'interrupted';
-        current.reason = 'Итог в журнале старого цикла не найден: итерация шла во время переноса или скрипт был остановлен';
+        current.reason =
+          'Итог в журнале старого цикла не найден: итерация шла во время переноса или скрипт был остановлен';
       }
       current.finishedAt = lastTime ? this.after(current.startedAt, lastTime) : current.startedAt;
       records.push(current);
@@ -33,7 +34,8 @@ export class LegacyJournalParser {
         close();
         const number = Number(start[1]);
         const logDate = logDates.get(number);
-        if (logDate) current = this.started(projectId, number, branch, this.atOrBefore(logDate, time));
+        if (logDate)
+          current = this.started(projectId, number, branch, this.atOrBefore(logDate, time));
       } else if (current) {
         this.apply(current, text);
       }
@@ -42,10 +44,17 @@ export class LegacyJournalParser {
     close();
     // Первые запуски старого цикла начинали нумерацию заново: остаётся последняя итерация с каждым номером,
     // её лог и лежит на диске
-    return [...new Map(records.map((record) => [record.number, record])).values()].sort((a, b) => a.number - b.number);
+    return [...new Map(records.map(record => [record.number, record])).values()].sort(
+      (a, b) => a.number - b.number,
+    );
   }
 
-  private started(projectId: string, number: number, branch: string | null, startedAt: string): IterationRecord {
+  private started(
+    projectId: string,
+    number: number,
+    branch: string | null,
+    startedAt: string,
+  ): IterationRecord {
     return {
       id: randomUUID(),
       projectId,
@@ -85,7 +94,7 @@ export class LegacyJournalParser {
         .trim()
         .split(/\s+/)
         .filter(Boolean)
-        .map((repo) => ({ repo, sha: '', subject: 'коммиты старого цикла' }));
+        .map(repo => ({ repo, sha: '', subject: 'коммиты старого цикла' }));
     }
     if (text.startsWith('бэклог обновлён')) {
       record.outcome = 'backlog-updated';

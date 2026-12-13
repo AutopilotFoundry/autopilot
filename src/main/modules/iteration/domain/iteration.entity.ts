@@ -1,4 +1,10 @@
-import type { IterationCommit, IterationKind, IterationOutcome, IterationRecord, IterationReview } from '@shared/loop';
+import type {
+  IterationCommit,
+  IterationKind,
+  IterationOutcome,
+  IterationRecord,
+  IterationReview,
+} from '@shared/loop';
 
 import { DomainError } from '../../../shared/domain-error';
 
@@ -52,7 +58,11 @@ export class Iteration {
     );
   }
 
-  public static restore(record: IterationRecord, agentPid: number | null, marks: FileMarks | null): Iteration {
+  public static restore(
+    record: IterationRecord,
+    agentPid: number | null,
+    marks: FileMarks | null,
+  ): Iteration {
     return new Iteration({ ...record, commits: [...record.commits] }, agentPid, marks);
   }
 
@@ -94,7 +104,8 @@ export class Iteration {
 
   // Ревью можно поставить и пересмотреть в любой момент после итога; цикл его не ждёт
   public review(review: IterationReview): void {
-    if (this.isRunning) throw new DomainError('iteration-running', 'Итерация ещё идёт: ревью — после итога');
+    if (this.isRunning)
+      throw new DomainError('iteration-running', 'Итерация ещё идёт: ревью — после итога');
     this.state.review = review;
   }
 
@@ -112,7 +123,11 @@ export class Iteration {
     this.state.fixAttempts += 1;
   }
 
-  public finish(outcome: Exclude<IterationOutcome, 'running'>, at: string, details: FinishDetails = {}): void {
+  public finish(
+    outcome: Exclude<IterationOutcome, 'running'>,
+    at: string,
+    details: FinishDetails = {},
+  ): void {
     this.assertRunning();
     this.state.outcome = outcome;
     this.state.finishedAt = at;
@@ -123,6 +138,7 @@ export class Iteration {
   }
 
   private assertRunning(): void {
-    if (!this.isRunning) throw new DomainError('iteration-finished', `Итерация ${this.state.number} уже завершена`);
+    if (!this.isRunning)
+      throw new DomainError('iteration-finished', `Итерация ${this.state.number} уже завершена`);
   }
 }

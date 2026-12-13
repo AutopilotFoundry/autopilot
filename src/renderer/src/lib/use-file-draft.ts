@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+
 import type { LoopFileKey } from '@shared/loop';
+
 import { call } from './api';
 import { keys, useLoopFile } from './queries';
 
@@ -22,7 +24,13 @@ export function useFileDraft(projectId: string, key: LoopFileKey) {
   const stale = dirty && base !== null && file.data?.mtimeMs !== base;
 
   const save = useMutation({
-    mutationFn: (content: string) => call('files.write', { projectId, key, content, baseMtimeMs: base ?? file.data?.mtimeMs ?? null }),
+    mutationFn: (content: string) =>
+      call('files.write', {
+        projectId,
+        key,
+        content,
+        baseMtimeMs: base ?? file.data?.mtimeMs ?? null,
+      }),
     onSuccess: async () => {
       setDraft(null);
       setBase(null);
@@ -35,11 +43,11 @@ export function useFileDraft(projectId: string, key: LoopFileKey) {
     value: draft ?? server,
     dirty,
     stale,
-    edit(value: string): void {
+    edit: (value: string): void => {
       if (draft === null) setBase(file.data?.mtimeMs ?? null);
       setDraft(value);
     },
-    discard(): void {
+    discard: (): void => {
       setDraft(null);
       setBase(null);
       save.reset();

@@ -1,18 +1,34 @@
 import { z } from 'zod';
 
-import type { ApiChannel, ApiOutput, ApiResult, AppSettings, EnvironmentInfo, TelegramLink } from '@shared/api';
-import { loopFileKeySchema, noteScopeSchema, STOP_MODES } from '@shared/loop';
+import type {
+  ApiChannel,
+  ApiOutput,
+  ApiResult,
+  AppSettings,
+  EnvironmentInfo,
+  TelegramLink,
+} from '@shared/api';
+import {
+  attachmentFileSchema,
+  attachmentsText,
+  ITERATION_OUTCOMES,
+  loopFileKeySchema,
+  noteScopeSchema,
+  STEER_MODES,
+  STOP_MODES,
+} from '@shared/loop';
 import { projectConfigSchema } from '@shared/project-config';
+import { reportRangeSchema } from '@shared/report';
 
 import type { IterationRepositoryPort } from '../../modules/iteration';
 import type { LegacyImportModule } from '../../modules/legacy-import';
 import type { LoopSupervisor } from '../../modules/loop';
+import type { ReviewService } from '../../modules/loop';
 import type { LoopFilesPort, ProjectService } from '../../modules/project';
 import type { InsightsService, ReportService } from '../../modules/report';
-import type { ReviewService } from '../../modules/loop';
 import type { SettingsRepository } from '../../modules/settings';
-import { reportRangeSchema } from '@shared/report';
 import { DomainError } from '../../shared/domain-error';
+
 import type { IterationDiffQuery } from './iteration-diff.query';
 import type { ProjectSummaryQuery } from './project-summary.query';
 
@@ -44,7 +60,8 @@ export interface ApiRouterDeps {
   desktop: DesktopActions;
 }
 
-type Handlers = { [C in ApiChannel]: (input: unknown) => Promise<ApiOutput<C>> };
+// Синхронный обработчик отвечает сразу: вызов всё равно ждёт результат через await
+type Handlers = { [C in ApiChannel]: (input: unknown) => ApiOutput<C> | Promise<ApiOutput<C>> };
 
 const projectRef = z.object({ projectId: z.string().min(1) });
 const legacyPaths = z.object({ sourceDir: z.string().min(1), rootDir: z.string().min(1) });
@@ -65,22 +82,39 @@ export class ApiRouter {
   }
 
   public async handle(channel: string, input: unknown): Promise<ApiResult<unknown>> {
-    if (!isChannel(this.handlers, channel)) return { ok: false, error: { code: 'unknown-channel', message: `Нет вызова ${channel}` } };
+    if (!isChannel(this.handlers, channel))
+      return { ok: false, error: { code: 'unknown-channel', message: `Нет вызова ${channel}` } };
     return this.invoke(channel, input);
   }
 
   // Типизированный вызов для пультов внутри приложения (Telegram): те же обработчики и та же проверка входа
-  public async invoke<C extends ApiChannel>(channel: C, input: unknown): Promise<ApiResult<ApiOutput<C>>> {
+  public async invoke<C extends ApiChannel>(
+    channel: C,
+    input: unknown,
+  ): Promise<ApiResult<ApiOutput<C>>> {
     try {
       return { ok: true, value: await this.handlers[channel](input) };
     } catch (error) {
-      if (error instanceof DomainError) return { ok: false, error: { code: error.code, message: error.message } };
+      if (error instanceof DomainError)
+        return { ok: false, error: { code: error.code, message: error.message } };
       if (error instanceof z.ZodError) {
         const issue = error.issues[0];
-        return { ok: false, error: { code: 'invalid-input', message: `${issue?.path.join('.') ?? ''}: ${issue?.message ?? ''}` } };
+        return {
+          ok: false,
+          error: {
+            code: 'invalid-input',
+            message: `${issue?.path.join('.') ?? ''}: ${issue?.message ?? ''}`,
+          },
+        };
       }
       console.error(`[api] ${channel}`, error);
-      return { ok: false, error: { code: 'internal', message: error instanceof Error ? error.message : 'Внутренняя ошибка' } };
+      return {
+        ok: false,
+        error: {
+          code: 'internal',
+          message: error instanceof Error ? error.message : 'Внутренняя ошибка',
+        },
+      };
     }
   }
 
@@ -88,17 +122,27 @@ export class ApiRouter {
     const { projects, summaries, legacy } = this.deps;
     return {
       'projects.list': async () => summaries.list(),
-      'projects.get': async (input: unknown) => summaries.details(projectRef.parse(input).projectId),
-      'projects.inspectFolder': async (input: unknown) => projects.inspectFolder(z.object({ path: z.string().min(1) }).parse(input).path),
-      'projects.defaultPrompts': async () => projects.defaultPrompts(),
+      'projects.get': async (input: unknown) =>
+        summaries.details(projectRef.parse(input).projectId),
+      'projects.inspectFolder': async (input: unknown) =>
+        projects.inspectFolder(z.object({ path: z.string().min(1) }).parse(input).path),
+      'projects.defaultPrompts': () => projects.defaultPrompts(),
       'projects.create': async (input: unknown) => {
         const parsed = z
-          .object({ rootDir: z.string().min(1), config: projectConfigSchema, prompt: z.string(), fixPrompt: z.string(), backlog: z.string() })
+          .object({
+            rootDir: z.string().min(1),
+            config: projectConfigSchema,
+            prompt: z.string(),
+            fixPrompt: z.string(),
+            backlog: z.string(),
+          })
           .parse(input);
         return summaries.details((await projects.create(parsed)).id);
       },
       'projects.attach': async (input: unknown) => {
-        const project = await projects.attach(z.object({ rootDir: z.string().min(1) }).parse(input).rootDir);
+        const project = await projects.attach(
+          z.object({ rootDir: z.string().min(1) }).parse(input).rootDir,
+        );
         return summaries.details(project.id);
       },
       'projects.updateConfig': async (input: unknown) => {
@@ -117,7 +161,9 @@ export class ApiRouter {
       },
       'projects.importLegacy': async (input: unknown) => {
         const parsed = legacyPaths.parse(input);
-        return summaries.details((await legacy.service.import(parsed.sourceDir, parsed.rootDir)).id);
+        return summaries.details(
+          (await legacy.service.import(parsed.sourceDir, parsed.rootDir)).id,
+        );
       },
     };
   }
@@ -129,32 +175,63 @@ export class ApiRouter {
         const parsed = projectRef.extend({ allowDirty: z.boolean().default(false) }).parse(input);
         return loops.start(parsed.projectId, parsed.allowDirty);
       },
-      'loop.stop': async (input: unknown) => {
+      'loop.stop': (input: unknown) => {
         const parsed = projectRef.extend({ mode: z.enum(STOP_MODES) }).parse(input);
         return loops.stop(parsed.projectId, parsed.mode);
       },
-      'loop.cancelStop': async (input: unknown) => loops.cancelStop(projectRef.parse(input).projectId),
-      'loop.skipPause': async (input: unknown) => loops.skipPause(projectRef.parse(input).projectId),
+      'loop.cancelStop': (input: unknown) => loops.cancelStop(projectRef.parse(input).projectId),
+      'loop.skipPause': (input: unknown) => loops.skipPause(projectRef.parse(input).projectId),
       'loop.planOnce': async (input: unknown) => {
         const parsed = projectRef.extend({ allowDirty: z.boolean().default(false) }).parse(input);
         return loops.planOnce(parsed.projectId, parsed.allowDirty);
       },
-      'loop.abortIteration': async (input: unknown) => loops.abortIteration(projectRef.parse(input).projectId),
+      'loop.abortIteration': (input: unknown) =>
+        loops.abortIteration(projectRef.parse(input).projectId),
       'loop.steer': async (input: unknown) => {
-        const parsed = projectRef.extend({ text: z.string().trim().min(1).max(4000) }).parse(input);
-        return loops.steer(parsed.projectId, parsed.text);
+        const parsed = projectRef
+          .extend({
+            text: z.string().trim().min(1).max(4000),
+            mode: z.enum(STEER_MODES).default('continue'),
+            attachments: z.array(attachmentFileSchema).max(20).default([]),
+          })
+          .parse(input);
+        const paths = await projects.attachmentPaths(parsed.projectId, parsed.attachments);
+        return loops.steer(parsed.projectId, parsed.text + attachmentsText(paths), parsed.mode);
+      },
+      'attachments.save': async (input: unknown) => {
+        const parsed = projectRef
+          .extend({ name: z.string().trim().min(1).max(200), data: z.string().min(1) })
+          .parse(input);
+        return projects.saveAttachment(
+          parsed.projectId,
+          parsed.name,
+          Buffer.from(parsed.data, 'base64'),
+        );
+      },
+      'attachments.read': async (input: unknown) => {
+        const parsed = projectRef.extend({ file: attachmentFileSchema }).parse(input);
+        const data = await projects.readAttachment(parsed.projectId, parsed.file);
+        return { dataUrl: `data:${mimeOf(parsed.file)};base64,${data.toString('base64')}` };
       },
       'notes.list': async (input: unknown) => projects.listNotes(projectRef.parse(input).projectId),
       'notes.add': async (input: unknown) => {
-        const parsed = projectRef.extend({ text: z.string().trim().min(1).max(4000), scope: noteScopeSchema }).parse(input);
-        return projects.addNote(parsed.projectId, parsed.text, parsed.scope);
+        const parsed = projectRef
+          .extend({
+            text: z.string().trim().min(1).max(4000),
+            scope: noteScopeSchema,
+            attachments: z.array(attachmentFileSchema).max(20).default([]),
+          })
+          .parse(input);
+        return projects.addNote(parsed.projectId, parsed.text, parsed.scope, parsed.attachments);
       },
       'notes.remove': async (input: unknown) => {
         const parsed = projectRef.extend({ noteId: z.string().min(1) }).parse(input);
         return projects.removeNote(parsed.projectId, parsed.noteId);
       },
-      'loop.workingTree': async (input: unknown) => loops.workingTree(projectRef.parse(input).projectId),
-      'loop.discardDirty': async (input: unknown) => loops.stashDirty(projectRef.parse(input).projectId),
+      'loop.workingTree': async (input: unknown) =>
+        loops.workingTree(projectRef.parse(input).projectId),
+      'loop.discardDirty': async (input: unknown) =>
+        loops.stashDirty(projectRef.parse(input).projectId),
       'loop.log': async (input: unknown) => {
         const parsed = projectRef.extend({ limit: z.number().int().min(1).max(5000) }).parse(input);
         return files.readLog(await projects.get(parsed.projectId), parsed.limit);
@@ -166,17 +243,39 @@ export class ApiRouter {
     const { iterations, files, projects } = this.deps;
     return {
       'iterations.list': async (input: unknown) => {
-        const parsed = projectRef.extend({ limit: z.number().int().min(1).max(500), before: z.number().int().nullable() }).parse(input);
+        const parsed = projectRef
+          .extend({ limit: z.number().int().min(1).max(500), before: z.number().int().nullable() })
+          .parse(input);
         return iterations.list(parsed.projectId, parsed.limit, parsed.before);
       },
+      'iterations.page': async (input: unknown) =>
+        iterations.page(
+          projectRef
+            .extend({
+              limit: z.number().int().min(1).max(200),
+              before: z.number().int().nullable(),
+              outcome: z.enum(ITERATION_OUTCOMES).nullable(),
+              query: z.string().max(200),
+            })
+            .parse(input),
+        ),
+      'iterations.counts': async (input: unknown) =>
+        iterations.counts(projectRef.parse(input).projectId),
       'iterations.events': async (input: unknown) => {
-        const record = await iterations.findById(z.object({ iterationId: z.string().min(1) }).parse(input).iterationId);
+        const record = await iterations.findById(
+          z.object({ iterationId: z.string().min(1) }).parse(input).iterationId,
+        );
         if (!record) throw new DomainError('iteration-not-found', 'Итерация не найдена');
         return files.readIterationEvents(await projects.get(record.projectId), record.number);
       },
       'iterations.stats': async (input: unknown) => {
-        const parsed = projectRef.extend({ sinceHours: z.number().positive().nullable() }).parse(input);
-        const since = parsed.sinceHours === null ? null : new Date(Date.now() - parsed.sinceHours * 3_600_000).toISOString();
+        const parsed = projectRef
+          .extend({ sinceHours: z.number().positive().nullable() })
+          .parse(input);
+        const since =
+          parsed.sinceHours === null
+            ? null
+            : new Date(Date.now() - parsed.sinceHours * 3_600_000).toISOString();
         return iterations.stats(parsed.projectId, since);
       },
       'files.read': async (input: unknown) => {
@@ -184,8 +283,21 @@ export class ApiRouter {
         return projects.readFile(parsed.projectId, parsed.key);
       },
       'files.write': async (input: unknown) => {
-        const parsed = projectRef.extend({ key: loopFileKeySchema, content: z.string(), baseMtimeMs: z.number().nullable() }).parse(input);
-        return { mtimeMs: await projects.writeFile(parsed.projectId, parsed.key, parsed.content, parsed.baseMtimeMs) };
+        const parsed = projectRef
+          .extend({
+            key: loopFileKeySchema,
+            content: z.string(),
+            baseMtimeMs: z.number().nullable(),
+          })
+          .parse(input);
+        return {
+          mtimeMs: await projects.writeFile(
+            parsed.projectId,
+            parsed.key,
+            parsed.content,
+            parsed.baseMtimeMs,
+          ),
+        };
       },
     };
   }
@@ -207,9 +319,12 @@ export class ApiRouter {
         await reports.markSeen(parsed.projectId, parsed.to);
         return null;
       },
-      'iterations.diff': async (input: unknown) => diffs.diff(z.object({ iterationId: z.string().min(1) }).parse(input).iterationId),
+      'iterations.diff': async (input: unknown) =>
+        diffs.diff(z.object({ iterationId: z.string().min(1) }).parse(input).iterationId),
       'iterations.patch': async (input: unknown) => {
-        const parsed = z.object({ iterationId: z.string().min(1), sha: z.string().regex(/^[0-9a-f]{7,64}$/) }).parse(input);
+        const parsed = z
+          .object({ iterationId: z.string().min(1), sha: z.string().regex(/^[0-9a-f]{7,64}$/) })
+          .parse(input);
         return this.deps.review.patch(parsed.iterationId, parsed.sha);
       },
       'iterations.review': async (input: unknown) => {
@@ -222,7 +337,8 @@ export class ApiRouter {
           .parse(input);
         return this.deps.review.review(parsed.iterationId, parsed.decision, parsed.comment || null);
       },
-      'files.stats': async (input: unknown) => this.deps.insights.promptStats(projectRef.parse(input).projectId),
+      'files.stats': async (input: unknown) =>
+        this.deps.insights.promptStats(projectRef.parse(input).projectId),
       'files.compact': async (input: unknown) => {
         const parsed = projectRef.extend({ key: z.enum(['decisions', 'analysis']) }).parse(input);
         return this.deps.insights.compact(parsed.projectId, parsed.key);
@@ -237,16 +353,22 @@ export class ApiRouter {
   private appHandlers() {
     const { settings, desktop, projects } = this.deps;
     return {
-      'app.settings': async () => settings.get(),
+      'app.settings': () => settings.get(),
       'app.updateSettings': async (input: unknown) => {
         const saved = await settings.save(input);
         desktop.applyTheme(saved.theme);
         return saved;
       },
       'app.environment': async () => desktop.environment(),
-      'app.probeAgent': async (input: unknown) => ({ version: await desktop.probeAgent(z.object({ command: z.string().trim().min(1).max(500) }).parse(input).command) }),
+      'app.probeAgent': async (input: unknown) => ({
+        version: await desktop.probeAgent(
+          z.object({ command: z.string().trim().min(1).max(500) }).parse(input).command,
+        ),
+      }),
       'app.setTelegramToken': async (input: unknown) =>
-        settings.setTelegramToken(z.object({ token: z.string().trim().min(20).max(200).nullable() }).parse(input).token),
+        settings.setTelegramToken(
+          z.object({ token: z.string().trim().min(20).max(200).nullable() }).parse(input).token,
+        ),
       'app.sendDigestNow': async () => ({ sent: await desktop.sendDigestNow() }),
       'app.telegramLink': async () => desktop.telegramLink(),
       'app.telegramUnlink': async () => settings.setTelegramChat(null),
@@ -254,17 +376,21 @@ export class ApiRouter {
         await desktop.openDataFolder();
         return null;
       },
-      'app.toggleMini': async () => {
+      'app.toggleMini': () => {
         desktop.toggleMini();
         return null;
       },
-      'app.pickFolder': async (input: unknown) => desktop.pickFolder(z.object({ title: z.string() }).parse(input).title),
+      'app.pickFolder': async (input: unknown) =>
+        desktop.pickFolder(z.object({ title: z.string() }).parse(input).title),
       // Finder открывает только папки подключённых проектов: окно не может открыть произвольный путь
       'app.openPath': async (input: unknown) => {
         const { path } = z.object({ path: z.string().min(1) }).parse(input);
         const owners = await projects.list();
-        if (!owners.some((project) => project.contains(path))) {
-          throw new DomainError('path-forbidden', 'Открыть можно только папку подключённого проекта');
+        if (!owners.some(project => project.contains(path))) {
+          throw new DomainError(
+            'path-forbidden',
+            'Открыть можно только папку подключённого проекта',
+          );
         }
         await desktop.openPath(path);
         return null;
@@ -275,4 +401,22 @@ export class ApiRouter {
 
 function isChannel(handlers: Handlers, channel: string): channel is ApiChannel {
   return Object.hasOwn(handlers, channel);
+}
+
+const MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  bmp: 'image/bmp',
+  svg: 'image/svg+xml',
+  pdf: 'application/pdf',
+  txt: 'text/plain',
+  md: 'text/markdown',
+  json: 'application/json',
+};
+
+function mimeOf(file: string): string {
+  return MIME[file.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream';
 }

@@ -50,7 +50,33 @@ export const agentNoteSchema = z.object({
   text: z.string().trim().min(1).max(4000),
   scope: noteScopeSchema,
   createdAt: z.string(),
+  // Файлы из .autopilot/attachments: картинки и документы к указанию
+  attachments: z.array(z.string()).default([]),
 });
+
+// Имя сохранённого вложения: «<id>-<имя>», только безопасные символы, без путей
+export const ATTACHMENT_FILE = /^[a-z0-9]{8}-[\w.\-а-яё]{1,120}$/i;
+export const attachmentFileSchema = z.string().regex(ATTACHMENT_FILE);
+// Папка цикла в корне проекта
+export const LOOP_DIR_NAME = '.autopilot';
+export const ATTACHMENTS_DIR = 'attachments';
+
+// Ссылка на вложение в тексте (бэклог, указание) — от корня проекта
+export function attachmentRef(file: string): string {
+  return `${LOOP_DIR_NAME}/${ATTACHMENTS_DIR}/${file}`;
+}
+export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'];
+
+// Вложения в тексте для агента: абсолютные пути и как их открыть
+export function attachmentsText(paths: string[]): string {
+  if (paths.length === 0) return '';
+  return `\nВложения человека — открой и учти (картинки смотри инструментом чтения файлов):\n${paths.map(path => `- ${path}`).join('\n')}`;
+}
+
+export function isImageFile(file: string): boolean {
+  return IMAGE_EXTENSIONS.includes(file.split('.').pop()?.toLowerCase() ?? '');
+}
 export type AgentNote = z.infer<typeof agentNoteSchema>;
 
 export const ITERATION_OUTCOMES = [
@@ -105,7 +131,8 @@ export interface IterationRecord {
 }
 
 // Разобранная строка потока stream-json агента
-export type AgentEventKind = 'text' | 'tool' | 'tool-result' | 'system' | 'result' | 'stderr' | 'loop';
+export type AgentEventKind =
+  'text' | 'tool' | 'tool-result' | 'system' | 'result' | 'stderr' | 'loop';
 
 export interface AgentEvent {
   seq: number;
@@ -130,6 +157,10 @@ export type LoopFileKey = (typeof LOOP_FILE_KEYS)[number];
 export const loopFileKeySchema = z.enum(LOOP_FILE_KEYS);
 
 // soft — после итерации; now — сразу, правки остаются; revert — сразу, правки итерации откатываются
+// Поправка агента на ходу: продолжить с правками итерации или откатить их и начать задачу заново
+export const STEER_MODES = ['continue', 'revert'] as const;
+export type SteerMode = (typeof STEER_MODES)[number];
+
 export const STOP_MODES = ['soft', 'now', 'revert'] as const;
 export type StopMode = (typeof STOP_MODES)[number];
 

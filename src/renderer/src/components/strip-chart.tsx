@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+
 import type { IterationOutcome, IterationRecord } from '@shared/loop';
+
 import { duration, time } from '../lib/format';
 import { iterationTitle, OUTCOME, TONE_VAR } from '../lib/vocabulary';
 
@@ -23,14 +25,16 @@ const SERIES_GAP_MS = 3 * 3_600_000;
 // Наименьшее окно, в которое помещается последняя серия работы — итерации без перерыва дольше трёх часов.
 // Старая история не растягивает ленту: её видно, если выбрать окно шире
 export function fittingWindow(iterations: IterationRecord[], now: number): number {
-  const starts = iterations.map((record) => new Date(record.startedAt).getTime()).sort((a, b) => b - a);
+  const starts = iterations
+    .map(record => new Date(record.startedAt).getTime())
+    .sort((a, b) => b - a);
   let oldest = starts[0] ?? now;
   for (const start of starts) {
     if (oldest - start > SERIES_GAP_MS) break;
     oldest = start;
   }
   const spanHours = (now - oldest) / 3_600_000;
-  return CHART_WINDOWS.find((option) => option.hours >= spanHours)?.hours ?? 72;
+  return CHART_WINDOWS.find(option => option.hours >= spanHours)?.hours ?? 72;
 }
 
 export const CHART_WINDOWS = [
@@ -96,7 +100,13 @@ export function StripChart({
       // Отметка отступает на 1 px с каждой стороны: соседние итерации не сливаются в сплошной блок
       const x0 = PAD_X + ((Math.max(start, from) - from) / (now - from)) * span + 1;
       const x1 = Math.max(x0 + 2, PAD_X + ((Math.min(end, now) - from) / (now - from)) * span - 1);
-      result.push({ record, x0, x1, level: LEVEL[record.outcome], color: TONE_VAR[OUTCOME[record.outcome].tone] });
+      result.push({
+        record,
+        x0,
+        x1,
+        level: LEVEL[record.outcome],
+        color: TONE_VAR[OUTCOME[record.outcome].tone],
+      });
     }
     return result.sort((a, b) => a.x0 - b.x0);
   }, [iterations, from, now, span]);
@@ -109,27 +119,63 @@ export function StripChart({
     return list;
   }, [from, now, hours]);
 
-  const running = placed.find((entry) => entry.record.outcome === 'running');
+  const running = placed.find(entry => entry.record.outcome === 'running');
 
   return (
     // SVG вынесен из потока: ширину ленты задаёт контейнер, а не нарисованная лента
     <div ref={host} className="relative w-full min-w-0 select-none" style={{ height: HEIGHT }}>
-      <svg width={width} height={HEIGHT} role="img" aria-label={`Лента итераций за ${hours} ч: ${placed.length}`} className="absolute inset-0 block">
+      <svg
+        width={width}
+        height={HEIGHT}
+        role="img"
+        aria-label={`Лента итераций за ${hours} ч: ${placed.length}`}
+        className="absolute inset-0 block">
         <defs>
-          <pattern id="strip-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <line x1="0" y1="0" x2="0" y2="5" stroke="var(--idle)" strokeWidth="1.2" opacity="0.55" />
+          <pattern
+            id="strip-hatch"
+            width="5"
+            height="5"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)">
+            <line
+              x1="0"
+              y1="0"
+              x2="0"
+              y2="5"
+              stroke="var(--idle)"
+              strokeWidth="1.2"
+              opacity="0.55"
+            />
           </pattern>
         </defs>
-        {ticks.map((tick) => (
+        {ticks.map(tick => (
           <g key={tick}>
-            <line x1={x(tick)} x2={x(tick)} y1={6} y2={HEIGHT - AXIS} stroke="var(--grid-strong)" strokeWidth={1} />
-            <text x={x(tick)} y={HEIGHT - 6} textAnchor="middle" className="fill-text-3 font-mono text-[10.5px]">
+            <line
+              x1={x(tick)}
+              x2={x(tick)}
+              y1={6}
+              y2={HEIGHT - AXIS}
+              stroke="var(--grid-strong)"
+              strokeWidth={1}
+            />
+            <text
+              x={x(tick)}
+              y={HEIGHT - 6}
+              textAnchor="middle"
+              className="fill-text-3 font-mono text-[10.5px]">
               {time(new Date(tick).toISOString())}
             </text>
           </g>
         ))}
-        <line x1={PAD_X} x2={width - PAD_X} y1={BASE} y2={BASE} stroke="var(--line-strong)" strokeWidth={1.25} />
-        {placed.map((entry) => {
+        <line
+          x1={PAD_X}
+          x2={width - PAD_X}
+          y1={BASE}
+          y2={BASE}
+          stroke="var(--line-strong)"
+          strokeWidth={1.25}
+        />
+        {placed.map(entry => {
           const top = BASE - entry.level;
           const selected = entry.record.id === selectedId;
           // Полный цвет — только у выбранной и идущей итерации, остальные приглушены
@@ -141,9 +187,10 @@ export function StripChart({
               opacity={emphasis}
               className="cursor-pointer"
               onMouseEnter={() => setHover(entry)}
-              onMouseLeave={() => setHover((current) => (current?.record.id === entry.record.id ? null : current))}
-              onClick={() => onSelect(entry.record.id)}
-            >
+              onMouseLeave={() =>
+                setHover(current => (current?.record.id === entry.record.id ? null : current))
+              }
+              onClick={() => onSelect(entry.record.id)}>
               <rect
                 x={entry.x0}
                 y={Math.min(top, BASE)}
@@ -159,31 +206,63 @@ export function StripChart({
                 strokeWidth={selected ? 2.6 : 1.7}
                 strokeLinejoin="round"
               />
-              <rect x={entry.x0 - 2} y={8} width={entry.x1 - entry.x0 + 4} height={HEIGHT - AXIS - 8} fill="transparent" />
+              <rect
+                x={entry.x0 - 2}
+                y={8}
+                width={entry.x1 - entry.x0 + 4}
+                height={HEIGHT - AXIS - 8}
+                fill="transparent"
+              />
             </g>
           );
         })}
         {running ? (
           <g aria-hidden>
-            <line x1={running.x1} x2={running.x1} y1={6} y2={HEIGHT - AXIS} stroke="var(--ink)" strokeWidth={1} strokeDasharray="2 3" />
-            <circle cx={running.x1} cy={BASE - running.level} r={4.5} fill="var(--ink)" className="animate-pulse" />
+            <line
+              x1={running.x1}
+              x2={running.x1}
+              y1={6}
+              y2={HEIGHT - AXIS}
+              stroke="var(--ink)"
+              strokeWidth={1}
+              strokeDasharray="2 3"
+            />
+            <circle
+              cx={running.x1}
+              cy={BASE - running.level}
+              r={4.5}
+              fill="var(--ink)"
+              className="animate-pulse"
+            />
           </g>
         ) : (
-          <line x1={width - PAD_X} x2={width - PAD_X} y1={6} y2={HEIGHT - AXIS} stroke="var(--line-strong)" strokeWidth={1} strokeDasharray="2 3" aria-hidden />
+          <line
+            x1={width - PAD_X}
+            x2={width - PAD_X}
+            y1={6}
+            y2={HEIGHT - AXIS}
+            stroke="var(--line-strong)"
+            strokeWidth={1}
+            strokeDasharray="2 3"
+            aria-hidden
+          />
         )}
       </svg>
       {hover ? (
         <div
           className="pointer-events-none absolute top-1 z-10 w-max max-w-[320px] -translate-x-1/2 rounded-md border border-line bg-raised px-3 py-2 text-[12.5px] shadow-pop"
-          style={{ left: Math.min(Math.max((hover.x0 + hover.x1) / 2, 150), width - 150) }}
-        >
+          style={{ left: Math.min(Math.max((hover.x0 + hover.x1) / 2, 150), width - 150) }}>
           <p className="font-semibold">
-            №{hover.record.number} · <span style={{ color: hover.color }}>{OUTCOME[hover.record.outcome].label}</span>
+            №{hover.record.number} ·{' '}
+            <span style={{ color: hover.color }}>{OUTCOME[hover.record.outcome].label}</span>
           </p>
           <p className="mt-0.5 line-clamp-2 text-text-2">{iterationTitle(hover.record).text}</p>
           <p className="mt-1 font-mono text-[11px] text-text-3">
             {time(hover.record.startedAt)} ·{' '}
-            {duration((hover.record.finishedAt ? new Date(hover.record.finishedAt).getTime() : now) - new Date(hover.record.startedAt).getTime())}
+            {duration(
+              (hover.record.finishedAt ? new Date(hover.record.finishedAt).getTime() : now) -
+                new Date(hover.record.startedAt).getTime(),
+            )}
           </p>
         </div>
       ) : null}

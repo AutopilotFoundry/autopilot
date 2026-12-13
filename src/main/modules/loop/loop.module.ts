@@ -8,27 +8,28 @@ import type { EventBus } from '../../shared/event-bus';
 import type { IterationModule } from '../iteration';
 import type { ProjectModule } from '../project';
 import type { SettingsRepository } from '../settings';
-import { AgentSessionService } from './application/agent-session.service';
+
 import { AgentCompletionService } from './application/agent-completion.service';
+import { AgentSessionService } from './application/agent-session.service';
 import { IterationRunner } from './application/iteration-runner.service';
 import { LoopSupervisor } from './application/loop-supervisor';
 import { PromptRenderer } from './application/prompt-renderer';
-import { RollbackService } from './application/rollback.service';
 import { ReviewService } from './application/review.service';
+import { RollbackService } from './application/rollback.service';
 import { VerificationService } from './application/verification.service';
 import { AgentProfilePolicy } from './domain/polices/agent-profile.policy';
 import { BacklogArchivePolicy } from './domain/polices/backlog-archive.policy';
-import { BranchPolicy } from './domain/polices/branch.policy';
-import { IterationOutcomePolicy } from './domain/polices/iteration-outcome.policy';
 import { BacklogReviewPolicy } from './domain/polices/backlog-review.policy';
+import { BranchPolicy } from './domain/polices/branch.policy';
 import { CommandBanPolicy } from './domain/polices/command-ban.policy';
+import { CostAnomalyPolicy } from './domain/polices/cost-anomaly.policy';
+import { DocsUpkeepPolicy } from './domain/polices/docs-upkeep.policy';
 import { DurationAnomalyPolicy } from './domain/polices/duration-anomaly.policy';
+import { IterationOutcomePolicy } from './domain/polices/iteration-outcome.policy';
 import { LimitPolicy } from './domain/polices/limit.policy';
 import { RunBudgetPolicy } from './domain/polices/run-budget.policy';
 import { SchedulePolicy } from './domain/polices/schedule.policy';
 import { TaskBlockPolicy } from './domain/polices/task-block.policy';
-import { DocsUpkeepPolicy } from './domain/polices/docs-upkeep.policy';
-import { CostAnomalyPolicy } from './domain/polices/cost-anomaly.policy';
 import { AgentRegistry } from './infrastructure/agents/agent-registry';
 import { ProcessForeignLoopDetector } from './infrastructure/foreign-loop.detector';
 import { RunJournalRepository } from './infrastructure/persistence/run-journal.repository';
@@ -62,7 +63,15 @@ export function createLoopModule(deps: LoopModuleDeps) {
     iterations: deps.iterations.repository,
     files: deps.projects.files,
     git: deps.git,
-    sessions: new AgentSessionService(agents, limits, new CommandBanPolicy(), deps.bus, deps.notifier, deps.openProject),
+    sessions: new AgentSessionService(
+      agents,
+      limits,
+      new CommandBanPolicy(),
+      deps.bus,
+      deps.notifier,
+      deps.openProject,
+      rollback,
+    ),
     verification,
     rollback,
     prompts: new PromptRenderer(),
@@ -107,7 +116,13 @@ export function createLoopModule(deps: LoopModuleDeps) {
       openProject: deps.openProject,
     },
   });
-  const review = new ReviewService(deps.projects.service, deps.iterations.repository, deps.git, () => supervisor, deps.clock);
+  const review = new ReviewService(
+    deps.projects.service,
+    deps.iterations.repository,
+    deps.git,
+    () => supervisor,
+    deps.clock,
+  );
   return { supervisor, agents, completions, review };
 }
 

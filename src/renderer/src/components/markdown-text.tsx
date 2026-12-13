@@ -9,7 +9,9 @@ export function MarkdownText({ text, className = '' }: { text: string; className
   const flushList = (key: number): void => {
     if (list.length === 0) return;
     blocks.push(
-      <ul key={`list-${key}`} className="my-1 flex list-disc flex-col gap-0.5 pl-5 marker:text-text-3">
+      <ul
+        key={`list-${key}`}
+        className="my-1 flex list-disc flex-col gap-0.5 pl-5 marker:text-text-3">
         {list}
       </ul>,
     );

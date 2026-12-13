@@ -1,6 +1,7 @@
 import type { ActiveTool, LoopPhase, LoopStatus } from '@shared/loop';
 
 import { DomainError } from '../../../shared/domain-error';
+
 import type { RunSpending } from './polices/run-budget.policy';
 
 // Запуск цикла одного проекта: фаза, мягкий стоп, неудачи подряд и расход запуска
@@ -117,13 +118,22 @@ export class LoopRun {
   }
 
   public cancelStop(): void {
-    if (this.status.phase === 'stopping') throw new DomainError('loop-stopping', 'Цикл уже останавливается');
+    if (this.status.phase === 'stopping')
+      throw new DomainError('loop-stopping', 'Цикл уже останавливается');
     this.status.stopRequested = false;
     this.stopCause = null;
   }
 
   public end(message: string | null): void {
     this.clearTools();
-    this.status = { ...this.status, phase: 'stopped', stopRequested: false, resumeAt: null, task: null, message, activeTool: null };
+    this.status = {
+      ...this.status,
+      phase: 'stopped',
+      stopRequested: false,
+      resumeAt: null,
+      task: null,
+      message,
+      activeTool: null,
+    };
   }
 }

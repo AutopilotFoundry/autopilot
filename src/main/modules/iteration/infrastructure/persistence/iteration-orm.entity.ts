@@ -4,6 +4,8 @@ import type { IterationKind, IterationOutcome } from '@shared/loop';
 
 @Entity('iterations')
 @Index('IDX_iterations_project_number', ['projectId', 'number'], { unique: true })
+// Фильтр истории по итогу идёт страницами от новых к старым
+@Index('IDX_iterations_project_outcome_number', ['projectId', 'outcome', 'number'])
 export class IterationOrmEntity {
   @PrimaryColumn({ type: 'varchar' })
   public id: string;

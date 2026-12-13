@@ -1,25 +1,36 @@
 import { randomUUID } from 'node:crypto';
 
+import { ATTACHMENTS_DIR, attachmentsText } from '@shared/loop';
 import type { AgentNote, IterationCommit } from '@shared/loop';
 import { TASK_FOCUS_KINDS, TASK_FOCUS_LABELS } from '@shared/project-config';
 
-import type { GitClient } from '../../../platform/git/git.client';
 import type { Notifier } from '../../../platform/desktop/desktop';
-import type { SettingsRepository } from '../../settings';
+import type { GitClient } from '../../../platform/git/git.client';
 import { Iteration } from '../../iteration';
 import type { IterationRepositoryPort } from '../../iteration';
 import type { LoopFilesPort, Project } from '../../project';
+import type { SettingsRepository } from '../../settings';
 import type { AgentProfilePolicy, SessionMode } from '../domain/polices/agent-profile.policy';
 import type { BacklogArchivePolicy } from '../domain/polices/backlog-archive.policy';
 import type { BacklogReviewPolicy } from '../domain/polices/backlog-review.policy';
-import type { DurationAnomalyPolicy } from '../domain/polices/duration-anomaly.policy';
-import type { IterationOutcomePolicy, OutcomeDecision } from '../domain/polices/iteration-outcome.policy';
-import type { TaskBlockPolicy } from '../domain/polices/task-block.policy';
 import type { CostAnomalyPolicy } from '../domain/polices/cost-anomaly.policy';
 import type { DocsUpkeepPolicy } from '../domain/polices/docs-upkeep.policy';
-import type { AgentSessionService } from './agent-session.service';
+import type { DurationAnomalyPolicy } from '../domain/polices/duration-anomaly.policy';
+import type {
+  IterationOutcomePolicy,
+  OutcomeDecision,
+} from '../domain/polices/iteration-outcome.policy';
+import type { TaskBlockPolicy } from '../domain/polices/task-block.policy';
+
 import type { AgentCompletionService } from './agent-completion.service';
-import { docsUpkeepAddendum, focusAddendum, notesAddendum, PLAN_ONLY_ADDENDUM } from './prompt-renderer';
+import type { AgentSessionService } from './agent-session.service';
+import {
+  attachmentsAddendum,
+  docsUpkeepAddendum,
+  focusAddendum,
+  notesAddendum,
+  PLAN_ONLY_ADDENDUM,
+} from './prompt-renderer';
 import type { PromptRenderer } from './prompt-renderer';
 import type { RollbackService } from './rollback.service';
 import { IterationAborted, RunAborted } from './run-context';
@@ -53,7 +64,10 @@ export interface IterationRunnerDeps {
 export class IterationRunner {
   public constructor(private readonly deps: IterationRunnerDeps) {}
 
-  public async run(context: RunContext, requested: SessionMode): Promise<{ decision: OutcomeDecision | null; costUsd: number }> {
+  public async run(
+    context: RunContext,
+    requested: SessionMode,
+  ): Promise<{ decision: OutcomeDecision | null; costUsd: number }> {
     const project = context.project;
     const number = (await this.deps.iterations.maxNumber(project.id)) + 1;
     const heads = await this.captureHeads(project);
@@ -61,17 +75,19 @@ export class IterationRunner {
     const profile = this.deps.profiles.select(project.config, backlogBefore, requested);
     // Размеры файлов памяти цикла на старте: отчёт за период найдёт, что агент дописал
     const [decisions, analysis, blocked] = await Promise.all(
-      (['decisions', 'analysis', 'blocked'] as const).map((key) => this.deps.files.length(project, key)),
+      (['decisions', 'analysis', 'blocked'] as const).map(key =>
+        this.deps.files.length(project, key),
+      ),
     );
     const iteration = Iteration.start(
       {
-      id: randomUUID(),
-      projectId: project.id,
-      number,
-      kind: profile.mode === 'plan' ? 'plan' : 'task',
-      task: profile.task,
-      model: profile.model,
-      effort: profile.effort,
+        id: randomUUID(),
+        projectId: project.id,
+        number,
+        kind: profile.mode === 'plan' ? 'plan' : 'task',
+        task: profile.task,
+        model: profile.model,
+        effort: profile.effort,
         branch: context.run.branch,
         startedAt: context.now(),
       },
@@ -93,32 +109,64 @@ export class IterationRunner {
       const template = (await this.deps.files.read(project, 'prompt')).content;
       const notes = await this.takeNotes(context, profile.mode === 'plan');
       consumed = notes.consumed;
-      const upkeep = profile.mode === 'task' && this.deps.docs.isDue(number, project.config.docs.everyIterations);
+      const upkeep =
+        profile.mode === 'task' &&
+        this.deps.docs.isDue(number, project.config.docs.everyIterations);
       const prompt =
         this.deps.prompts.render(template, project) +
         (requested === 'plan' ? PLAN_ONLY_ADDENDUM : '') +
         focusAddendum(project.config.focus) +
         notesAddendum(notes.texts) +
-        (upkeep ? docsUpkeepAddendum(project.config.docs.file, await this.reposIgnoring(project, project.config.docs.file)) : '');
-      if (upkeep) await context.log('info', `В этой итерации агент сверит ${project.config.docs.file} с кодом`);
+        (backlogBefore.includes(`${ATTACHMENTS_DIR}/`)
+          ? attachmentsAddendum(project.rootDir)
+          : '') +
+        (upkeep
+          ? docsUpkeepAddendum(
+              project.config.docs.file,
+              await this.reposIgnoring(project, project.config.docs.file),
+            )
+          : '');
+      if (upkeep)
+        await context.log(
+          'info',
+          `В этой итерации агент сверит ${project.config.docs.file} с кодом`,
+        );
       const logPath = this.deps.files.iterationLogPath(project, number, '');
-      if ((await this.deps.sessions.run(context, { iteration, profile, prompt, logPath })) === 'stopped') {
+      if (
+        (await this.deps.sessions.run(context, { iteration, profile, prompt, logPath, heads })) ===
+        'stopped'
+      ) {
         return this.interruptWhileWaiting(context, iteration);
       }
 
       let result = await this.verify(context, heads);
-      for (let attempt = 1; result.reason && attempt <= project.config.loop.fixAttempts; attempt += 1) {
+      for (
+        let attempt = 1;
+        result.reason && attempt <= project.config.loop.fixAttempts;
+        attempt += 1
+      ) {
         // Красная проверка сначала чинится короткой сессией по тексту ошибки: это дешевле, чем делать задачу заново
         iteration.recordFixAttempt();
         await context.saveIteration(iteration);
         context.run.enter('fixing');
         context.publishStatus();
-        await context.log('warn', `Проверка красная, починка ${attempt}: ${firstLine(result.reason)}`);
+        await context.log(
+          'warn',
+          `Проверка красная, починка ${attempt}: ${firstLine(result.reason)}`,
+        );
         const fixTemplate = (await this.deps.files.read(project, 'fixPrompt')).content;
         const fixPrompt = `${this.deps.prompts.render(fixTemplate, project)}\n\`\`\`\n${result.reason}\n\`\`\`\n`;
         const fixProfile = this.deps.profiles.select(project.config, backlogBefore, 'fix');
         const fixLog = this.deps.files.iterationLogPath(project, number, `-fix${attempt}`);
-        if ((await this.deps.sessions.run(context, { iteration, profile: fixProfile, prompt: fixPrompt, logPath: fixLog })) === 'stopped') {
+        if (
+          (await this.deps.sessions.run(context, {
+            iteration,
+            profile: fixProfile,
+            prompt: fixPrompt,
+            logPath: fixLog,
+            heads,
+          })) === 'stopped'
+        ) {
           return this.interruptWhileWaiting(context, iteration);
         }
         result = await this.verify(context, heads);
@@ -126,7 +174,11 @@ export class IterationRunner {
 
       const backlogAfter = (await this.deps.files.read(project, 'backlog')).content;
       const decision = this.deps.outcomes.decide(
-        { failureReason: result.reason, committedRepos: result.committedRepos.length, backlogChanged: backlogAfter !== backlogBefore },
+        {
+          failureReason: result.reason,
+          committedRepos: result.committedRepos.length,
+          backlogChanged: backlogAfter !== backlogBefore,
+        },
         project.config.loop,
       );
       await this.settle(context, iteration, decision, result, heads, backlogBefore, profile.task);
@@ -157,7 +209,12 @@ export class IterationRunner {
 
   // Прерванная человеком итерация ничего не теряет: коммиты в ветке -failed-N, правки в stash, бэклог как до неё.
   // Неудачей не считается и паузы после себя не ставит
-  private async rollbackAborted(context: RunContext, iteration: Iteration, heads: RepoHead[], backlogBefore: string): Promise<void> {
+  private async rollbackAborted(
+    context: RunContext,
+    iteration: Iteration,
+    heads: RepoHead[],
+    backlogBefore: string,
+  ): Promise<void> {
     context.run.enter('rolling-back');
     context.publishStatus();
     const report = await this.deps.rollback.rollback(heads, context.run.branch, iteration.number);
@@ -169,33 +226,47 @@ export class IterationRunner {
       ...(report.failedBranch ? { failedBranch: report.failedBranch } : {}),
     });
     await context.saveIteration(iteration);
-    await context.log('warn', `Итерация ${iteration.number} прервана${context.run.stopRequested ? ', цикл останавливается' : ', цикл продолжается'}`);
+    await context.log(
+      'warn',
+      `Итерация ${iteration.number} прервана${context.run.stopRequested ? ', цикл останавливается' : ', цикл продолжается'}`,
+    );
   }
 
   // Указания для этой итерации: постоянные — всегда, для планирования — в сессии планирования, разовые — один раз.
   // Израсходованные (разовые и сработавшие для планирования) убираются из очереди
-  private async takeNotes(context: RunContext, planning: boolean): Promise<{ texts: string[]; consumed: AgentNote[] }> {
+  private async takeNotes(
+    context: RunContext,
+    planning: boolean,
+  ): Promise<{ texts: string[]; consumed: AgentNote[] }> {
     const all = await this.deps.files.readNotes(context.project);
-    const applies = (note: AgentNote): boolean => note.scope === 'always' || note.scope === 'next' || (note.scope === 'plan' && planning);
+    const applies = (note: AgentNote): boolean =>
+      note.scope === 'always' || note.scope === 'next' || (note.scope === 'plan' && planning);
     const used = all.filter(applies);
     if (used.length === 0) return { texts: [], consumed: [] };
-    const consumed = used.filter((note) => note.scope !== 'always');
+    const consumed = used.filter(note => note.scope !== 'always');
     if (consumed.length > 0) {
       await this.deps.files.writeNotes(
         context.project,
-        all.filter((note) => !consumed.includes(note)),
+        all.filter(note => !consumed.includes(note)),
       );
       context.publishNotes();
     }
     await context.log('info', `Указаний человека передано агенту: ${used.length}`);
-    return { texts: used.map((note) => note.text), consumed };
+    const texts = used.map(
+      note =>
+        note.text +
+        attachmentsText(
+          note.attachments.map(file => this.deps.files.attachmentPath(context.project, file)),
+        ),
+    );
+    return { texts, consumed };
   }
 
   // Прерванная человеком итерация не успела выполнить разовые указания: они возвращаются в очередь
   private async returnNotes(context: RunContext, consumed: AgentNote[]): Promise<void> {
     if (consumed.length === 0) return;
     const current = await this.deps.files.readNotes(context.project);
-    const missing = consumed.filter((note) => !current.some((entry) => entry.id === note.id));
+    const missing = consumed.filter(note => !current.some(entry => entry.id === note.id));
     if (missing.length === 0) return;
     await this.deps.files.writeNotes(context.project, [...missing, ...current]);
     context.publishNotes();
@@ -216,7 +287,11 @@ export class IterationRunner {
         const reason = result.reason ?? 'Проверка красная';
         context.run.enter('rolling-back');
         context.publishStatus();
-        const report = await this.deps.rollback.rollback(heads, context.run.branch, iteration.number);
+        const report = await this.deps.rollback.rollback(
+          heads,
+          context.run.branch,
+          iteration.number,
+        );
         for (const note of report.notes) await context.log('warn', note);
         await this.deps.files.write(project, 'backlog', backlogBefore);
         await this.deps.files.append(
@@ -225,13 +300,18 @@ export class IterationRunner {
           `## ${localStamp(new Date())} итерация ${iteration.number} откатена\nЗадача: ${task ?? 'планирование'}\n\`\`\`\n${reason}\n\`\`\`\n`,
         );
         context.publishFiles(['backlog', 'failures']);
-        iteration.finish('rolled-back', context.now(), { reason, ...(report.failedBranch ? { failedBranch: report.failedBranch } : {}) });
+        iteration.finish('rolled-back', context.now(), {
+          reason,
+          ...(report.failedBranch ? { failedBranch: report.failedBranch } : {}),
+        });
         await context.saveIteration(iteration);
         await context.log('error', `Откат: ${firstLine(reason)}`);
         await this.blockIfStuck(context, task);
         if (this.deps.settings.get().notifyOnFailure) {
-          this.deps.notifier.notify(`${project.name}: итерация ${iteration.number} откатена`, firstLine(reason), () =>
-            this.deps.openProject(project.id),
+          this.deps.notifier.notify(
+            `${project.name}: итерация ${iteration.number} откатена`,
+            firstLine(reason),
+            () => this.deps.openProject(project.id),
           );
         }
         return;
@@ -239,13 +319,18 @@ export class IterationRunner {
       case 'committed': {
         const commits = await this.collectCommits(result.committedRepos);
         // Планка храповиков опускается до нового уровня в репозиториях с коммитами
-        const repos = result.committedRepos.map((entry) => entry.repo);
-        await this.deps.verification.measureBaselines(project, repos, context.baselines, context.signal);
+        const repos = result.committedRepos.map(entry => entry.repo);
+        await this.deps.verification.measureBaselines(
+          project,
+          repos,
+          context.baselines,
+          context.signal,
+        );
         await this.reviewBacklog(context, iteration, backlogBefore);
         await this.archiveFinished(context);
         iteration.finish('committed', context.now(), { commits });
         await context.saveIteration(iteration);
-        await context.log('info', `Готово, коммиты в: ${repos.map((repo) => repo.name).join(', ')}`);
+        await context.log('info', `Готово, коммиты в: ${repos.map(repo => repo.name).join(', ')}`);
         return;
       }
       case 'backlog-updated':
@@ -256,7 +341,9 @@ export class IterationRunner {
         await context.log('info', 'Бэклог обновлён');
         return;
       case 'empty':
-        iteration.finish('empty', context.now(), { reason: 'Сессия не сделала коммитов и не изменила бэклог' });
+        iteration.finish('empty', context.now(), {
+          reason: 'Сессия не сделала коммитов и не изменила бэклог',
+        });
         await context.saveIteration(iteration);
         await context.log('warn', 'Итерация без результата');
         return;
@@ -267,38 +354,59 @@ export class IterationRunner {
   private async watchDuration(context: RunContext, number: number): Promise<() => void> {
     const project = context.project;
     const recent = await this.deps.iterations.list(project.id, 31, number);
-    const durations = recent.flatMap((record) =>
-      record.finishedAt && record.outcome !== 'interrupted' ? [new Date(record.finishedAt).getTime() - new Date(record.startedAt).getTime()] : [],
+    const durations = recent.flatMap(record =>
+      record.finishedAt && record.outcome !== 'interrupted'
+        ? [new Date(record.finishedAt).getTime() - new Date(record.startedAt).getTime()]
+        : [],
     );
-    const threshold = this.deps.durations.thresholdMs(durations, project.config.loop.durationAlertFactor);
+    const threshold = this.deps.durations.thresholdMs(
+      durations,
+      project.config.loop.durationAlertFactor,
+    );
     if (threshold === null) return () => undefined;
     const timer = setTimeout(() => {
       const text = `Итерация ${number} идёт ${Math.round(threshold / 60_000)} мин — заметно дольше обычного`;
       void context.log('warn', text);
-      this.deps.notifier.notify(`${project.name}: долгая итерация`, text, () => this.deps.openProject(project.id));
+      this.deps.notifier.notify(`${project.name}: долгая итерация`, text, () =>
+        this.deps.openProject(project.id),
+      );
     }, threshold);
     return () => clearTimeout(timer);
   }
 
   // Новые задачи итерации сверяются дешёвой моделью с фокусом, blocked.md и правилами человека.
   // Сбой проверки задачи не трогает: цикл не должен терять работу агента из-за проверяющего
-  private async reviewBacklog(context: RunContext, iteration: Iteration, backlogBefore: string): Promise<void> {
+  private async reviewBacklog(
+    context: RunContext,
+    iteration: Iteration,
+    backlogBefore: string,
+  ): Promise<void> {
     const project = context.project;
     const settings = project.config.loop.backlogReview;
     if (!settings.enabled) return;
     const backlog = (await this.deps.files.read(project, 'backlog')).content;
     const tasks = this.deps.backlogReview.newTasks(backlogBefore, backlog);
     if (tasks.length === 0) return;
-    const blocked = settings.checkBlocked ? (await this.deps.files.read(project, 'blocked')).content : '';
+    const blocked = settings.checkBlocked
+      ? (await this.deps.files.read(project, 'blocked')).content
+      : '';
     const focus = {
-      allowed: project.config.focus.map((kind) => TASK_FOCUS_LABELS[kind].prompt),
-      banned: TASK_FOCUS_KINDS.filter((kind) => !project.config.focus.includes(kind)).map((kind) => TASK_FOCUS_LABELS[kind].prompt),
+      allowed: project.config.focus.map(kind => TASK_FOCUS_LABELS[kind].prompt),
+      banned: TASK_FOCUS_KINDS.filter(kind => !project.config.focus.includes(kind)).map(
+        kind => TASK_FOCUS_LABELS[kind].prompt,
+      ),
     };
     if (!this.deps.backlogReview.hasRules(settings, focus.banned.length > 0, blocked)) return;
     const answer = await this.deps.completions
-      .complete(project.config, 'summary', { prompt: this.deps.backlogReview.prompt(tasks, settings, focus, blocked), cwd: project.rootDir })
+      .complete(project.config, 'summary', {
+        prompt: this.deps.backlogReview.prompt(tasks, settings, focus, blocked),
+        cwd: project.rootDir,
+      })
       .catch((error: unknown) => {
-        void context.log('warn', `Проверка бэклога не удалась: ${error instanceof Error ? error.message : String(error)}`);
+        void context.log(
+          'warn',
+          `Проверка бэклога не удалась: ${error instanceof Error ? error.message : String(error)}`,
+        );
         return null;
       });
     if (!answer) return;
@@ -306,31 +414,49 @@ export class IterationRunner {
     await context.saveIteration(iteration);
     const rejected = this.deps.backlogReview.parse(answer.text, tasks);
     if (rejected === null) {
-      await context.log('warn', 'Проверка бэклога вернула неразборчивый ответ: новые задачи оставлены как есть');
+      await context.log(
+        'warn',
+        'Проверка бэклога вернула неразборчивый ответ: новые задачи оставлены как есть',
+      );
       return;
     }
     if (rejected.length === 0) {
       await context.log('info', `Проверка бэклога: новые задачи (${tasks.length}) приняты`);
       return;
     }
-    for (const verdict of rejected) await context.log('warn', `Проверка бэклога отклонила «${verdict.task.title}»: ${verdict.reason}`);
+    for (const verdict of rejected)
+      await context.log(
+        'warn',
+        `Проверка бэклога отклонила «${verdict.task.title}»: ${verdict.reason}`,
+      );
     if (settings.action === 'block') {
-      await this.deps.files.write(project, 'backlog', this.deps.backlogReview.reject(backlog, rejected));
+      await this.deps.files.write(
+        project,
+        'backlog',
+        this.deps.backlogReview.reject(backlog, rejected),
+      );
       context.publishFiles(['backlog']);
     }
     const what = settings.action === 'block' ? 'перенесены в blocked.md' : 'оставлены в бэклоге';
-    this.deps.notifier.notify(`${project.name}: проверка бэклога`, `Отклонено задач: ${rejected.length}, ${what}`, () => this.deps.openProject(project.id));
+    this.deps.notifier.notify(
+      `${project.name}: проверка бэклога`,
+      `Отклонено задач: ${rejected.length}, ${what}`,
+      () => this.deps.openProject(project.id),
+    );
   }
 
   // Подозрительно дорогая итерация: запись в журнал и уведомление, цикл не останавливается
   private async watchCost(context: RunContext, iteration: Iteration): Promise<void> {
     const project = context.project;
     const recent = await this.deps.iterations.list(project.id, 31, iteration.number);
-    const costs = recent.map((record) => record.costUsd ?? 0);
-    if (!this.deps.costs.isExpensive(iteration.costUsd, costs, project.config.loop.costAlertFactor)) return;
+    const costs = recent.map(record => record.costUsd ?? 0);
+    if (!this.deps.costs.isExpensive(iteration.costUsd, costs, project.config.loop.costAlertFactor))
+      return;
     const text = `Итерация ${iteration.number} стоила $${iteration.costUsd.toFixed(2)} — заметно дороже обычного`;
     await context.log('warn', text);
-    this.deps.notifier.notify(`${project.name}: дорогая итерация`, text, () => this.deps.openProject(project.id));
+    this.deps.notifier.notify(`${project.name}: дорогая итерация`, text, () =>
+      this.deps.openProject(project.id),
+    );
   }
 
   // Задача, откатившаяся несколько раз подряд, блокируется: следующая итерация возьмёт другую
@@ -341,7 +467,11 @@ export class IterationRunner {
     const recent = await this.deps.iterations.list(project.id, limit, null);
     if (!this.deps.taskBlock.shouldBlock(task, recent, limit)) return;
     const backlog = (await this.deps.files.read(project, 'backlog')).content;
-    const marked = this.deps.taskBlock.markBlocked(backlog, task, `заблокировано циклом: ${limit} отката подряд, причины в failures.md`);
+    const marked = this.deps.taskBlock.markBlocked(
+      backlog,
+      task,
+      `заблокировано циклом: ${limit} отката подряд, причины в failures.md`,
+    );
     if (marked === backlog) return;
     await this.deps.files.write(project, 'backlog', marked);
     await this.archiveFinished(context);
@@ -369,22 +499,31 @@ export class IterationRunner {
     return result;
   }
 
-  private async interruptWhileWaiting(context: RunContext, iteration: Iteration): Promise<{ decision: null; costUsd: number }> {
+  private async interruptWhileWaiting(
+    context: RunContext,
+    iteration: Iteration,
+  ): Promise<{ decision: null; costUsd: number }> {
     const cause = context.run.stopReason ?? 'Цикл остановлен во время ожидания лимита';
-    iteration.finish('interrupted', context.now(), { reason: `${cause}. Незакоммиченные правки оставлены в рабочих папках` });
+    iteration.finish('interrupted', context.now(), {
+      reason: `${cause}. Незакоммиченные правки оставлены в рабочих папках`,
+    });
     await context.saveIteration(iteration);
     return { decision: null, costUsd: iteration.costUsd };
   }
 
   // Репозитории, где документ проекта в .gitignore: агенту нельзя его коммитить
   private async reposIgnoring(project: Project, file: string): Promise<string[]> {
-    const ignored = await Promise.all(project.config.repos.map(async (repo) => ((await this.deps.git.isIgnored(project.repoDir(repo), file)) ? repo.name : null)));
+    const ignored = await Promise.all(
+      project.config.repos.map(async repo =>
+        (await this.deps.git.isIgnored(project.repoDir(repo), file)) ? repo.name : null,
+      ),
+    );
     return ignored.filter((name): name is string => name !== null);
   }
 
   private async captureHeads(project: Project): Promise<RepoHead[]> {
     return Promise.all(
-      project.config.repos.map(async (repo) => {
+      project.config.repos.map(async repo => {
         const dir = project.repoDir(repo);
         return { repo, dir, head: await this.deps.git.head(dir) };
       }),
@@ -393,7 +532,12 @@ export class IterationRunner {
 
   private async collectCommits(repos: RepoHead[]): Promise<IterationCommit[]> {
     const lists = await Promise.all(
-      repos.map(async (entry) => (await this.deps.git.commitsSince(entry.dir, entry.head)).map((commit) => ({ ...commit, repo: entry.repo.name }))),
+      repos.map(async entry =>
+        (await this.deps.git.commitsSince(entry.dir, entry.head)).map(commit => ({
+          ...commit,
+          repo: entry.repo.name,
+        })),
+      ),
     );
     return lists.flat();
   }

@@ -1,9 +1,12 @@
-import type { ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Lightbulb, X } from 'lucide-react';
+import type { ReactNode } from 'react';
+
 import type { AppSettings } from '@shared/api';
+
 import { call } from '../lib/api';
 import { keys, useSettings } from '../lib/queries';
+
 import { IconButton } from './ui';
 
 // Подсказки первой настройки проекта. Закрытая подсказка запоминается в настройках приложения и больше
@@ -20,40 +23,64 @@ export const HINT_IDS = [
 ] as const;
 export type HintId = (typeof HINT_IDS)[number];
 
-function useHintDismissal(): { dismissed: (id: HintId) => boolean; dismiss: (ids: readonly HintId[]) => void; ready: boolean } {
+function useHintDismissal(): {
+  dismissed: (id: HintId) => boolean;
+  dismiss: (ids: readonly HintId[]) => void;
+  ready: boolean;
+} {
   const settings = useSettings();
   const client = useQueryClient();
   const hidden = settings.data?.dismissedHints ?? [];
   const dismiss = (ids: readonly HintId[]): void => {
     const current = client.getQueryData<AppSettings>(keys.settings);
     if (!current) return;
-    const next: AppSettings = { ...current, dismissedHints: [...new Set([...current.dismissedHints, ...ids])] };
+    const next: AppSettings = {
+      ...current,
+      dismissedHints: [...new Set([...current.dismissedHints, ...ids])],
+    };
     // Подсказка исчезает сразу; если запись не удалась, настройки перечитываются и она вернётся
     client.setQueryData(keys.settings, next);
-    void call('app.updateSettings', next).finally(() => void client.invalidateQueries({ queryKey: keys.settings }));
+    void call('app.updateSettings', next).finally(
+      () => void client.invalidateQueries({ queryKey: keys.settings }),
+    );
   };
-  return { dismissed: (id) => hidden.includes(id), dismiss, ready: settings.data !== undefined };
+  return { dismissed: id => hidden.includes(id), dismiss, ready: settings.data !== undefined };
 }
 
 export function Hint({ id, title, children }: { id: HintId; title: string; children: ReactNode }) {
   const { dismissed, dismiss, ready } = useHintDismissal();
   if (!ready || dismissed(id)) return null;
   return (
-    <aside aria-label={`Подсказка: ${title}`} className="relative flex gap-3 rounded-lg border border-ink/25 bg-ink-soft/40 py-3 pr-11 pl-4">
+    <aside
+      aria-label={`Подсказка: ${title}`}
+      className="relative flex gap-3 rounded-lg border border-ink/25 bg-ink-soft/40 py-3 pr-11 pl-4">
       <Lightbulb className="mt-0.5 size-4 shrink-0 text-ink" aria-hidden />
       <div className="flex min-w-0 flex-col gap-1">
         <p className="text-[13px] font-semibold text-text">{title}</p>
-        <div className="flex flex-col gap-1.5 text-[13px] leading-relaxed text-text-2">{children}</div>
+        <div className="flex flex-col gap-1.5 text-[13px] leading-relaxed text-text-2">
+          {children}
+        </div>
         <div className="mt-1 flex gap-4 text-[12.5px]">
-          <button type="button" className="font-medium text-ink hover:underline" onClick={() => dismiss([id])}>
+          <button
+            type="button"
+            className="font-medium text-ink hover:underline"
+            onClick={() => dismiss([id])}>
             Понятно
           </button>
-          <button type="button" className="text-text-3 hover:text-text-2" onClick={() => dismiss(HINT_IDS)}>
+          <button
+            type="button"
+            className="text-text-3 hover:text-text-2"
+            onClick={() => dismiss(HINT_IDS)}>
             Скрыть все подсказки
           </button>
         </div>
       </div>
-      <IconButton icon={X} label="Закрыть подсказку" className="absolute top-2 right-2 size-7" onClick={() => dismiss([id])} />
+      <IconButton
+        icon={X}
+        label="Закрыть подсказку"
+        className="absolute top-2 right-2 size-7"
+        onClick={() => dismiss([id])}
+      />
     </aside>
   );
 }
