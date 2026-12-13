@@ -72,7 +72,7 @@ export async function createApp(openProject: (projectId: string) => void) {
         .catch((error: unknown) => console.error('[report]', error));
     },
   });
-  report = createReportModule({ dataSource, projects, iterations, agents: loop.agents, clock });
+  report = createReportModule({ dataSource, projects, iterations, completions: loop.completions, clock });
   const legacy = createLegacyImportModule(projects, iterations);
 
   return { dataSource, environment, git, bus, settings, projects, iterations, loop, legacy, report };

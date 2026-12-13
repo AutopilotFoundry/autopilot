@@ -6,7 +6,7 @@ import { writeFileAtomic } from '../../../platform/files/atomic-write';
 import { DomainError } from '../../../shared/domain-error';
 import type { Clock } from '../../../shared/clock';
 import type { IterationRepositoryPort } from '../../iteration';
-import type { AgentRegistryPort } from '../../loop';
+import type { AgentCompletionService } from '../../loop';
 import type { ProjectService } from '../../project';
 import type { AnalyticsBuilder } from '../domain/analytics-builder';
 
@@ -22,7 +22,7 @@ export class InsightsService {
   public constructor(
     private readonly projects: ProjectService,
     private readonly iterations: IterationRepositoryPort,
-    private readonly agents: AgentRegistryPort,
+    private readonly completions: AgentCompletionService,
     private readonly analyticsBuilder: AnalyticsBuilder,
     private readonly clock: Clock,
   ) {}
@@ -57,10 +57,7 @@ export class InsightsService {
     if (current.content.trim().length < 2000) throw new DomainError('compact-small', 'Файл и так короткий: сжимать нечего');
     const backup = join(project.logsDir, `${key}-${this.clock.now().toISOString().replace(/[:.]/g, '-')}.md`);
     await writeFileAtomic(backup, current.content);
-    const profile = project.config.models.summary;
-    const result = await this.agents.runnerFor(project.config.agent).complete({
-      model: profile.model,
-      effort: profile.effort,
+    const result = await this.completions.complete(project.config, 'summary', {
       cwd: project.rootDir,
       prompt: `Ниже файл памяти автономного цикла разработки (${key === 'decisions' ? 'принятые решения' : 'разборы механик и обоснования задач'}).
 Сожми его: убери повторы, устаревшее и пересказ кода, объедини близкие записи. Сохрани каждое действующее решение, число,

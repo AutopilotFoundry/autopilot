@@ -2,7 +2,7 @@ import type { DataSource } from 'typeorm';
 
 import type { Clock } from '../../shared/clock';
 import type { IterationModule } from '../iteration';
-import type { AgentRegistryPort } from '../loop';
+import type { AgentCompletionService } from '../loop';
 import type { ProjectModule } from '../project';
 import { DigestService } from './application/digest.service';
 import { InsightsService } from './application/insights.service';
@@ -17,7 +17,7 @@ export interface ReportModuleDeps {
   dataSource: DataSource;
   projects: ProjectModule;
   iterations: IterationModule;
-  agents: AgentRegistryPort;
+  completions: AgentCompletionService;
   clock: Clock;
 }
 
@@ -27,13 +27,13 @@ export function createReportModule(deps: ReportModuleDeps) {
     deps.projects.files,
     deps.iterations.repository,
     new ReportStoreRepository(deps.dataSource),
-    deps.agents,
+    deps.completions,
     new ReportRangePolicy(),
     new ReportBuilder(),
     new ReportDigest(),
     deps.clock,
   );
-  const insights = new InsightsService(deps.projects.service, deps.iterations.repository, deps.agents, new AnalyticsBuilder(), deps.clock);
+  const insights = new InsightsService(deps.projects.service, deps.iterations.repository, deps.completions, new AnalyticsBuilder(), deps.clock);
   return { service, insights, digest: new DigestService(deps.projects.service, service) };
 }
 
