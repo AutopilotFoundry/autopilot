@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { ATTACHMENTS_DIR, attachmentsText } from '@shared/loop';
 import type { AgentNote, IterationCommit } from '@shared/loop';
 import { TASK_FOCUS_KINDS, TASK_FOCUS_LABELS } from '@shared/project-config';
 
@@ -24,6 +25,7 @@ import type { TaskBlockPolicy } from '../domain/polices/task-block.policy';
 import type { AgentCompletionService } from './agent-completion.service';
 import type { AgentSessionService } from './agent-session.service';
 import {
+  attachmentsAddendum,
   docsUpkeepAddendum,
   focusAddendum,
   notesAddendum,
@@ -115,6 +117,9 @@ export class IterationRunner {
         (requested === 'plan' ? PLAN_ONLY_ADDENDUM : '') +
         focusAddendum(project.config.focus) +
         notesAddendum(notes.texts) +
+        (backlogBefore.includes(`${ATTACHMENTS_DIR}/`)
+          ? attachmentsAddendum(project.rootDir)
+          : '') +
         (upkeep
           ? docsUpkeepAddendum(
               project.config.docs.file,
@@ -247,7 +252,14 @@ export class IterationRunner {
       context.publishNotes();
     }
     await context.log('info', `Указаний человека передано агенту: ${used.length}`);
-    return { texts: used.map(note => note.text), consumed };
+    const texts = used.map(
+      note =>
+        note.text +
+        attachmentsText(
+          note.attachments.map(file => this.deps.files.attachmentPath(context.project, file)),
+        ),
+    );
+    return { texts, consumed };
   }
 
   // Прерванная человеком итерация не успела выполнить разовые указания: они возвращаются в очередь

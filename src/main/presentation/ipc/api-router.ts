@@ -9,6 +9,8 @@ import type {
   TelegramLink,
 } from '@shared/api';
 import {
+  attachmentFileSchema,
+  attachmentsText,
   ITERATION_OUTCOMES,
   loopFileKeySchema,
   noteScopeSchema,
@@ -185,21 +187,42 @@ export class ApiRouter {
       },
       'loop.abortIteration': (input: unknown) =>
         loops.abortIteration(projectRef.parse(input).projectId),
-      'loop.steer': (input: unknown) => {
+      'loop.steer': async (input: unknown) => {
         const parsed = projectRef
           .extend({
             text: z.string().trim().min(1).max(4000),
             mode: z.enum(STEER_MODES).default('continue'),
+            attachments: z.array(attachmentFileSchema).max(20).default([]),
           })
           .parse(input);
-        return loops.steer(parsed.projectId, parsed.text, parsed.mode);
+        const paths = await projects.attachmentPaths(parsed.projectId, parsed.attachments);
+        return loops.steer(parsed.projectId, parsed.text + attachmentsText(paths), parsed.mode);
+      },
+      'attachments.save': async (input: unknown) => {
+        const parsed = projectRef
+          .extend({ name: z.string().trim().min(1).max(200), data: z.string().min(1) })
+          .parse(input);
+        return projects.saveAttachment(
+          parsed.projectId,
+          parsed.name,
+          Buffer.from(parsed.data, 'base64'),
+        );
+      },
+      'attachments.read': async (input: unknown) => {
+        const parsed = projectRef.extend({ file: attachmentFileSchema }).parse(input);
+        const data = await projects.readAttachment(parsed.projectId, parsed.file);
+        return { dataUrl: `data:${mimeOf(parsed.file)};base64,${data.toString('base64')}` };
       },
       'notes.list': async (input: unknown) => projects.listNotes(projectRef.parse(input).projectId),
       'notes.add': async (input: unknown) => {
         const parsed = projectRef
-          .extend({ text: z.string().trim().min(1).max(4000), scope: noteScopeSchema })
+          .extend({
+            text: z.string().trim().min(1).max(4000),
+            scope: noteScopeSchema,
+            attachments: z.array(attachmentFileSchema).max(20).default([]),
+          })
           .parse(input);
-        return projects.addNote(parsed.projectId, parsed.text, parsed.scope);
+        return projects.addNote(parsed.projectId, parsed.text, parsed.scope, parsed.attachments);
       },
       'notes.remove': async (input: unknown) => {
         const parsed = projectRef.extend({ noteId: z.string().min(1) }).parse(input);
@@ -378,4 +401,22 @@ export class ApiRouter {
 
 function isChannel(handlers: Handlers, channel: string): channel is ApiChannel {
   return Object.hasOwn(handlers, channel);
+}
+
+const MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  bmp: 'image/bmp',
+  svg: 'image/svg+xml',
+  pdf: 'application/pdf',
+  txt: 'text/plain',
+  md: 'text/markdown',
+  json: 'application/json',
+};
+
+function mimeOf(file: string): string {
+  return MIME[file.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream';
 }

@@ -1,10 +1,11 @@
 import { isAbsolute, join, relative, resolve } from 'node:path';
 
+import { LOOP_DIR_NAME } from '@shared/loop';
 import type { ProjectConfig, RepoConfig } from '@shared/project-config';
 
 import { DomainError } from '../../../shared/domain-error';
 
-export const LOOP_DIR_NAME = '.autopilot';
+export { LOOP_DIR_NAME };
 // Прежнее имя папки цикла: такие проекты переезжают в LOOP_DIR_NAME при первом обращении
 export const LEGACY_LOOP_DIR_NAME = '.ai-loop';
 

@@ -189,10 +189,19 @@ export interface ApiContract {
   'loop.planOnce': { input: { projectId: string; allowDirty: boolean }; output: LoopStatus };
   'loop.abortIteration': { input: { projectId: string }; output: LoopStatus };
   // Поправить агента на ходу: сессия останавливается и продолжается с указанием человека
-  'loop.steer': { input: { projectId: string; text: string; mode: SteerMode }; output: LoopStatus };
+  'loop.steer': {
+    input: { projectId: string; text: string; mode: SteerMode; attachments?: string[] };
+    output: LoopStatus;
+  };
+  // Вложение человека в .autopilot/attachments: данные base64, ответ — имя файла и ссылка от корня проекта
+  'attachments.save': {
+    input: { projectId: string; name: string; data: string };
+    output: { file: string; ref: string };
+  };
+  'attachments.read': { input: { projectId: string; file: string }; output: { dataUrl: string } };
   'notes.list': { input: { projectId: string }; output: AgentNote[] };
   'notes.add': {
-    input: { projectId: string; text: string; scope: NoteScope };
+    input: { projectId: string; text: string; scope: NoteScope; attachments?: string[] };
     output: AgentNote[];
   };
   'notes.remove': { input: { projectId: string; noteId: string }; output: AgentNote[] };

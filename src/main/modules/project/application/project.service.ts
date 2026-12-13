@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import type { CreateProjectInput, FolderInspection } from '@shared/api';
+import { attachmentRef, MAX_ATTACHMENT_BYTES } from '@shared/loop';
 import type { AgentNote, LoopFileKey, NoteScope } from '@shared/loop';
 import type { ProjectConfig } from '@shared/project-config';
 
@@ -121,15 +122,58 @@ export class ProjectService {
     return this.files.readNotes(await this.get(projectId));
   }
 
-  public async addNote(projectId: string, text: string, scope: NoteScope): Promise<AgentNote[]> {
+  public async addNote(
+    projectId: string,
+    text: string,
+    scope: NoteScope,
+    attachments: string[] = [],
+  ): Promise<AgentNote[]> {
     const project = await this.get(projectId);
+    await this.assertAttachments(project, attachments);
     const notes = [
       ...(await this.files.readNotes(project)),
-      { id: randomUUID(), text: text.trim(), scope, createdAt: new Date().toISOString() },
+      {
+        id: randomUUID(),
+        text: text.trim(),
+        scope,
+        createdAt: new Date().toISOString(),
+        attachments,
+      },
     ];
     await this.files.writeNotes(project, notes);
     this.bus.publish({ type: 'notes', projectId });
     return notes;
+  }
+
+  public async saveAttachment(
+    projectId: string,
+    name: string,
+    data: Buffer,
+  ): Promise<{ file: string; ref: string }> {
+    if (data.length === 0) throw new DomainError('attachment-empty', 'Файл пустой');
+    if (data.length > MAX_ATTACHMENT_BYTES)
+      throw new DomainError('attachment-too-big', 'Файл больше 25 МБ');
+    const file = await this.files.saveAttachment(await this.get(projectId), name, data);
+    return { file, ref: attachmentRef(file) };
+  }
+
+  public async readAttachment(projectId: string, file: string): Promise<Buffer> {
+    return this.files.readAttachment(await this.get(projectId), file);
+  }
+
+  // Абсолютные пути вложений: агент работает в своей папке, относительный путь он может не найти
+  public async attachmentPaths(projectId: string, files: string[]): Promise<string[]> {
+    const project = await this.get(projectId);
+    await this.assertAttachments(project, files);
+    return files.map(file => this.files.attachmentPath(project, file));
+  }
+
+  private async assertAttachments(project: Project, files: string[]): Promise<void> {
+    for (const file of files) {
+      await this.files.readAttachment(project, file).catch(() => {
+        throw new DomainError('attachment-missing', `Вложение ${file} не найдено`);
+      });
+    }
   }
 
   public async removeNote(projectId: string, noteId: string): Promise<AgentNote[]> {

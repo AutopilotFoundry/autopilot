@@ -1,8 +1,9 @@
+import { randomBytes } from 'node:crypto';
 import { appendFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 
-import { agentNoteSchema, LOOP_FILE_KEYS } from '@shared/loop';
+import { agentNoteSchema, ATTACHMENT_FILE, ATTACHMENTS_DIR, LOOP_FILE_KEYS } from '@shared/loop';
 import type { AgentEvent, AgentNote, LoopFileKey, LoopLogLine } from '@shared/loop';
 
 import { isMissingFile, writeFileAtomic } from '../../../../platform/files/atomic-write';
@@ -66,6 +67,30 @@ export class LoopFiles implements LoopFilesPort {
     if (!content) return;
     await mkdir(project.loopDir, { recursive: true });
     await appendFile(this.path(project, key), content, 'utf8');
+  }
+
+  public async saveAttachment(project: Project, name: string, data: Buffer): Promise<string> {
+    // Имя без путей и служебных символов; приставка делает его уникальным, расширение сохраняется
+    const safe =
+      name
+        .normalize('NFC')
+        .replace(/[^\w.\-а-яё]+/gi, '_')
+        .replace(/^[._]+/, '')
+        .slice(-120) || 'file';
+    const file = `${randomBytes(4).toString('hex')}-${safe}`;
+    if (!ATTACHMENT_FILE.test(file)) throw new Error(`Недопустимое имя вложения: ${name}`);
+    await mkdir(join(project.loopDir, ATTACHMENTS_DIR), { recursive: true });
+    await writeFile(this.attachmentPath(project, file), data, { flag: 'wx' });
+    return file;
+  }
+
+  public async readAttachment(project: Project, file: string): Promise<Buffer> {
+    if (!ATTACHMENT_FILE.test(file)) throw new Error(`Недопустимое имя вложения: ${file}`);
+    return readFile(this.attachmentPath(project, file));
+  }
+
+  public attachmentPath(project: Project, file: string): string {
+    return join(project.loopDir, ATTACHMENTS_DIR, file);
   }
 
   // Испорченный руками файл не роняет цикл: неразборчивые записи пропускаются
