@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 
-import type { ProjectConfig } from '@shared/project-config';
+import type { AgentSetup, ProjectConfig } from '@shared/project-config';
 
 import type { ProcessRunner } from '../../../../platform/process/process-runner';
 import { DomainError } from '../../../../shared/domain-error';
@@ -23,7 +23,7 @@ export class AgentRegistry implements AgentRegistryPort {
     this.codex = new CodexRunner(processes, () => settings.get().agentPaths.codex);
   }
 
-  public runnerFor(agent: ProjectConfig['agent']): AgentRunnerPort {
+  public runnerFor(agent: Pick<AgentSetup, 'provider' | 'custom'>): AgentRunnerPort {
     switch (agent.provider) {
       case 'claude':
         return this.claude;
@@ -33,10 +33,6 @@ export class AgentRegistry implements AgentRegistryPort {
         if (!agent.custom) throw new DomainError('agent-custom-missing', 'Для своего агента не указана команда');
         return new CustomRunner(this.processes, agent.custom);
     }
-  }
-
-  public builtIn(provider: 'claude' | 'codex'): AgentRunnerPort {
-    return provider === 'claude' ? this.claude : this.codex;
   }
 
   public binaryName(agent: ProjectConfig['agent']): string {

@@ -131,7 +131,7 @@ export class LegacyImportService {
       agent: {
         provider: 'claude',
         custom: null,
-        fallback: null,
+        fallbacks: [],
         env: script.env,
         extraArgs: [],
       },

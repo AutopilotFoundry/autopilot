@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
-import { FolderPlus, Plus, Trash2 } from 'lucide-react';
-import { AGENT_PROVIDERS, EFFORTS, isValidPattern, MODEL_PROFILE_KEYS, TASK_FOCUS_KINDS, TASK_FOCUS_LABELS } from '@shared/project-config';
-import type { AgentProvider, Check, CheckKind, Effort, LoopSettings, ModelProfileKey, ProjectConfig, RepoConfig, TagRule, TaskFocusKind, BacklogReviewSettings } from '@shared/project-config';
+import { ArrowDown, ArrowUp, FolderPlus, Plus, Trash2 } from 'lucide-react';
+import { AGENT_PROVIDERS, agentChain, EFFORTS, LIMIT_RETURN_MODES, isValidPattern, MODEL_PROFILE_KEYS, primaryAgent, TASK_FOCUS_KINDS, TASK_FOCUS_LABELS } from '@shared/project-config';
+import type { AgentProvider, Check, CheckKind, CustomAgent, Effort, FallbackAgent, LoopSettings, ModelProfile, ModelProfileKey, ModelProfiles, ProjectConfig, RepoConfig, TagRule, TaskFocusKind, BacklogReviewSettings } from '@shared/project-config';
 import { call } from '../lib/api';
 import { Button, Field, IconButton, Input, Select, Switch, Textarea } from './ui';
 
@@ -29,7 +29,7 @@ export const AGENT_TEXT: Record<AgentProvider, { name: string; about: string }> 
 };
 
 // Модели по умолчанию при смене агента: у каждого свои имена
-const DEFAULT_MODELS_BY_AGENT: Record<Exclude<AgentProvider, 'custom'>, ProjectConfig['models']> = {
+const DEFAULT_MODELS_BY_AGENT: Record<Exclude<AgentProvider, 'custom'>, ModelProfiles> = {
   claude: {
     task: { model: 'opus', effort: 'low' },
     simple: { model: 'sonnet', effort: 'medium' },
@@ -47,63 +47,170 @@ const DEFAULT_MODELS_BY_AGENT: Record<Exclude<AgentProvider, 'custom'>, ProjectC
 };
 
 // Модели по умолчанию для агента; у своего CLI их нет — остаются текущие
-export function defaultModelsFor(provider: AgentProvider, current: ProjectConfig['models']): ProjectConfig['models'] {
+export function defaultModelsFor(provider: AgentProvider, current: ModelProfiles): ModelProfiles {
   return provider === 'custom' ? current : DEFAULT_MODELS_BY_AGENT[provider];
 }
 
-// Запасной агент: при лимите основного сессия сразу продолжается им, а не ждёт сброса
-function FallbackPicker({ config, patch }: { config: ProjectConfig; patch: Patch }) {
+// Свой CLI: команда и аргументы с подстановками; общий для основного и запасных агентов
+function CustomAgentFields({ custom, onChange }: { custom: CustomAgent; onChange: (custom: CustomAgent) => void }) {
   const id = useId();
-  const fallback = config.agent.fallback;
-  const options = (['claude', 'codex'] as const).filter((provider) => provider !== config.agent.provider);
-  const setFallback = (next: ProjectConfig['agent']['fallback']): void => patch((current) => ({ ...current, agent: { ...current.agent, fallback: next } }));
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-4">
-      <Switch
-        id={`${id}-fallback`}
-        checked={fallback !== null}
-        onChange={(on) => setFallback(on ? { provider: options[0] ?? 'codex', ...(DEFAULT_MODELS_BY_AGENT[options[0] ?? 'codex'].task) } : null)}
-        label="Запасной агент при лимите"
-        description="Кончилась подписка основного — сессия продолжается запасным, пока лимит не сбросится"
-      />
-      {fallback ? (
-        <div className="grid grid-cols-[160px_minmax(0,1fr)_160px] gap-3">
-          <Select aria-label="Запасной агент" value={fallback.provider} onChange={(event) => {
-            const provider = event.target.value === 'claude' ? 'claude' : 'codex';
-            setFallback({ provider, ...DEFAULT_MODELS_BY_AGENT[provider].task });
-          }}>
-            {(['claude', 'codex'] as const).map((provider) => (
-              <option key={provider} value={provider}>
-                {AGENT_TEXT[provider].name}
-              </option>
-            ))}
-          </Select>
-          <Input aria-label="Модель запасного агента" className="font-mono text-[13px]" value={fallback.model} onChange={(event) => setFallback({ ...fallback, model: event.target.value })} />
-          <Select aria-label="Усилие запасного агента" value={fallback.effort} onChange={(event) => {
-            const effort = event.target.value;
-            if (isEffort(effort)) setFallback({ ...fallback, effort });
-          }}>
-            {EFFORTS.map((effort) => (
-              <option key={effort} value={effort}>
-                {EFFORT_TEXT[effort]}
-              </option>
-            ))}
-          </Select>
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] gap-3">
+      <Field label="Команда" htmlFor={`${id}-command`} hint="Имя в PATH или полный путь">
+        <Input id={`${id}-command`} className="font-mono text-[13px]" value={custom.command} placeholder="aider" onChange={(event) => onChange({ ...custom, command: event.target.value })} />
+      </Field>
+      <Field label="Аргументы" htmlFor={`${id}-args`} hint="Через пробел; подстановки {model}, {effort}, {cwd}. Промпт придёт на stdin">
+        <Input
+          id={`${id}-args`}
+          className="font-mono text-[13px]"
+          value={custom.args.join(' ')}
+          placeholder="--model {model} --yes"
+          onChange={(event) => onChange({ ...custom, args: event.target.value.split(/\s+/).filter(Boolean) })}
+        />
+      </Field>
+    </div>
+  );
+}
+
+const NEW_CUSTOM_AGENT: CustomAgent = { command: '', args: ['{model}'] };
+
+// Запасной агент на месте основного и наоборот: каждый уносит свои модели, команду и аргументы
+function swapWithPrimary(config: ProjectConfig, index: number): ProjectConfig {
+  const fallback = config.agent.fallbacks[index];
+  if (!fallback) return config;
+  const primary = primaryAgent(config);
+  return {
+    ...config,
+    models: fallback.models,
+    docs: { ...config.docs, file: docsFileFor(fallback.provider, config.docs.file) },
+    agent: {
+      ...config.agent,
+      provider: fallback.provider,
+      custom: fallback.custom ?? config.agent.custom,
+      extraArgs: fallback.extraArgs,
+      fallbacks: config.agent.fallbacks.map((item, position) => (position === index ? { ...primary, custom: primary.provider === 'custom' ? primary.custom : null } : item)),
+    },
+  };
+}
+
+// Встроенный CLI в очереди один раз; своих CLI с разными командами может быть несколько
+function providerTaken(config: ProjectConfig, provider: AgentProvider, except: number): boolean {
+  if (provider === 'custom') return false;
+  return provider === config.agent.provider || config.agent.fallbacks.some((item, position) => position !== except && item.provider === provider);
+}
+
+function freshFallback(provider: AgentProvider, current: ModelProfiles): FallbackAgent {
+  return { provider, custom: provider === 'custom' ? NEW_CUSTOM_AGENT : null, models: defaultModelsFor(provider, current), extraArgs: [] };
+}
+
+// Очередь запасных агентов: при лимите сессия сразу переходит к следующему агенту без лимита, а не ждёт сброса
+function FallbackQueue({ config, patch }: { config: ProjectConfig; patch: Patch }) {
+  const fallbacks = config.agent.fallbacks;
+  const setFallbacks = (change: (fallbacks: FallbackAgent[]) => FallbackAgent[]): void =>
+    patch((current) => ({ ...current, agent: { ...current.agent, fallbacks: change(current.agent.fallbacks) } }));
+  const update = (index: number, next: FallbackAgent): void => setFallbacks((items) => items.map((item, position) => (position === index ? next : item)));
+  const move = (index: number, by: number): void =>
+    setFallbacks((items) => {
+      const target = index + by;
+      const moved = items[index];
+      const other = items[target];
+      if (!moved || !other) return items;
+      return items.map((item, position) => (position === index ? other : position === target ? moved : item));
+    });
+  const add = (): void => {
+    const provider = AGENT_PROVIDERS.find((option) => !providerTaken(config, option, -1)) ?? 'custom';
+    setFallbacks((items) => [...items, freshFallback(provider, config.models)]);
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      <div>
+        <p className="text-[13.5px] font-medium">Запасные агенты при лимите</p>
+        <p className="text-[12.5px] text-text-3">Кончилась подписка — сессия продолжается следующим агентом очереди с моделью того же профиля, пока лимит не сбросится</p>
+      </div>
+      {fallbacks.map((fallback, index) => (
+        <div key={index} className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-4">
+          <div className="flex items-center gap-3">
+            <span className="w-24 text-[13px] font-medium text-text-2">Запасной {index + 1}</span>
+            <Select
+              aria-label={`Запасной агент ${index + 1}`}
+              className="max-w-[200px]"
+              value={fallback.provider}
+              onChange={(event) => {
+                const provider = AGENT_PROVIDERS.find((option) => option === event.target.value);
+                if (provider) update(index, freshFallback(provider, fallback.models));
+              }}
+            >
+              {AGENT_PROVIDERS.filter((provider) => provider === fallback.provider || !providerTaken(config, provider, index)).map((provider) => (
+                <option key={provider} value={provider}>
+                  {AGENT_TEXT[provider].name}
+                </option>
+              ))}
+            </Select>
+            <div className="ml-auto flex items-center gap-1">
+              <Button size="sm" variant="ghost" onClick={() => patch((current) => swapWithPrimary(current, index))}>
+                Сделать основным
+              </Button>
+              <IconButton icon={ArrowUp} label="Раньше в очереди" disabled={index === 0} onClick={() => move(index, -1)} />
+              <IconButton icon={ArrowDown} label="Позже в очереди" disabled={index === fallbacks.length - 1} onClick={() => move(index, 1)} />
+              <IconButton icon={Trash2} label={`Убрать запасного ${index + 1}`} className="hover:text-fail" onClick={() => setFallbacks((items) => items.filter((_, position) => position !== index))} />
+            </div>
+          </div>
+          {fallback.provider === 'custom' ? <CustomAgentFields custom={fallback.custom ?? NEW_CUSTOM_AGENT} onChange={(custom) => update(index, { ...fallback, custom })} /> : null}
+          <ModelRows provider={fallback.provider} models={fallback.models} onChange={(models) => update(index, { ...fallback, models })} compact />
+          <Field label="Дополнительные аргументы" hint="Через пробел, только этому агенту: флаги одного CLI другой не поймёт">
+            <Input
+              aria-label={`Аргументы запасного ${index + 1}`}
+              className="font-mono text-[13px]"
+              value={fallback.extraArgs.join(' ')}
+              onChange={(event) => update(index, { ...fallback, extraArgs: event.target.value.split(/\s+/).filter(Boolean) })}
+            />
+          </Field>
         </div>
+      ))}
+      <Button size="sm" variant="ghost" icon={Plus} className="self-start" onClick={add}>
+        Добавить запасного агента
+      </Button>
+      {fallbacks.length > 0 ? (
+        <Field label="Возврат к агенту после лимита" hint="Что делать с агентом, который упёрся в лимит, пока работу ведёт следующий">
+          <Select
+            aria-label="Возврат к агенту после лимита"
+            className="max-w-[420px]"
+            value={config.loop.limitReturn}
+            onChange={(event) => {
+              const mode = LIMIT_RETURN_MODES.find((option) => option === event.target.value);
+              if (mode) patch((current) => ({ ...current, loop: { ...current.loop, limitReturn: mode } }));
+            }}
+          >
+            <option value="probe">Пробовать снова каждые {config.loop.limitProbeMin} мин</option>
+            <option value="stay">Не возвращаться до конца запуска</option>
+          </Select>
+        </Field>
       ) : null}
     </div>
   );
 }
 
+// Файл документа, который агент читает сам: CLAUDE.md у Claude Code, AGENTS.md у Codex. Свой файл человека не трогаем
+const AGENT_DOCS_FILES = ['CLAUDE.md', 'AGENTS.md'];
+function docsFileFor(provider: AgentProvider, current: string): string {
+  if (!AGENT_DOCS_FILES.includes(current) || provider === 'custom') return current;
+  return provider === 'claude' ? 'CLAUDE.md' : 'AGENTS.md';
+}
+
 export function AgentPicker({ config, patch }: { config: ProjectConfig; patch: Patch }) {
-  const id = useId();
-  const custom = config.agent.custom ?? { command: '', args: ['{model}'] };
+  // Агент, уже стоящий в очереди запасных, меняется местами с основным и уносит свои модели
   const choose = (provider: AgentProvider): void =>
-    patch((current) => ({
-      ...current,
-      models: provider === 'custom' ? current.models : DEFAULT_MODELS_BY_AGENT[provider],
-      agent: { ...current.agent, provider, custom: provider === 'custom' ? (current.agent.custom ?? custom) : current.agent.custom },
-    }));
+    patch((current) => {
+      if (current.agent.provider === provider) return current;
+      const queued = provider === 'custom' ? -1 : current.agent.fallbacks.findIndex((item) => item.provider === provider);
+      if (queued >= 0) return swapWithPrimary(current, queued);
+      return {
+        ...current,
+        models: defaultModelsFor(provider, current.models),
+        docs: { ...current.docs, file: docsFileFor(provider, current.docs.file) },
+        agent: { ...current.agent, provider, custom: provider === 'custom' ? (current.agent.custom ?? NEW_CUSTOM_AGENT) : current.agent.custom },
+      };
+    });
   return (
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Агент">
@@ -121,31 +228,13 @@ export function AgentPicker({ config, patch }: { config: ProjectConfig; patch: P
           </button>
         ))}
       </div>
-      <FallbackPicker config={config} patch={patch} />
       {config.agent.provider === 'custom' ? (
-        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] gap-3">
-          <Field label="Команда" htmlFor={`${id}-command`} hint="Имя в PATH или полный путь">
-            <Input
-              id={`${id}-command`}
-              className="font-mono text-[13px]"
-              value={custom.command}
-              placeholder="aider"
-              onChange={(event) => patch((current) => ({ ...current, agent: { ...current.agent, custom: { ...custom, command: event.target.value } } }))}
-            />
-          </Field>
-          <Field label="Аргументы" htmlFor={`${id}-args`} hint="Через пробел; подстановки {model}, {effort}, {cwd}. Промпт придёт на stdin">
-            <Input
-              id={`${id}-args`}
-              className="font-mono text-[13px]"
-              value={custom.args.join(' ')}
-              placeholder="--model {model} --yes"
-              onChange={(event) =>
-                patch((current) => ({ ...current, agent: { ...current.agent, custom: { ...custom, args: event.target.value.split(/\s+/).filter(Boolean) } } }))
-              }
-            />
-          </Field>
-        </div>
+        <CustomAgentFields
+          custom={config.agent.custom ?? NEW_CUSTOM_AGENT}
+          onChange={(custom) => patch((current) => ({ ...current, agent: { ...current.agent, custom } }))}
+        />
       ) : null}
+      <FallbackQueue config={config} patch={patch} />
     </div>
   );
 }
@@ -350,46 +439,66 @@ function CheckRow({ check, onChange, onRemove }: { check: Check; onChange: (chec
   );
 }
 
-export function ModelsEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
+// У Codex нет усилия выше high: лишние уровни он свёл бы к high, поэтому их нет и в списке
+const EFFORTS_BY_AGENT: Record<AgentProvider, readonly Effort[]> = { claude: EFFORTS, codex: ['low', 'medium', 'high'], custom: EFFORTS };
+
+// Модели по профилям одного агента: основного или запасного
+function ModelRows({ provider, models, onChange, compact = false }: { provider: AgentProvider; models: ModelProfiles; onChange: (models: ModelProfiles) => void; compact?: boolean }) {
   const id = useId();
+  const set = (key: ModelProfileKey, profile: ModelProfile): void => onChange({ ...models, [key]: profile });
   return (
-    <div className="flex flex-col gap-3">
+    <div className={compact ? 'flex flex-col gap-1.5' : 'flex flex-col gap-3'}>
       <datalist id={`${id}-models`}>
-        {MODEL_SUGGESTIONS[config.agent.provider].map((model) => (
+        {MODEL_SUGGESTIONS[provider].map((model) => (
           <option key={model} value={model} />
         ))}
       </datalist>
-      {MODEL_PROFILE_KEYS.map((key) => (
-        <div key={key} className="grid grid-cols-[minmax(0,1fr)_200px_170px] items-center gap-3 rounded-lg border border-line bg-raised px-4 py-3">
-          <div>
-            <p className="text-[13.5px] font-medium">{PROFILE_TEXT[key].name}</p>
-            <p className="text-[12.5px] text-text-3">{PROFILE_TEXT[key].about}</p>
-          </div>
-          <Input
-            aria-label={`Модель: ${PROFILE_TEXT[key].name}`}
-            list={`${id}-models`}
-            className="font-mono text-[13px]"
-            value={config.models[key].model}
-            onChange={(event) => patch((current) => ({ ...current, models: { ...current.models, [key]: { ...current.models[key], model: event.target.value } } }))}
-          />
-          <Select
-            aria-label={`Усилие: ${PROFILE_TEXT[key].name}`}
-            value={config.models[key].effort}
-            onChange={(event) => {
-              const effort = event.target.value;
-              if (isEffort(effort)) patch((current) => ({ ...current, models: { ...current.models, [key]: { ...current.models[key], effort } } }));
-            }}
+      {MODEL_PROFILE_KEYS.map((key) => {
+        const efforts = EFFORTS_BY_AGENT[provider].includes(models[key].effort) ? EFFORTS_BY_AGENT[provider] : [...EFFORTS_BY_AGENT[provider], models[key].effort];
+        return (
+          <div
+            key={key}
+            className={
+              compact
+                ? 'grid grid-cols-[minmax(0,1fr)_200px_170px] items-center gap-3'
+                : 'grid grid-cols-[minmax(0,1fr)_200px_170px] items-center gap-3 rounded-lg border border-line bg-raised px-4 py-3'
+            }
           >
-            {EFFORTS.map((effort) => (
-              <option key={effort} value={effort}>
-                {EFFORT_TEXT[effort]}
-              </option>
-            ))}
-          </Select>
-        </div>
-      ))}
+            <div>
+              <p className={compact ? 'text-[13px] text-text-2' : 'text-[13.5px] font-medium'}>{PROFILE_TEXT[key].name}</p>
+              {compact ? null : <p className="text-[12.5px] text-text-3">{PROFILE_TEXT[key].about}</p>}
+            </div>
+            <Input
+              aria-label={`Модель: ${PROFILE_TEXT[key].name}`}
+              list={`${id}-models`}
+              className="font-mono text-[13px]"
+              value={models[key].model}
+              onChange={(event) => set(key, { ...models[key], model: event.target.value })}
+            />
+            <Select
+              aria-label={`Усилие: ${PROFILE_TEXT[key].name}`}
+              value={models[key].effort}
+              onChange={(event) => {
+                const effort = event.target.value;
+                if (isEffort(effort)) set(key, { ...models[key], effort });
+              }}
+            >
+              {efforts.map((effort) => (
+                <option key={effort} value={effort}>
+                  {EFFORT_TEXT[effort]}
+                </option>
+              ))}
+            </Select>
+          </div>
+        );
+      })}
     </div>
   );
+}
+
+// Модели основного агента; у запасных свои — в очереди на шаге агента
+export function ModelsEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
+  return <ModelRows provider={config.agent.provider} models={config.models} onChange={(models) => patch((current) => ({ ...current, models }))} />;
 }
 
 export function TagRulesEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
@@ -416,7 +525,7 @@ export function TagRulesEditor({ config, patch }: { config: ProjectConfig; patch
           </Select>
           <label className="flex items-center gap-2 text-[13px] text-text-2">
             <input type="checkbox" className="size-4 accent-[var(--ink)]" checked={rule.chrome} onChange={(event) => update(index, { ...rule, chrome: event.target.checked })} />
-            браузер{config.agent.provider === 'claude' ? '' : ' (только Claude)'}
+            браузер{agentChain(config).every((agent) => agent.provider === 'claude') ? '' : ' (только у Claude)'}
           </label>
           <IconButton icon={Trash2} label={`Убрать метку ${rule.tag}`} className="hover:text-fail" onClick={() => patch((current) => ({ ...current, tagRules: current.tagRules.filter((_, i) => i !== index) }))} />
         </div>
@@ -550,8 +659,8 @@ export function LimitsEditor({ config, patch }: { config: ProjectConfig; patch: 
           onChange={(value) => set('stopOnLimit', value)}
           label="Останавливаться при лимите подписки"
           description={
-            config.agent.fallback
-              ? 'Когда лимит кончится и у запасного агента, цикл завершит запуск, а не будет ждать сброса. Незакоммиченные правки останутся в рабочих папках'
+            config.agent.fallbacks.length > 0
+              ? 'Когда лимит кончится у всех агентов очереди, цикл завершит запуск, а не будет ждать сброса. Незакоммиченные правки останутся в рабочих папках'
               : 'Цикл завершит запуск, а не будет ждать сброса. Незакоммиченные правки останутся в рабочих папках: при следующем запуске их можно довести или убрать в stash'
           }
         />

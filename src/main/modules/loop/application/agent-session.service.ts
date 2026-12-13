@@ -1,4 +1,6 @@
 import type { AgentEvent, LoopEvent } from '@shared/loop';
+import { agentChain } from '@shared/project-config';
+import type { AgentSetup } from '@shared/project-config';
 
 import type { Notifier } from '../../../platform/desktop/desktop';
 
@@ -37,42 +39,56 @@ export class AgentSessionService {
     private readonly openProject: (projectId: string) => void,
   ) {}
 
-  // Лимит основного агента: если задан запасной, сессия сразу повторяется им, и следующие сессии идут на него,
-  // пока не пройдёт интервал проверки лимита. Без запасного или при лимите у обоих — ожидание сброса,
-  // а с включённым stopOnLimit — остановка цикла: правки итерации остаются в рабочих папках
+  // Сессию ведёт первый агент очереди без лимита: основной, затем запасные по порядку. Лимит агента обрывает сессию,
+  // она сразу повторяется следующим, и следующие сессии обходят его: до интервала проверки лимита или, с limitReturn stay,
+  // до конца запуска.
+  // Лимит у всей очереди — ожидание сброса основного, а с включённым stopOnLimit — остановка цикла:
+  // правки итерации остаются в рабочих папках
   public async run(context: RunContext, request: SessionRequest): Promise<SessionOutcome> {
     for (;;) {
       const config = context.project.config;
-      const fallback = config.agent.fallback;
-      const onFallback = fallback !== null && context.primaryLimited();
-      const runner = onFallback && fallback ? this.agents.builtIn(fallback.provider) : this.agents.runnerFor(config.agent);
-      const model = onFallback && fallback ? fallback.model : request.profile.model;
-      const effort = onFallback && fallback ? fallback.effort : request.profile.effort;
-      request.iteration.workedBy(runner.label);
-      const transcript = await this.runOnce(context, request, runner, model, effort);
-      const limit = this.limits.detect(transcript);
-      if (!limit) return 'done';
-      if (fallback && !onFallback) {
-        context.markPrimaryLimited(config.loop.limitProbeMin * 60_000);
-        await context.log('warn', `Лимит ${runner.label}: ${limit}. Сессия продолжится запасным агентом (${fallback.provider}, ${fallback.model})`);
+      const chain = agentChain(config);
+      const index = chain.findIndex((_, position) => !context.agentLimited(position));
+      const setup = chain[index];
+      if (setup === undefined) {
+        if (!(await this.waitOrStop(context, request, 'всех агентов очереди'))) return 'stopped';
         continue;
       }
-      if (config.loop.stopOnLimit) {
-        context.run.requestStop(`Лимит подписки ${runner.label}: ${limit}`);
-        await context.log('warn', `Лимит подписки ${runner.label}: ${limit}. Цикл останавливается`);
-        return 'stopped';
+      // Запасной агент берёт модель того же профиля, что выбрали режим и метки задачи
+      const runner = this.agents.runnerFor(setup);
+      request.iteration.workedBy(runner.label);
+      const transcript = await this.runOnce(context, request, runner, setup);
+      const limit = this.limits.detect(transcript);
+      if (!limit) return 'done';
+      context.markAgentLimited(index, config.loop.limitReturn === 'stay' ? null : config.loop.limitProbeMin * 60_000);
+      const next = chain.slice(index + 1).find((_, offset) => !context.agentLimited(index + 1 + offset));
+      if (next) {
+        const { model, effort } = next.models[request.profile.profile];
+        await context.log('warn', `Лимит ${runner.label}: ${limit}. Сессия продолжится запасным агентом (${next.provider}, ${model}, ${effort})`);
+        continue;
       }
-      await context.log('warn', `Лимит подписки ${runner.label}: ${limit}. Жду сброса`);
-      if (!(await this.waitForLimitReset(context, request.profile.model))) return 'stopped';
-      context.clearPrimaryLimit();
-      await context.log('info', 'Лимит сброшен, продолжаю');
+      if (!(await this.waitOrStop(context, request, `${runner.label}: ${limit}`))) return 'stopped';
     }
+  }
+
+  // Лимит у всей очереди: остановка по stopOnLimit или ожидание сброса основного агента
+  private async waitOrStop(context: RunContext, request: SessionRequest, reason: string): Promise<boolean> {
+    if (context.project.config.loop.stopOnLimit) {
+      context.run.requestStop(`Лимит подписки ${reason}`);
+      await context.log('warn', `Лимит подписки ${reason}. Цикл останавливается`);
+      return false;
+    }
+    await context.log('warn', `Лимит подписки ${reason}. Жду сброса`);
+    if (!(await this.waitForLimitReset(context, request.profile.model))) return false;
+    context.clearAgentLimits();
+    await context.log('info', 'Лимит сброшен, продолжаю');
+    return true;
   }
 
   // Возвращает весь текст сессии: по нему узнаётся лимит подписки.
   // Поправка человека или запрещённая команда останавливают сессию, и она продолжается с указанием: у Claude —
   // той же сессией (--resume, контекст сохраняется), у агентов без продолжения — заново с указанием в конце промпта
-  private async runOnce(context: RunContext, { iteration, profile, prompt, logPath }: SessionRequest, runner: AgentRunnerPort, model: string, effort: string): Promise<string> {
+  private async runOnce(context: RunContext, { iteration, profile, prompt, logPath }: SessionRequest, runner: AgentRunnerPort, setup: AgentSetup): Promise<string> {
     const project = context.project;
     const config = project.config;
     const snapshot = await ProtectedFilesSnapshot.take(project);
@@ -81,6 +97,7 @@ export class AgentSessionService {
     let input = prompt;
     let resumeSessionId: string | null = null;
     let transcript = '';
+    const { model, effort } = setup.models[profile.profile];
     try {
       for (;;) {
         const signal = context.beginSession();
@@ -92,8 +109,8 @@ export class AgentSessionService {
           effort,
           chrome: profile.chrome,
           addDirs: config.repos.map((repo) => project.repoDir(repo)).filter((dir) => dir !== project.workDir),
-          env: this.sessionEnv(config),
-          extraArgs: config.agent.extraArgs,
+          env: this.sessionEnv(config, setup),
+          extraArgs: setup.extraArgs,
           maxBudgetUsd: config.loop.maxSessionCostUsd > 0 ? config.loop.maxSessionCostUsd : null,
           logPath,
           timeoutMs: config.loop.iterationTimeoutMin * 60_000,
@@ -137,9 +154,9 @@ export class AgentSessionService {
     }
   }
 
-  // Окно сжатия контекста — настройка Claude Code; другим агентам передаётся только окружение проекта
-  private sessionEnv(config: RunContext['project']['config']): Record<string, string> {
-    if (config.agent.provider !== 'claude') return { ...config.agent.env };
+  // Окно сжатия контекста — настройка Claude Code, основного или запасного; другим агентам передаётся только окружение проекта
+  private sessionEnv(config: RunContext['project']['config'], setup: AgentSetup): Record<string, string> {
+    if (setup.provider !== 'claude') return { ...config.agent.env };
     return { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(config.loop.autoCompactTokens), ...config.agent.env };
   }
 
