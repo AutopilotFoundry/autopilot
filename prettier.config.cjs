@@ -10,4 +10,6 @@ module.exports = {
     '^\\.\\./(.*)$',
     '^\\./(.*)$',
   ],
+  // Интерфейс на React: без jsx плагин сортировки импортов не разбирает .tsx
+  importOrderParserPlugins: [...core.importOrderParserPlugins, 'jsx'],
 };
