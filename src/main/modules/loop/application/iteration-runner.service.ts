@@ -30,6 +30,7 @@ import {
   focusAddendum,
   notesAddendum,
   PLAN_ONLY_ADDENDUM,
+  protectedPathsAddendum,
 } from './prompt-renderer';
 import type { PromptRenderer } from './prompt-renderer';
 import type { RollbackService } from './rollback.service';
@@ -116,6 +117,7 @@ export class IterationRunner {
         this.deps.prompts.render(template, project) +
         (requested === 'plan' ? PLAN_ONLY_ADDENDUM : '') +
         focusAddendum(project.config.focus) +
+        protectedPathsAddendum(project.config.protectedPaths) +
         notesAddendum(notes.texts) +
         (backlogBefore.includes(`${ATTACHMENTS_DIR}/`)
           ? attachmentsAddendum(project.rootDir)
@@ -150,7 +152,7 @@ export class IterationRunner {
           `Проверка красная, починка ${attempt}: ${firstLine(result.reason)}`,
         );
         const fixTemplate = (await this.deps.files.read(project, 'fixPrompt')).content;
-        const fixPrompt = `${this.deps.prompts.render(fixTemplate, project)}\n\`\`\`\n${result.reason}\n\`\`\`\n`;
+        const fixPrompt = `${this.deps.prompts.render(fixTemplate, project)}\n\`\`\`\n${result.reason}\n\`\`\`\n${protectedPathsAddendum(project.config.protectedPaths)}`;
         const fixProfile = this.deps.profiles.select(project.config, backlogBefore, 'fix');
         const fixLog = this.deps.files.iterationLogPath(project, number, `-fix${attempt}`);
         if (

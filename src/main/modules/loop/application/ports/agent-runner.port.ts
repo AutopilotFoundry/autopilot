@@ -10,6 +10,9 @@ export interface AgentSessionRequest {
   chrome: boolean;
   // Субагенты проекта с моделями этого агента; агент без них получает роли в промпте
   subagents: SessionSubagent[];
+  // Защищённые пути абсолютными шаблонами: агент с запретами инструментов (Claude) получает их заранее,
+  // остальных проверяет сторож после сессии
+  deniedPaths: { glob: string; read: boolean }[];
   addDirs: string[];
   env: Record<string, string>;
   extraArgs: string[];

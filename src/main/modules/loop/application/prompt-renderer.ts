@@ -5,6 +5,7 @@ import type {
   Check,
   DocsSettings,
   ProjectConfig,
+  ProtectedPath,
   SessionSubagent,
   TaskFocusKind,
 } from '@shared/project-config';
@@ -141,6 +142,23 @@ export function attachmentsAddendum(rootDir: string): string {
 
 Ссылки вида \`.autopilot/attachments/…\` в задачах бэклога считаются от корня проекта: ${rootDir}.
 Открой вложения своей задачи и учти их; картинки смотри инструментом чтения файлов.
+`;
+}
+
+// Запретные пути: что агенту нельзя менять или трогать вовсе. Сторож вернёт любую их правку после сессии
+export function protectedPathsAddendum(paths: ProtectedPath[]): string {
+  if (paths.length === 0) return '';
+  const lines = paths.map(
+    item => `- \`${item.pattern}\` — ${item.access === 'all' ? 'не читай и не меняй' : 'не меняй'}`,
+  );
+  return `
+
+## Запретные файлы
+
+Решение человека, в каждом репозитории (шаблон без слэша — в любой папке):
+${lines.join('\n')}
+Не обходи запрет ни инструментами, ни командами оболочки. Если задача требует такой правки — не делай её,
+опиши в analysis.md, что и почему нужно поменять, и продолжай остальное. Любая правка этих файлов будет отменена.
 `;
 }
 

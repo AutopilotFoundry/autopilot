@@ -45,6 +45,9 @@ export class ClaudeRunner implements AgentRunnerPort {
       ...tools,
       ...request.addDirs.flatMap(dir => ['--add-dir', dir]),
       ...(request.subagents.length > 0 ? ['--agents', agentsJson(request.subagents)] : []),
+      ...(request.deniedPaths.length > 0
+        ? ['--disallowedTools', ...deniedRules(request.deniedPaths)]
+        : []),
       ...request.extraArgs,
     ];
     return runCliSession(
@@ -121,6 +124,19 @@ function parseJson(text: string): unknown {
   } catch {
     return null;
   }
+}
+
+// Правила запрета Claude: //абсолютный/путь — от корня файловой системы
+function deniedRules(paths: { glob: string; read: boolean }[]): string[] {
+  return paths.flatMap(path => {
+    const target = `/${path.glob}`;
+    return [
+      `Edit(${target})`,
+      `Write(${target})`,
+      `NotebookEdit(${target})`,
+      ...(path.read ? [`Read(${target})`] : []),
+    ];
+  });
 }
 
 // Субагенты в формате --agents: имя → описание, инструкция, инструменты и модель (inherit — модель сессии)
