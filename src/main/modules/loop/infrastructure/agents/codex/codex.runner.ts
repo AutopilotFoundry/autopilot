@@ -1,0 +1,74 @@
+import type { ProcessRunner } from '../../../../../platform/process/process-runner';
+import type {
+  AgentRunnerPort,
+  AgentSessionRequest,
+  AgentSessionResult,
+  CompletionRequest,
+  CompletionResult,
+} from '../../../application/ports/agent-runner.port';
+import { runCliSession } from '../cli-session';
+import { CodexStreamParser } from './codex-stream.parser';
+
+// Усилие цикла в терминах Codex: у него нет уровня выше high
+const REASONING_EFFORT: Record<string, string> = { low: 'low', medium: 'medium', high: 'high', xhigh: 'high', max: 'high' };
+
+// OpenAI Codex CLI: `codex exec --json`, промпт на stdin (аргумент «-»), без песочницы и подтверждений —
+// цикл сам проверяет и откатывает работу
+export class CodexRunner implements AgentRunnerPort {
+  public readonly label = 'Codex';
+
+  public constructor(
+    private readonly processes: ProcessRunner,
+    private readonly binary: () => string,
+  ) {}
+
+  public run(request: AgentSessionRequest): Promise<AgentSessionResult> {
+    const args = [
+      'exec',
+      '--json',
+      '--model',
+      request.model,
+      '-c',
+      `model_reasoning_effort="${REASONING_EFFORT[request.effort] ?? 'medium'}"`,
+      '--dangerously-bypass-approvals-and-sandbox',
+      '--skip-git-repo-check',
+      '--cd',
+      request.cwd,
+      ...request.addDirs.flatMap((dir) => ['--add-dir', dir]),
+      ...request.extraArgs,
+      '-',
+    ];
+    return runCliSession(this.processes, { binary: this.binary(), args, input: request.prompt, parser: (emit) => new CodexStreamParser(emit) }, request);
+  }
+
+  public async probe(model: string, cwd: string): Promise<string> {
+    const result = await this.processes.run(this.binary(), ['exec', '--model', model, '--skip-git-repo-check', '-'], {
+      cwd,
+      input: 'Ответь одним словом: ok',
+      timeoutMs: 120_000,
+    });
+    return result.output;
+  }
+
+  // Только чтение и без подтверждений: агент отвечает текстом, последний ответ — в stdout
+  public async complete(request: CompletionRequest): Promise<CompletionResult> {
+    const args = [
+      'exec',
+      '--model',
+      request.model,
+      '-c',
+      `model_reasoning_effort="${REASONING_EFFORT[request.effort] ?? 'low'}"`,
+      '--sandbox',
+      'read-only',
+      '--skip-git-repo-check',
+      '-',
+    ];
+    const result = await this.processes.run(this.binary(), args, { cwd: request.cwd, input: request.prompt, timeoutMs: 180_000 });
+    return { text: result.output.trim(), costUsd: null };
+  }
+
+  public async version(): Promise<string | null> {
+    const result = await this.processes.run(this.binary(), ['--version'], { cwd: process.cwd(), timeoutMs: 15_000 });
+    return result.code === 0 ? result.output.trim() : null;
+  }
+}
