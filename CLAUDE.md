@@ -14,6 +14,7 @@ npm run build          # сборка main, preload и renderer в out/
 npm start              # запуск собранного (electron-vite preview)
 npm run typecheck      # tsc по tsconfig.node.json и tsconfig.web.json
 npm run lint           # eslint src --max-warnings 0
+npm run format         # prettier --write . (стиль из @saintleroyalle/core)
 npm run rebuild:native # пересборка better-sqlite3 под Electron (после смены версии Electron)
 npm run dist:mac       # dmg и zip (arm64, x64); dist:win — NSIS (x64, arm64); dist:linux — AppImage и deb
 npm run icons          # рендер иконок из resources/brand/*.svg (только macOS: qlmanage, sips)
@@ -21,6 +22,9 @@ bin/autopilot.mjs      # CLI: list, status, start, stop [--now|--revert], note [
 ```
 
 Готово — значит `npm run typecheck` и `npm run lint` чистые и `npm run build` проходит. Тестов нет.
+Конфиги prettier, eslint, commitlint, lint-staged и tsconfig base — из `@saintleroyalle/core`, поверх них правила
+проекта (strict, react-hooks, запрет приведений). husky: перед коммитом lint-staged (prettier и eslint по
+изменённым файлам), сообщение коммита проверяет commitlint.
 Снимки окна для проверки вёрстки: `AUTOPILOT_CAPTURE="файл.png#/маршрут[#ШxВ][#light];…" npx electron-vite preview --skipBuild`.
 Каждая система собирается на своей машине (нативный модуль SQLite): `.github/workflows/release.yml` собирает
 все три по тегу `v*`. Иконки — из `resources/brand`, результат рендера коммитится.
@@ -38,7 +42,12 @@ bin/autopilot.mjs      # CLI: list, status, start, stop [--now|--revert], note [
   - `loop` — цикл. Агенты — адаптеры в `infrastructure/agents` (claude, codex, custom) за портом
     `AgentRegistryPort`; каждый пишет лог сессии в общем формате событий (`agent-log.ts`). Промпт идёт на stdin.
     `ReviewService` — ревью итерации, которое цикл не ждёт: отметка, `git revert` при остановленном цикле или задача
-    агенту первой в бэклоге. Запасной агент (`agent.fallback`) подменяет основного при лимите (`AgentSessionService`).
+    агенту первой в бэклоге. Очередь запасных агентов (`agent.fallbacks`, у каждого свои модели по профилям)
+    подменяет агента при лимите (`AgentSessionService`); `loop.limitReturn` решает, пробовать ли вернуться к нему.
+    Метки задач меняют профиль всей очереди и, точечно, модель отдельного агента (`sessionModel`). Субагенты
+    проекта (`config.subagents`) Claude получает флагом `--agents`, агенты без своих субагентов — ролями в промпте.
+    Свои CLI можно завести библиотекой в настройках приложения (`customAgents`); агент, не найденный на машине,
+    в очередь не выбирается, и запуск проверяет всю очередь.
     Сам цикл: `LoopSupervisor` (движки по проектам, восстановление после падения), `LoopEngine` (запуск:
     ветка, лимиты, журнал), `IterationRunner` (сессия → проверка → починки → итог), `AgentSessionService`
     (лимит подписки, защита файлов цикла), `VerificationService`, `RollbackService`, политики в `domain/polices`.
@@ -55,7 +64,8 @@ bin/autopilot.mjs      # CLI: list, status, start, stop [--now|--revert], note [
   better-sqlite3, миграции в `platform/database/migrations`), уведомления и блокировка сна, атомарная запись.
 - `src/main/shared` — ядро: `DomainError`, `Clock`, `EventBus`.
 - `src/main/presentation` — IPC (`ApiRouter` проверяет каждый вход zod, `ProjectSummaryQuery` собирает сводку
-  для окна из трёх модулей), сокет CLI, окно, трей.
+  для окна из трёх модулей), сокет CLI, окно, трей, Telegram бот (`presentation/telegram`): одна живая панель,
+  карточка проекта, бэклог, указания, поправка с откатом, фото и файлы; решающие действия с подтверждением.
 - `src/main/app.ts` — корень композиции; `src/main/index.ts` — жизненный цикл Electron.
 - `src/preload` — мост `window.loop`: `invoke(канал, вход)` и `subscribe(событие)`, больше ничего.
 - `src/renderer` — React 18, TanStack Query (кэш правится событиями в `lib/events.ts`, без опроса) и Router
@@ -66,13 +76,18 @@ bin/autopilot.mjs      # CLI: list, status, start, stop [--now|--revert], note [
 - SQLite в userData (`autopilot.db`): проекты, итерации, журнал идущих запусков (`loop_runs`), настройки. Схема только
   миграциями TypeORM; колонки с явным типом (esbuild не пишет метаданные декораторов), имена snake_case.
 - Всё о проекте — в его папке `.autopilot/`: `config.json`, промпты, backlog/done/blocked/decisions/analysis/failures,
-  `logs/loop.jsonl`, `logs/iteration-NNN[-fixK].jsonl`. Папка скрыта от git через `.git/info/exclude`.
+  `logs/loop.jsonl`, `logs/iteration-NNN[-fixK].jsonl`, `attachments/` — картинки и файлы человека к указаниям,
+  поправкам и задачам (в бэклоге — ссылками `![имя](.autopilot/attachments/…)`). Папка скрыта от git через
+  `.git/info/exclude`.
+- История итераций в окне грузится страницами (`iterations.page`): фильтр по итогу и поиск выполняет база.
+  Длинные списки — `components/infinite-list.tsx`; границы панелей тянутся и сворачиваются (`components/resizable.tsx`).
 - Конфигурация и промпты перечитываются перед каждой итерацией. Их меняет только человек: правку агента сессия
   откатывает (`ProtectedFilesSnapshot`), правку через приложение принимает. Так же защищён `notes.json` — очередь
   указаний человека: `next` расходуется следующей итерацией, `plan` — сессией планирования, `always` действует до
   отмены; прерванная человеком итерация возвращает израсходованные.
 - Поправка на ходу (`loop.steer`): сессия агента обрывается (`RunContext.steer`) и продолжается с указанием — у
-  Claude той же сессией (`--resume`, id из события init), у остальных заново с указанием в конце промпта. Так же
+  Claude той же сессией (`--resume`, id из события init), у остальных заново с указанием в конце промпта. Режим
+  `revert` сначала откатывает правки итерации (коммиты — в ветку `-failed-N-steer-K`, остальное — в stash). Так же
   обрывается команда, попавшая под `loop.bannedCommands` (`CommandBanPolicy`).
 - Проверка бэклога (`loop.backlogReview`, выключена по умолчанию): после итерации с новыми задачами модель профиля
   «Отчёт» сверяет их с фокусом, хвостом blocked.md и правилами человека (`BacklogReviewPolicy`); отклонённые —
@@ -97,8 +112,8 @@ bin/autopilot.mjs      # CLI: list, status, start, stop [--now|--revert], note [
 
 ## Настройки
 
-Экран настроек проекта и приложения двухуровневый: «Основные» (режим работы, проект, агент, модели, лимиты и
-расписание, репозитории) и «Расширенные» (`?mode=advanced`: тонкая настройка цикла, метки, переменные промптов
+Экран настроек проекта и приложения двухуровневый: «Основные» (режим работы, проект, агент, модели, метки задач,
+субагенты, лимиты и расписание, репозитории) и «Расширенные» (`?mode=advanced`: тонкая настройка цикла, переменные промптов
 `config.variables`, окружение агента, копирование из другого проекта). Пресеты режима — `components/settings-extras.tsx`.
 Новая настройка конфигурации получает значение по умолчанию в zod-схеме, чтобы старые config.json читались.
 
