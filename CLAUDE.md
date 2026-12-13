@@ -80,7 +80,8 @@ bin/autopilot.mjs      # CLI: list, status, start, stop [--now|--revert], note [
   поправкам и задачам (в бэклоге — ссылками `![имя](.autopilot/attachments/…)`). Папка скрыта от git через
   `.git/info/exclude`.
 - История итераций в окне — пагинация (`iterations.page`, `components/pagination.tsx`): фильтр по итогу, поиск
-  и подсчёт выполняет база. Списки без страниц рисуются порциями (`components/infinite-list.tsx`); границы панелей тянутся и сворачиваются (`components/resizable.tsx`).
+  и подсчёт выполняет база. Списки без страниц рисуются порциями (`components/infinite-list.tsx`); границы панелей тянутся и сворачиваются (`components/resizable.tsx`). Журнал цикла — нижняя панель проекта
+  (`components/journal-dock.tsx`, ⌘J).
 - Конфигурация и промпты перечитываются перед каждой итерацией. Их меняет только человек: правку агента сессия
   откатывает (`ProtectedFilesSnapshot`), правку через приложение принимает. Так же защищён `notes.json` — очередь
   указаний человека: `next` расходуется следующей итерацией, `plan` — сессией планирования, `always` действует до
