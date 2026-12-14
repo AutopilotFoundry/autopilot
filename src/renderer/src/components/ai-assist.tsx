@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { ASSIST_FIELD_LABELS } from '@shared/assist';
 import type { AssistChoice, AssistField, AssistTarget } from '@shared/assist';
 import { agentChain, agentKey, EFFORTS } from '@shared/project-config';
-import type { Effort, ProjectConfig } from '@shared/project-config';
+import type { AgentSetup, Effort, ProjectConfig } from '@shared/project-config';
 
 import { call, errorText } from '../lib/api';
 
@@ -25,14 +25,17 @@ export function AssistCostNote() {
   );
 }
 
-// Выбор агента и модели для подсказки: по умолчанию основной агент проекта с моделью планирования
+// Модель подсказки по умолчанию: быстрая и дешёвая модель профиля «Отчёт» (у Claude — haiku) со средним усилием.
+// Пробежать по проекту и написать черновик ей по силам; сильнее можно выбрать в окне
+function assistModel(setup: AgentSetup): Omit<AssistChoice, 'agent'> {
+  return { model: setup.models.summary.model, effort: 'medium' };
+}
+
 export function defaultAssistChoice(config: ProjectConfig): AssistChoice {
   const primary = agentChain(config)[0];
-  return {
-    agent: primary ? agentKey(primary) : 'claude',
-    model: primary?.models.plan.model ?? 'sonnet',
-    effort: primary?.models.plan.effort ?? 'medium',
-  };
+  return primary
+    ? { agent: agentKey(primary), ...assistModel(primary) }
+    : { agent: 'claude', model: 'haiku', effort: 'medium' };
 }
 
 export function AssistChoiceFields({
@@ -54,12 +57,7 @@ export function AssistChoiceFields({
           value={choice.agent}
           onChange={event => {
             const setup = chain.find(item => agentKey(item) === event.target.value);
-            if (setup)
-              onChange({
-                agent: agentKey(setup),
-                model: setup.models.plan.model,
-                effort: setup.models.plan.effort,
-              });
+            if (setup) onChange({ agent: agentKey(setup), ...assistModel(setup) });
           }}>
           {chain.map((setup, index) => (
             <option key={agentKey(setup)} value={agentKey(setup)}>
@@ -69,7 +67,10 @@ export function AssistChoiceFields({
           ))}
         </Select>
       </Field>
-      <Field label="Модель" htmlFor={`${id}-model`}>
+      <Field
+        label="Модель"
+        hint="По умолчанию быстрая и дешёвая; для сложного проекта можно сильнее"
+        htmlFor={`${id}-model`}>
         <Input
           id={`${id}-model`}
           className="font-mono text-[13px]"
