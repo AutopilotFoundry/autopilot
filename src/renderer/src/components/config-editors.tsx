@@ -1399,6 +1399,8 @@ export function LimitsEditor({ config, patch }: { config: ProjectConfig; patch: 
                     key={day}
                     type="button"
                     aria-pressed={on}
+                    // Последний день не снимается: окно без дней никогда не откроется
+                    disabled={on && config.loop.schedule.days.length === 1}
                     onClick={() =>
                       set('schedule', {
                         ...config.loop.schedule,

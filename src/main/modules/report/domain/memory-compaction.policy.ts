@@ -19,9 +19,14 @@ export class MemoryCompactionPolicy {
   }
 
   public prompt(key: 'decisions' | 'analysis', head: string, budgetChars: number): string {
+    const limitWords = Math.max(Math.round(this.words(head) * (budgetChars / head.length)), 50);
+    const ratio = Math.max(head.length / budgetChars, 1.2)
+      .toFixed(1)
+      .replace('.', ',');
     const kind = key === 'decisions' ? 'принятые решения' : 'разборы механик и обоснования задач';
     return `Ниже старшая часть файла памяти автономного цикла разработки (${kind}). Свежие записи идут после неё и не входят сюда.
-Перепиши её не длиннее ${budgetChars} символов — это жёсткий предел, сейчас ${head.length}.
+Сейчас в ней около ${this.words(head)} слов. Перепиши её в ${ratio} раза короче: не больше ${limitWords} слов — это жёсткий предел.
+Короткий пересказ лучше полного: если сомневаешься, оставлять ли запись, сократи её до одной строки.
 Как сжимать:
 - оставь только действующие правила, решения и факты, на которые опирается следующая работа: числа, имена файлов и модулей, причины;
 - убери выполненное и отменённое, историю обсуждений, пересказ кода, повторы и то, что видно из самого репозитория;
@@ -30,6 +35,10 @@ export class MemoryCompactionPolicy {
 Ответь только новым текстом в Markdown, без вступления и без обёртки в блок кода.
 
 ${head}`;
+  }
+
+  private words(text: string): number {
+    return text.split(/\s+/).filter(Boolean).length;
   }
 
   // Модель иногда оборачивает ответ в блок кода: обёртка снимается

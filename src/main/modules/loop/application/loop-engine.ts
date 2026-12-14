@@ -150,6 +150,9 @@ export class LoopEngine {
         throw new DomainError('repo-dirty', `В ${repo.name} есть незакоммиченные правки`);
       }
     }
+    const schedule = project.config.loop.schedule;
+    if (schedule.enabled && schedule.days.length === 0)
+      throw new DomainError('schedule-empty', 'В расписании не выбран ни один день недели');
     const foreign = await this.deps.foreignLoops.find(project.rootDir);
     if (foreign)
       throw new DomainError(
