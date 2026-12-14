@@ -39,4 +39,7 @@ export interface LoopFilesPort {
   // false — файл переписан иначе (человеком), ничего не тронуто
   rotate(project: Project, key: MemoryKey, expected: string, cut: number): Promise<boolean>;
   archivePath(project: Project, key: MemoryKey): string;
+  // До какого коммита каждый репозиторий уже проверен ревью (имя репозитория → sha); пусто — ревью ещё не было
+  readReviewMarks(project: Project): Promise<Record<string, string>>;
+  writeReviewMarks(project: Project, marks: Record<string, string>): Promise<void>;
 }

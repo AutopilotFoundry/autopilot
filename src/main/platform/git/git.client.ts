@@ -72,6 +72,36 @@ export class GitClient {
     await this.git(dir, ['switch', '-q', branch]);
   }
 
+  public async isAncestor(dir: string, ancestor: string, ref: string): Promise<boolean> {
+    const result = await this.runner.run(
+      'git',
+      ['-C', dir, 'merge-base', '--is-ancestor', ancestor, ref],
+      { cwd: dir, timeoutMs: 10_000 },
+    );
+    return result.code === 0;
+  }
+
+  // Основная ветка репозитория: та, на которую указывает origin/HEAD, иначе main или master; null — не нашлась
+  public async mainBranch(dir: string): Promise<string | null> {
+    const remote = await this.runner.run(
+      'git',
+      ['-C', dir, 'symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'],
+      { cwd: dir, timeoutMs: 10_000 },
+    );
+    const fromRemote = remote.code === 0 ? remote.output.trim().replace(/^origin\//, '') : '';
+    if (fromRemote && (await this.branchExists(dir, fromRemote))) return fromRemote;
+    for (const name of ['main', 'master']) if (await this.branchExists(dir, name)) return name;
+    return null;
+  }
+
+  public async mergeBase(dir: string, a: string, b: string): Promise<string | null> {
+    const result = await this.runner.run('git', ['-C', dir, 'merge-base', a, b], {
+      cwd: dir,
+      timeoutMs: 10_000,
+    });
+    return result.code === 0 ? result.output.trim() || null : null;
+  }
+
   public async commitsSince(dir: string, base: string): Promise<GitCommit[]> {
     const output = await this.git(dir, [
       'log',

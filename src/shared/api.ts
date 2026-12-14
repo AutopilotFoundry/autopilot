@@ -11,7 +11,7 @@ import type {
   SteerMode,
   StopMode,
 } from './loop';
-import type { Check, ProjectConfig } from './project-config';
+import type { Check, ProjectConfig, ReviewScopeKind } from './project-config';
 import type { ProjectReport, ReportRange } from './report';
 
 export interface ProjectSummary {
@@ -191,7 +191,10 @@ export interface ApiContract {
   'loop.skipPause': { input: { projectId: string }; output: LoopStatus };
   'loop.planOnce': { input: { projectId: string; allowDirty: boolean }; output: LoopStatus };
   // Независимое ревью: в идущем цикле — перед следующей итерацией, в стоящем — разовым запуском
-  'loop.reviewOnce': { input: { projectId: string; allowDirty: boolean }; output: LoopStatus };
+  'loop.reviewOnce': {
+    input: { projectId: string; allowDirty: boolean; scope: ReviewScopeKind };
+    output: LoopStatus;
+  };
   'loop.abortIteration': { input: { projectId: string }; output: LoopStatus };
   // Поправить агента на ходу: сессия останавливается и продолжается с указанием человека
   'loop.steer': {

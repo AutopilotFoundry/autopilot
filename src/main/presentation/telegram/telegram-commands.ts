@@ -37,7 +37,7 @@ export const BOT_COMMANDS = [
   { command: 'stop', description: 'Остановить после текущей итерации' },
   { command: 'skip', description: 'Прервать итерацию, цикл продолжится' },
   { command: 'plan', description: 'Одна сессия планирования' },
-  { command: 'review', description: 'Независимое ревью кода' },
+  { command: 'review', description: 'Ревью новых коммитов' },
   { command: 'backlog', description: 'Бэклог: задачи, отметки, порядок' },
   { command: 'task', description: 'Добавить задачу в бэклог' },
   { command: 'note', description: 'Указание агенту на следующую итерацию' },
@@ -396,7 +396,11 @@ export class TelegramCommands {
         );
       case 'review':
         return after(
-          await this.router.invoke('loop.reviewOnce', { projectId, allowDirty: false }),
+          await this.router.invoke('loop.reviewOnce', {
+            projectId,
+            allowDirty: false,
+            scope: 'new',
+          }),
           'Ревью запущено или пройдёт перед следующей итерацией',
         );
       case 'stop':

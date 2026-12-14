@@ -4,14 +4,14 @@ import { join } from 'node:path';
 
 import { joinBacklog, segmentBacklog } from '@shared/backlog';
 import type { BacklogSegment } from '@shared/backlog';
-import { agentChain, agentKey } from '@shared/project-config';
+import type { ReviewScopeKind } from '@shared/project-config';
 
 import type { GitClient } from '../../../platform/git/git.client';
 import { Iteration } from '../../iteration';
 import type { IterationRepositoryPort } from '../../iteration';
 import type { LoopFilesPort, Project } from '../../project';
 import type { AgentProfile } from '../domain/polices/agent-profile.policy';
-import type { CodeReviewPolicy, ReviewScope } from '../domain/polices/code-review.policy';
+import type { CodeReviewPolicy, RepoReviewRange } from '../domain/polices/code-review.policy';
 
 import type { AgentSessionService } from './agent-session.service';
 import type { RollbackService } from './rollback.service';
@@ -19,7 +19,7 @@ import { IterationAborted } from './run-context';
 import type { RunContext } from './run-context';
 import type { RepoHead } from './verification.service';
 
-// Сколько недавних итераций просматривается в поисках прошлого ревью
+// Сколько недавних итераций просматривается, чтобы сосчитать итерации после прошлого ревью
 const SCOPE_WINDOW = 200;
 
 export interface CodeReviewDeps {
@@ -37,22 +37,82 @@ export interface CodeReviewDeps {
 export class CodeReviewService {
   public constructor(private readonly deps: CodeReviewDeps) {}
 
-  public async scope(project: Project): Promise<ReviewScope> {
-    return this.deps.policy.scope(await this.deps.iterations.list(project.id, SCOPE_WINDOW, null));
-  }
-
   public async isDue(project: Project): Promise<boolean> {
     if (!project.config.review.enabled) return false;
-    return this.deps.policy.isDue(project.config.review, await this.scope(project));
+    const recent = await this.deps.iterations.list(project.id, SCOPE_WINDOW, null);
+    return this.deps.policy.isDue(project.config.review, recent);
   }
 
-  public async run(context: RunContext): Promise<{ costUsd: number }> {
+  // new — по каждому репозиторию коммиты после отметки прошлого ревью; первое ревью — от ответвления текущей ветки
+  // от основной; на самой основной ветке без отметки — весь репозиторий. project — весь проект целиком
+  private async ranges(
+    project: Project,
+    heads: RepoHead[],
+    scope: ReviewScopeKind,
+  ): Promise<RepoReviewRange[]> {
+    const marks = scope === 'new' ? await this.deps.files.readReviewMarks(project) : {};
+    return Promise.all(
+      heads.map(async entry => {
+        const whole = {
+          name: entry.repo.name,
+          dir: entry.dir,
+          base: null,
+          baseLabel: 'весь репозиторий',
+          commits: [],
+          truncated: false,
+        };
+        if (scope === 'project') return whole;
+        const mark = marks[entry.repo.name];
+        let base: string | null = null;
+        let baseLabel = '';
+        if (mark && (await this.deps.git.isAncestor(entry.dir, mark, entry.head))) {
+          base = mark;
+          baseLabel = 'после прошлого ревью';
+        } else {
+          const main = await this.deps.git.mainBranch(entry.dir);
+          const current = await this.deps.git.currentBranch(entry.dir);
+          const fork =
+            main && current !== main
+              ? await this.deps.git.mergeBase(entry.dir, entry.head, main)
+              : null;
+          if (fork) {
+            base = fork;
+            baseLabel = `от ответвления от ${main ?? ''}`;
+          }
+        }
+        if (base === null) return whole;
+        const commits = await this.deps.git.commitsSince(entry.dir, base);
+        const limit = this.deps.policy.maxCommits();
+        return {
+          name: entry.repo.name,
+          dir: entry.dir,
+          base,
+          baseLabel,
+          commits: commits.slice(-limit).reverse(),
+          truncated: commits.length > limit,
+        };
+      }),
+    );
+  }
+
+  public async run(context: RunContext, scope: ReviewScopeKind): Promise<{ costUsd: number }> {
     const project = context.project;
-    const scope = await this.scope(project);
-    const number = (await this.deps.iterations.maxNumber(project.id)) + 1;
-    const reviewer = this.deps.policy.reviewer(project.config);
-    const { model, effort } = reviewer.models.plan;
     const heads = await this.captureHeads(project);
+    const ranges = await this.ranges(project, heads, scope);
+    if (ranges.every(range => range.base !== null && range.commits.length === 0)) {
+      await context.log('info', 'Ревью: новых коммитов после прошлого ревью нет, проверять нечего');
+      return { costUsd: 0 };
+    }
+    const number = (await this.deps.iterations.maxNumber(project.id)) + 1;
+    const chain = this.deps.policy.reviewers(project.config);
+    const reviewer = chain[0];
+    if (!reviewer) throw new Error('В очереди нет агентов для ревью');
+    const { model, effort } = reviewer.models.plan;
+    const commitCount = ranges.reduce((sum, range) => sum + range.commits.length, 0);
+    const title =
+      scope === 'project' || ranges.some(range => range.base === null)
+        ? `Ревью проекта${commitCount > 0 ? ` и ${commitCount} новых коммитов` : ''}`
+        : `Ревью ${commitCount} новых коммитов`;
     const backlogBefore = (await this.deps.files.read(project, 'backlog')).content;
     const [decisions, analysis, blocked] = await Promise.all(
       (['decisions', 'analysis', 'blocked'] as const).map(key =>
@@ -65,7 +125,7 @@ export class CodeReviewService {
         projectId: project.id,
         number,
         kind: 'review',
-        task: `Ревью ${scope.commits.length} коммитов`,
+        task: title,
         model,
         effort,
         branch: context.run.branch,
@@ -79,7 +139,14 @@ export class CodeReviewService {
     context.publishStatus();
     await context.log(
       'info',
-      `Итерация ${number}: ревью ${scope.commits.length} коммитов из ${scope.iterations} итераций · ${reviewer.provider}, ${model}, ${effort}`,
+      `Итерация ${number}: ${title.toLowerCase()} · ${reviewer.provider}, ${model}, ${effort}${
+        chain.length > 1
+          ? `; при лимите — ${chain
+              .slice(1)
+              .map(item => `${item.provider} ${item.models.plan.model}`)
+              .join(', ')}`
+          : ''
+      }`,
     );
     const findingsPath = join(project.logsDir, `review-${String(number).padStart(3, '0')}.json`);
     await rm(findingsPath, { force: true });
@@ -96,17 +163,12 @@ export class CodeReviewService {
     try {
       const prompt = this.deps.policy.prompt({
         projectName: project.name,
-        scope,
+        ranges,
         settings: project.config.review,
-        repos: project.config.repos.map(repo => ({ name: repo.name, dir: project.repoDir(repo) })),
         findingsPath,
         goals: project.config.goals,
       });
-      // Лимит ревьюера передаёт ревью остальным агентам очереди проекта
-      const chain = [
-        reviewer,
-        ...agentChain(project.config).filter(setup => agentKey(setup) !== agentKey(reviewer)),
-      ];
+      // Лимит ревьюера передаёт ревью следующему в очереди ревьюеров, каждый со своей моделью ревью
       const outcome = await this.deps.sessions.run(context, {
         iteration,
         profile,
@@ -133,6 +195,11 @@ export class CodeReviewService {
         await context.log('warn', 'Ревью без отчёта: находки не получены');
         return { costUsd: iteration.costUsd };
       }
+      // Просмотренное отмечается: следующее ревью начнёт с этих коммитов
+      await this.deps.files.writeReviewMarks(
+        project,
+        Object.fromEntries(heads.map(entry => [entry.repo.name, entry.head])),
+      );
       const relevant = this.deps.policy.relevant(findings, project.config.review.minSeverity);
       if (relevant.length > 0)
         await this.prependTasks(

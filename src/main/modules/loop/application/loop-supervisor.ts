@@ -1,5 +1,6 @@
 import type { RepoTreeState } from '@shared/api';
 import type { LoopStatus, SteerMode, StopMode } from '@shared/loop';
+import type { ReviewScopeKind } from '@shared/project-config';
 
 import type { GitClient } from '../../../platform/git/git.client';
 import { processCommand, terminateTree } from '../../../platform/process/process-tree';
@@ -39,18 +40,32 @@ export class LoopSupervisor {
   }
 
   public start(projectId: string, allowDirty: boolean): Promise<LoopStatus> {
-    return this.engine(projectId).start({ allowDirty, once: null, resume: null });
+    return this.engine(projectId).start({
+      allowDirty,
+      once: null,
+      reviewScope: 'new',
+      resume: null,
+    });
   }
 
   public planOnce(projectId: string, allowDirty: boolean): Promise<LoopStatus> {
-    return this.engine(projectId).start({ allowDirty, once: 'plan', resume: null });
+    return this.engine(projectId).start({
+      allowDirty,
+      once: 'plan',
+      reviewScope: 'new',
+      resume: null,
+    });
   }
 
   // Ревью по кнопке: в идущем цикле — перед следующей итерацией, в стоящем — разовым запуском
-  public async reviewOnce(projectId: string, allowDirty: boolean): Promise<LoopStatus> {
+  public async reviewOnce(
+    projectId: string,
+    allowDirty: boolean,
+    scope: ReviewScopeKind,
+  ): Promise<LoopStatus> {
     const engine = this.engine(projectId);
-    if (engine.isActive) return engine.requestReview();
-    return engine.start({ allowDirty, once: 'review', resume: null });
+    if (engine.isActive) return engine.requestReview(scope);
+    return engine.start({ allowDirty, once: 'review', reviewScope: scope, resume: null });
   }
 
   public abortIteration(projectId: string): LoopStatus {
@@ -97,7 +112,12 @@ export class LoopSupervisor {
     }
     for (const run of await this.deps.engine.journal.list()) {
       try {
-        await this.engine(run.projectId).start({ allowDirty: true, once: null, resume: run });
+        await this.engine(run.projectId).start({
+          allowDirty: true,
+          once: null,
+          reviewScope: 'new',
+          resume: run,
+        });
         notes.push(`Продолжен цикл проекта ${run.projectId}`);
       } catch (error) {
         await this.deps.engine.journal.remove(run.projectId);

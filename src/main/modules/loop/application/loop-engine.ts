@@ -1,5 +1,6 @@
 import type { LoopStatus, SteerMode, StopMode } from '@shared/loop';
 import { agentChain } from '@shared/project-config';
+import type { ReviewScopeKind } from '@shared/project-config';
 
 import type { Notifier, PowerSource, SleepGuard } from '../../../platform/desktop/desktop';
 import type { GitClient } from '../../../platform/git/git.client';
@@ -46,6 +47,8 @@ export interface StartOptions {
   allowDirty: boolean;
   // Разовый запуск: одна сессия планирования или одно ревью и выход; null — обычный цикл
   once: 'plan' | 'review' | null;
+  // Что ревьюит разовое ревью: новые коммиты или весь проект
+  reviewScope: ReviewScopeKind;
   // Продолжение запуска, оборванного падением приложения: та же ветка, тот же расход
   resume: ActiveRun | null;
 }
@@ -55,7 +58,7 @@ export class LoopEngine {
   private readonly run: LoopRun;
   private context: RunContext | null = null;
   // Человек попросил ревью, пока цикл идёт: оно выполнится перед следующей итерацией
-  private reviewRequested = false;
+  private reviewRequested: ReviewScopeKind | null = null;
 
   public constructor(
     private readonly projectId: string,
@@ -134,10 +137,10 @@ export class LoopEngine {
   }
 
   // Ревью по кнопке в идущем цикле: встаёт перед следующей итерацией
-  public requestReview(): LoopStatus {
+  public requestReview(scope: ReviewScopeKind): LoopStatus {
     if (!this.run.isActive || !this.context)
       throw new DomainError('loop-stopped', 'Цикл не запущен');
-    this.reviewRequested = true;
+    this.reviewRequested = scope;
     void this.context.log('info', 'Человек попросил ревью: оно пройдёт перед следующей итерацией');
     return this.status;
   }
@@ -224,13 +227,16 @@ export class LoopEngine {
         }
         if (!(await this.waitForWorkingConditions(context))) break;
         // Ревью — своя итерация между задачами: по кнопке, разовым запуском или когда набралось N итераций с коммитами
-        if (
-          options.once === 'review' ||
-          this.reviewRequested ||
-          (options.once === null && (await this.deps.codeReview.isDue(context.project)))
-        ) {
-          this.reviewRequested = false;
-          const review = await this.deps.codeReview.run(context);
+        const reviewScope: ReviewScopeKind | null =
+          options.once === 'review'
+            ? options.reviewScope
+            : (this.reviewRequested ??
+              (options.once === null && (await this.deps.codeReview.isDue(context.project))
+                ? 'new'
+                : null));
+        if (reviewScope !== null) {
+          this.reviewRequested = null;
+          const review = await this.deps.codeReview.run(context, reviewScope);
           this.run.recordIteration(review.costUsd, false);
           if (options.once === 'review') break;
           await this.saveJournal(context);

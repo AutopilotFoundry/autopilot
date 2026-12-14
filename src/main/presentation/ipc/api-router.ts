@@ -17,7 +17,7 @@ import {
   STEER_MODES,
   STOP_MODES,
 } from '@shared/loop';
-import { projectConfigSchema } from '@shared/project-config';
+import { projectConfigSchema, REVIEW_SCOPES } from '@shared/project-config';
 import { reportRangeSchema } from '@shared/report';
 
 import type { IterationRepositoryPort } from '../../modules/iteration';
@@ -186,8 +186,13 @@ export class ApiRouter {
         return loops.planOnce(parsed.projectId, parsed.allowDirty);
       },
       'loop.reviewOnce': async (input: unknown) => {
-        const parsed = projectRef.extend({ allowDirty: z.boolean().default(false) }).parse(input);
-        return loops.reviewOnce(parsed.projectId, parsed.allowDirty);
+        const parsed = projectRef
+          .extend({
+            allowDirty: z.boolean().default(false),
+            scope: z.enum(REVIEW_SCOPES).default('new'),
+          })
+          .parse(input);
+        return loops.reviewOnce(parsed.projectId, parsed.allowDirty, parsed.scope);
       },
       'loop.abortIteration': (input: unknown) =>
         loops.abortIteration(projectRef.parse(input).projectId),
