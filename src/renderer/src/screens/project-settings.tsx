@@ -6,6 +6,7 @@ import {
   DEFAULT_LOOP_SETTINGS,
   DEFAULT_MEMORY,
   DEFAULT_TAG_RULES,
+  projectConfigSchema,
   TASK_FOCUS_KINDS,
 } from '@shared/project-config';
 import type { ProjectConfig } from '@shared/project-config';
@@ -239,6 +240,8 @@ export function ProjectSettingsScreen() {
   const value = draft ?? config;
   const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(config);
   const patch: Patch = change => setDraft(change(value));
+  // Черновик проверяется той же схемой, что и при записи: ошибка видна до сохранения и с названием поля
+  const invalid = dirty ? configIssue(value) : null;
   const running = project.data.status.phase !== 'stopped';
   const sections = advanced ? ADVANCED : BASIC;
   const switchMode = (mode: 'advanced' | undefined): void => {
@@ -397,7 +400,9 @@ export function ProjectSettingsScreen() {
       {dirty ? (
         <div className="fixed right-8 bottom-6 left-[calc(var(--sidebar-w,244px)+2rem)] z-20 mx-auto flex max-w-[900px] items-center justify-between gap-4 rounded-xl border border-line bg-raised px-5 py-3 shadow-pop">
           <p className="min-w-0 text-[13px] text-text-2">
-            {save.error ? (
+            {invalid ? (
+              <span className="text-fail">{invalid}</span>
+            ) : save.error ? (
               <span className="text-fail">{errorText(save.error)}</span>
             ) : (
               'Есть несохранённые изменения'
@@ -410,6 +415,7 @@ export function ProjectSettingsScreen() {
             <Button
               variant="primary"
               busy={save.isPending}
+              disabled={invalid !== null}
               onClick={() =>
                 save.mutate({ projectId, config: value }, { onSuccess: () => setDraft(null) })
               }>
@@ -448,4 +454,20 @@ export function ProjectSettingsScreen() {
       </ConfirmDialog>
     </div>
   );
+}
+
+// Первая ошибка черновика настроек человеческим текстом: путь поля и сообщение схемы
+function configIssue(config: ProjectConfig): string | null {
+  const parsed = projectConfigSchema.safeParse(config);
+  if (parsed.success) return null;
+  const issue = parsed.error.issues[0];
+  if (!issue) return null;
+  const path = issue.path.join('.');
+  const message =
+    issue.code === 'too_small'
+      ? `не меньше ${String(issue.minimum)}`
+      : issue.code === 'too_big'
+        ? `не больше ${String(issue.maximum)}`
+        : issue.message;
+  return `Не сохранится: ${path ? `${path} — ` : ''}${message}`;
 }
