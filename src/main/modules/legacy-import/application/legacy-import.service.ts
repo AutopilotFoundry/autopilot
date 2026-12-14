@@ -128,6 +128,7 @@ export class LegacyImportService {
       models: {
         task,
         simple: models.simple ?? DEFAULT_MODELS.simple,
+        hard: task,
         plan: models.plan ?? DEFAULT_MODELS.plan,
         // Старый цикл чинил проверку той же моделью, что и задачу
         fix: task,

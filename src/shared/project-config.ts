@@ -12,7 +12,7 @@ export const modelProfileSchema = z.object({
 });
 export type ModelProfile = z.infer<typeof modelProfileSchema>;
 
-export const MODEL_PROFILE_KEYS = ['task', 'simple', 'plan', 'fix', 'summary'] as const;
+export const MODEL_PROFILE_KEYS = ['task', 'simple', 'hard', 'plan', 'fix', 'summary'] as const;
 export type ModelProfileKey = (typeof MODEL_PROFILE_KEYS)[number];
 
 export const checkSchema = z.discriminatedUnion('kind', [
@@ -370,15 +370,23 @@ export const customAgentSchema = z.object({
 });
 export type CustomAgent = z.infer<typeof customAgentSchema>;
 
-export const modelProfilesSchema = z.object({
+const modelProfilesObject = z.object({
   task: modelProfileSchema,
   simple: modelProfileSchema,
+  // Сложная задача (метка [hard]): архитектура, сквозная возможность через несколько частей
+  hard: modelProfileSchema,
   plan: modelProfileSchema,
   fix: modelProfileSchema,
   // Пересказ отчёта: короткий ответ без инструментов, хватает самой дешёвой модели
   summary: modelProfileSchema.default({ model: 'haiku', effort: 'low' }),
 });
-export type ModelProfiles = z.infer<typeof modelProfilesSchema>;
+// Конфигурации до профиля «Сложная задача» берут для него модель обычной задачи: у агента она точно есть
+export const modelProfilesSchema = z.preprocess(value => {
+  if (typeof value !== 'object' || value === null || 'hard' in value || !('task' in value))
+    return value;
+  return { ...value, hard: value.task };
+}, modelProfilesObject);
+export type ModelProfiles = z.infer<typeof modelProfilesObject>;
 
 // Запасной агент: подменяет предыдущего в очереди, пока у того действует лимит подписки. У него свои модели по профилям,
 // поэтому метки задач выбирают профиль у любого из двух агентов, и свои аргументы: флаги одного CLI другой не поймёт
@@ -399,7 +407,14 @@ export const fallbackAgentSchema = z.preprocess(value => {
   const profile = { model: legacy.data.model, effort: legacy.data.effort };
   return {
     provider: legacy.data.provider,
-    models: { task: profile, simple: profile, plan: profile, fix: profile, summary: profile },
+    models: {
+      task: profile,
+      simple: profile,
+      hard: profile,
+      plan: profile,
+      fix: profile,
+      summary: profile,
+    },
   };
 }, fallbackAgentObject);
 export type FallbackAgent = z.infer<typeof fallbackAgentObject>;
@@ -681,6 +696,7 @@ export const DEFAULT_LOOP_SETTINGS: LoopSettings = {
 export const DEFAULT_MODELS: ProjectConfig['models'] = {
   task: { model: 'opus', effort: 'low' },
   simple: { model: 'sonnet', effort: 'medium' },
+  hard: { model: 'opus', effort: 'high' },
   plan: { model: 'sonnet', effort: 'medium' },
   fix: { model: 'sonnet', effort: 'medium' },
   summary: { model: 'haiku', effort: 'low' },
@@ -688,5 +704,13 @@ export const DEFAULT_MODELS: ProjectConfig['models'] = {
 
 export const DEFAULT_TAG_RULES: TagRule[] = [
   { tag: 'simple', profile: 'simple', models: [], chrome: false },
+  { tag: 'hard', profile: 'hard', models: [], chrome: false },
   { tag: 'ui', models: [], chrome: true },
 ];
+
+// Правила меток с учётом встроенной [hard]: проекты, созданные до профиля «Сложная задача», получают метку
+// без правки конфигурации; своё правило на этот профиль её заменяет
+export function effectiveTagRules(rules: TagRule[]): TagRule[] {
+  if (rules.some(rule => rule.profile === 'hard' || rule.tag === 'hard')) return rules;
+  return [...rules, { tag: 'hard', profile: 'hard', models: [], chrome: false }];
+}

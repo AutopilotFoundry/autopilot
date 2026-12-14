@@ -62,6 +62,7 @@ export class CodeReviewPolicy {
       const models: ModelProfiles = {
         task: profile,
         simple: profile,
+        hard: profile,
         plan: profile,
         fix: profile,
         summary: profile,

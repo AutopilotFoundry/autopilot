@@ -52,6 +52,10 @@ type Patch = (change: (config: ProjectConfig) => ProjectConfig) => void;
 export const PROFILE_TEXT: Record<ModelProfileKey, { name: string; about: string }> = {
   task: { name: 'Задача', about: 'Основная работа над задачей из бэклога' },
   simple: { name: 'Простая задача', about: 'Задачи с меткой, которая назначает этот профиль' },
+  hard: {
+    name: 'Сложная задача',
+    about: 'Метка [hard]: архитектура, сквозная возможность через несколько частей',
+  },
   plan: { name: 'Планирование', about: 'Когда открытых задач нет и агент пишет новые' },
   fix: { name: 'Починка', about: 'Короткая сессия после красной проверки' },
   summary: {
@@ -90,6 +94,7 @@ const DEFAULT_MODELS_BY_AGENT: Record<Exclude<AgentProvider, 'custom'>, ModelPro
   claude: {
     task: { model: 'opus', effort: 'low' },
     simple: { model: 'sonnet', effort: 'medium' },
+    hard: { model: 'opus', effort: 'high' },
     plan: { model: 'sonnet', effort: 'medium' },
     fix: { model: 'sonnet', effort: 'medium' },
     summary: { model: 'haiku', effort: 'low' },
@@ -97,6 +102,7 @@ const DEFAULT_MODELS_BY_AGENT: Record<Exclude<AgentProvider, 'custom'>, ModelPro
   codex: {
     task: { model: 'gpt-5-codex', effort: 'medium' },
     simple: { model: 'gpt-5-codex', effort: 'low' },
+    hard: { model: 'gpt-5-codex', effort: 'high' },
     plan: { model: 'gpt-5-codex', effort: 'medium' },
     fix: { model: 'gpt-5-codex', effort: 'low' },
     summary: { model: 'gpt-5-codex', effort: 'low' },

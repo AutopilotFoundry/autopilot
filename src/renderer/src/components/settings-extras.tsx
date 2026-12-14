@@ -38,6 +38,7 @@ export const PRESETS: Preset[] = [
       claude: {
         task: profile('sonnet', 'medium'),
         simple: profile('haiku', 'low'),
+        hard: profile('opus', 'medium'),
         plan: profile('haiku', 'medium'),
         fix: profile('haiku', 'medium'),
         summary: profile('haiku', 'low'),
@@ -45,6 +46,7 @@ export const PRESETS: Preset[] = [
       codex: {
         task: profile('gpt-5-codex', 'low'),
         simple: profile('gpt-5-codex', 'low'),
+        hard: profile('gpt-5-codex', 'high'),
         plan: profile('gpt-5-codex', 'low'),
         fix: profile('gpt-5-codex', 'low'),
         summary: profile('gpt-5-codex', 'low'),
@@ -61,6 +63,7 @@ export const PRESETS: Preset[] = [
       claude: {
         task: profile('opus', 'low'),
         simple: profile('sonnet', 'medium'),
+        hard: profile('opus', 'high'),
         plan: profile('sonnet', 'medium'),
         fix: profile('sonnet', 'medium'),
         summary: profile('haiku', 'low'),
@@ -68,6 +71,7 @@ export const PRESETS: Preset[] = [
       codex: {
         task: profile('gpt-5-codex', 'medium'),
         simple: profile('gpt-5-codex', 'low'),
+        hard: profile('gpt-5-codex', 'high'),
         plan: profile('gpt-5-codex', 'medium'),
         fix: profile('gpt-5-codex', 'low'),
         summary: profile('gpt-5-codex', 'low'),
@@ -84,6 +88,7 @@ export const PRESETS: Preset[] = [
       claude: {
         task: profile('opus', 'high'),
         simple: profile('sonnet', 'high'),
+        hard: profile('opus', 'max'),
         plan: profile('opus', 'medium'),
         fix: profile('opus', 'medium'),
         summary: profile('sonnet', 'low'),
@@ -91,6 +96,7 @@ export const PRESETS: Preset[] = [
       codex: {
         task: profile('gpt-5-codex', 'high'),
         simple: profile('gpt-5-codex', 'medium'),
+        hard: profile('gpt-5-codex', 'high'),
         plan: profile('gpt-5-codex', 'high'),
         fix: profile('gpt-5-codex', 'medium'),
         summary: profile('gpt-5-codex', 'low'),

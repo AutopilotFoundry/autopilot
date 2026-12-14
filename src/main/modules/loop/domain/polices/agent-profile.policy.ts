@@ -1,5 +1,5 @@
 import { firstOpenTask } from '@shared/backlog';
-import { primaryAgent, sessionModel } from '@shared/project-config';
+import { effectiveTagRules, primaryAgent, sessionModel } from '@shared/project-config';
 import type { ModelProfileKey, ProjectConfig, TagModel } from '@shared/project-config';
 
 // review — сессия независимого ревьюера: модель профиля «Планирование» или своя модель ревью
@@ -29,7 +29,7 @@ export class AgentProfilePolicy {
     // При нескольких метках у одного агента побеждает последняя по списку правил, как и с профилем
     const tagModels = new Map<string, TagModel>();
     if (mode === 'task') {
-      for (const rule of config.tagRules) {
+      for (const rule of effectiveTagRules(config.tagRules)) {
         if (!tags.includes(rule.tag)) continue;
         if (rule.profile) profile = rule.profile;
         if (rule.chrome && config.browser.mode === 'tagged') chrome = true;
