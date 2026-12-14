@@ -10,9 +10,10 @@ import type { ProcessRunner } from '../process/process-runner';
 const REPOSITORY = 'https://github.com/Leroyalle/autopilot';
 const CHECK_EVERY_MS = 30 * 60_000;
 const FIRST_CHECK_MS = 10_000;
-const TAG = /refs\/tags\/v(\d+)\.(\d+)\.(\d+)$/;
+// published/vX ставит CI после того, как установщики выложены в релиз: о несобранной версии приложение молчит
+const TAG = /refs\/tags\/published\/v(\d+)\.(\d+)\.(\d+)$/;
 
-// Проверка новой версии: последний тег v* репозитория против версии приложения. Ставить обновление — человеку:
+// Проверка новой версии: последний опубликованный релиз репозитория (тег published/v*) против версии приложения. Ставить обновление — человеку:
 // приложение показывает версию и ссылку на релиз и один раз уведомляет о каждой новой версии
 export class UpdateChecker {
   private state: UpdateState;
