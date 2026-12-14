@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { GitBranch, GitCommitHorizontal, X } from 'lucide-react';
+import { ChevronDown, GitBranch, GitCommitHorizontal, X } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 
 import { NOTE_SCOPES, noteScopeSchema } from '@shared/loop';
@@ -175,6 +175,13 @@ function NotesBox({ projectId }: { projectId: string }) {
   const remove = useAction('notes.remove', () => [keys.notes(projectId)]);
   const [text, setText] = useState('');
   const [scope, setScope] = useState<NoteScope>('next');
+  const [open, setOpen] = useState(() => readNotesOpen(projectId));
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const toggle = (): void => {
+    setOpen(!open);
+    writeNotesOpen(projectId, !open);
+  };
+  const list = notes.data ?? [];
   const attachments = useAttachments(projectId);
   const ready = (text.trim().length > 0 || attachments.items.length > 0) && !attachments.uploading;
   const submit = (): void => {
@@ -197,18 +204,45 @@ function NotesBox({ projectId }: { projectId: string }) {
   return (
     <section aria-labelledby={`${id}-title`}>
       <SectionTitle>
-        <span id={`${id}-title`}>Указания агенту</span>
+        <button
+          type="button"
+          onClick={toggle}
+          aria-expanded={open}
+          aria-controls={`${id}-body`}
+          className="flex items-center gap-1.5 rounded hover:text-text-2">
+          <ChevronDown
+            className={`size-4 transition-transform duration-200 ${open ? '' : '-rotate-90'}`}
+            aria-hidden
+          />
+          <span id={`${id}-title`}>Указания агенту</span>
+          {list.length > 0 ? (
+            <span className="rounded-full bg-sunken px-1.5 font-mono text-[11px] font-normal text-text-3 tabular">
+              {list.length}
+            </span>
+          ) : null}
+        </button>
       </SectionTitle>
-      <div className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-3">
-        {(notes.data ?? []).length > 0 ? (
-          <ul className="flex flex-col gap-1.5">
-            {(notes.data ?? []).map(note => (
+      <div
+        id={`${id}-body`}
+        hidden={!open}
+        className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-3">
+        {list.length > 0 ? (
+          <ul className="flex max-h-[320px] flex-col gap-1.5 overflow-y-auto">
+            {list.map(note => (
               <li key={note.id} className="flex items-start gap-3 text-[13px]">
                 <span className="mt-0.5 w-[150px] shrink-0 text-[12px] text-text-3">
                   {NOTE_SCOPE_LABELS[note.scope].label}
                 </span>
                 <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                  <p className="whitespace-pre-wrap">{note.text}</p>
+                  {/* Длинное указание свёрнуто в две строки, щелчок разворачивает и сворачивает */}
+                  <button
+                    type="button"
+                    onClick={() => setExpanded(expanded === note.id ? null : note.id)}
+                    aria-expanded={expanded === note.id}
+                    title={expanded === note.id ? 'Свернуть' : 'Показать целиком'}
+                    className={`text-left whitespace-pre-wrap ${expanded === note.id ? '' : 'line-clamp-2'}`}>
+                    {note.text}
+                  </button>
                   {note.attachments.length > 0 ? (
                     <div className="flex flex-wrap gap-1.5">
                       {note.attachments.map(file => (
@@ -741,4 +775,23 @@ function RunProgress({ elapsedMs, typicalMs }: { elapsedMs: number; typicalMs: n
       </span>
     </span>
   );
+}
+
+// Свёрнут ли блок указаний — удобство одного зрителя, помнится по проекту в браузерном хранилище
+const NOTES_OPEN_KEY = 'overview.notes.open';
+
+function readNotesOpen(projectId: string): boolean {
+  try {
+    return localStorage.getItem(`${NOTES_OPEN_KEY}.${projectId}`) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+function writeNotesOpen(projectId: string, open: boolean): void {
+  try {
+    localStorage.setItem(`${NOTES_OPEN_KEY}.${projectId}`, open ? '1' : '0');
+  } catch {
+    // Хранилище недоступно: блок просто откроется развёрнутым
+  }
 }
