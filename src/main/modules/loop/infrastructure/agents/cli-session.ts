@@ -22,6 +22,8 @@ export interface AgentOutputParser {
   readonly limit: AgentLimitSignal | null;
   // Тексты ошибок и сообщений вне потока: по ним, а не по всему выводу, узнаётся лимит у агентов без события
   readonly errors: string[];
+  // Итоговый ответ агента целиком, без обрезки событий журнала; null — агент итог не выделяет
+  readonly answer: string | null;
 }
 
 export interface CliSession {
@@ -98,6 +100,7 @@ export async function runCliSession(
     aborted: result.aborted && !hungOnExit,
     hungOnExit,
     sessionId: parser.sessionId,
+    answer: parser.answer,
     transcript: result.output,
     limit: parser.limit,
     errorText: [...parser.errors, ...stderr].join('\n').slice(-MAX_ERROR_TEXT),

@@ -56,6 +56,8 @@ export class CodexStreamParser implements AgentOutputParser {
   // Codex сообщает лимит текстом ошибки хода: его разбирает LimitPolicy по errors
   public readonly limit = null;
   public readonly errors: string[] = [];
+  // Ответ хода — последнее сообщение агента
+  public answer: string | null = null;
   private readonly lines: LineBuffer;
 
   public constructor(private readonly emit: (event: AgentEvent) => void) {
@@ -114,6 +116,7 @@ export class CodexStreamParser implements AgentOutputParser {
     const entry = parsed.data;
     switch (entry.type) {
       case 'agent_message':
+        if (entry.text.trim()) this.answer = entry.text.trim();
         this.publish(draft('text', entry.text));
         return;
       case 'reasoning':

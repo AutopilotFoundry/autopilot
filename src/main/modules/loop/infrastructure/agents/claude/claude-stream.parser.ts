@@ -114,6 +114,7 @@ export class ClaudeStreamParser {
   public sessionId: string | null = null;
   public limit: AgentLimitSignal | null = null;
   public readonly errors: string[] = [];
+  public answer: string | null = null;
 
   public constructor(private readonly emit: (event: AgentEvent) => void) {}
 
@@ -207,6 +208,7 @@ export class ClaudeStreamParser {
         this.usage.costUsd = entry.total_cost_usd ?? null;
         this.usage.turns = entry.num_turns ?? null;
         if (entry.is_error) this.errors.push(entry.result ?? entry.subtype ?? '');
+        else if (entry.result?.trim()) this.answer = entry.result.trim();
         return [
           draft('result', entry.result ?? entry.subtype ?? '', null, entry.is_error ?? false),
         ];

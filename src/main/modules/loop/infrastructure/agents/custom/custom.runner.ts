@@ -92,6 +92,8 @@ class PlainTextParser implements AgentOutputParser {
   // Свой CLI не сообщает лимит событием и не отделяет ошибки: лимит ищется по последним строкам вывода и stderr
   public readonly limit = null;
   public readonly errors: string[] = [];
+  // Ответ своего CLI — его вывод, отдельно итог он не сообщает
+  public readonly answer = null;
   private readonly lines: LineBuffer;
 
   public constructor(emit: (event: AgentEvent) => void) {

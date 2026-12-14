@@ -90,7 +90,8 @@ export class ReadOnlyAgent {
         failure: `${runner.label}: лимит подписки, ${limit}`,
         limited: true,
       };
-    const answer: string = final ?? texts.join('\n\n');
+    // Полный ответ из итога сессии: тексты событий обрезаны для журнала, а блок предложения в хвосте ответа
+    const answer: string = result.answer ?? final ?? texts.join('\n\n');
     if (!answer.trim()) {
       const reason = result.timedOut
         ? `не ответил за ${Math.round(request.timeoutMs / 60_000)} мин`
