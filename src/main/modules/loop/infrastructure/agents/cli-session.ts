@@ -2,6 +2,7 @@ import type { AgentEvent } from '@shared/loop';
 
 import type { ProcessRunner } from '../../../../platform/process/process-runner';
 import type {
+  AgentLimitSignal,
   AgentSessionRequest,
   AgentSessionResult,
 } from '../../application/ports/agent-runner.port';
@@ -17,6 +18,10 @@ export interface AgentOutputParser {
   readonly finished: boolean;
   // Сессия, которую агент умеет продолжить; null — не умеет или ещё не сообщил
   readonly sessionId: string | null;
+  // Лимит подписки, о котором агент сообщил событием потока (Claude — rate_limit_event); null — не сообщал
+  readonly limit: AgentLimitSignal | null;
+  // Тексты ошибок и сообщений вне потока: по ним, а не по всему выводу, узнаётся лимит у агентов без события
+  readonly errors: string[];
 }
 
 export interface CliSession {
@@ -45,6 +50,7 @@ export async function runCliSession(
   // CLI иногда не выходит после итога (зависает на завершении): после паузы процесс добивается, итерация идёт дальше
   const exitStop = new AbortController();
   let exitTimer: NodeJS.Timeout | null = null;
+  const stderr: string[] = [];
   const result = await processes.run(session.binary, session.args, {
     cwd: request.cwd,
     env: request.env,
@@ -59,6 +65,7 @@ export async function runCliSession(
     },
     onStderr: chunk => {
       const text = chunk.trim();
+      if (text) stderr.push(text);
       if (text)
         emit({
           seq: 0,
@@ -92,12 +99,15 @@ export async function runCliSession(
     hungOnExit,
     sessionId: parser.sessionId,
     transcript: result.output,
+    limit: parser.limit,
+    errorText: [...parser.errors, ...stderr].join('\n').slice(-MAX_ERROR_TEXT),
     costUsd: parser.usage.costUsd,
     turns: parser.usage.turns,
   };
 }
 
 const MAX_TEXT = 4000;
+const MAX_ERROR_TEXT = 8000;
 // Сколько ждать выхода процесса после итога сессии
 const EXIT_GRACE_MS = 60_000;
 

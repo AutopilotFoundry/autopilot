@@ -37,11 +37,21 @@ export interface AgentSessionResult {
   hungOnExit: boolean;
   // Сессия, которую можно продолжить (--resume у Claude); null — агент продолжение не поддерживает
   sessionId: string | null;
-  // Весь текст сессии: по нему узнаётся лимит подписки
+  // Хвост всего вывода сессии: по нему лимит ищется только у агентов без структурного потока
   transcript: string;
+  // Лимит подписки событием потока агента — самый надёжный признак
+  limit: AgentLimitSignal | null;
+  // Тексты ошибок сессии (итог с ошибкой, события error, stderr, строки вне JSON потока)
+  errorText: string;
   // Расход сообщает не каждый агент
   costUsd: number | null;
   turns: number | null;
+}
+
+export interface AgentLimitSignal {
+  // Текст для журнала: сообщение агента или вид лимита
+  text: string;
+  resetsAt: Date | null;
 }
 
 // Один агент: сессия над задачей, короткий запрос для проверки лимита, версия CLI

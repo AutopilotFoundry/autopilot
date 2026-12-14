@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 import type { AgentEvent, AgentEventKind } from '@shared/loop';
 
+import type { AgentLimitSignal } from '../../../application/ports/agent-runner.port';
+
 // Строки stream-json CLI Claude Code: разбираются только поля, нужные окну; остальное пропускается
 const textBlock = z.object({ type: z.literal('text'), text: z.string() });
 const toolUseBlock = z.object({
@@ -25,7 +27,21 @@ const line = z.discriminatedUnion('type', [
     model: z.string().optional(),
     session_id: z.string().optional(),
   }),
-  z.object({ type: z.literal('assistant'), message: z.object({ content: z.array(block) }) }),
+  z.object({
+    type: z.literal('assistant'),
+    message: z.object({ content: z.array(block) }),
+    // Ответ, подменённый ошибкой API: rate_limit — лимит подписки
+    error: z.string().optional(),
+  }),
+  // Состояние лимита подписки: rejected — сессия упёрлась в лимит, resetsAt — сброс в секундах эпохи
+  z.object({
+    type: z.literal('rate_limit_event'),
+    rate_limit_info: z.object({
+      status: z.string(),
+      resetsAt: z.number().optional(),
+      rateLimitType: z.string().optional(),
+    }),
+  }),
   z.object({
     type: z.literal('user'),
     message: z.object({ content: z.union([z.string(), z.array(block)]) }),
@@ -96,6 +112,8 @@ export class ClaudeStreamParser {
   public readonly usage: ParsedUsage = { costUsd: null, turns: null };
   public finished = false;
   public sessionId: string | null = null;
+  public limit: AgentLimitSignal | null = null;
+  public readonly errors: string[] = [];
 
   public constructor(private readonly emit: (event: AgentEvent) => void) {}
 
@@ -132,6 +150,7 @@ export class ClaudeStreamParser {
       json = JSON.parse(text);
     } catch {
       // Не JSON: сообщение CLI до начала потока (ошибка запуска, лимит)
+      this.errors.push(text);
       this.publish(draft('system', text));
       return;
     }
@@ -147,7 +166,18 @@ export class ClaudeStreamParser {
         return entry.subtype === 'init'
           ? [draft('system', `Сессия начата${entry.model ? `: ${entry.model}` : ''}`)]
           : [];
+      case 'rate_limit_event': {
+        const info = entry.rate_limit_info;
+        if (info.status !== 'rejected') return [];
+        this.limit = {
+          text: `лимит ${info.rateLimitType ?? 'подписки'} исчерпан`,
+          resetsAt: info.resetsAt ? new Date(info.resetsAt * 1000) : null,
+        };
+        return [draft('system', `Лимит подписки: ${info.rateLimitType ?? 'исчерпан'}`, null, true)];
+      }
       case 'assistant':
+        if (entry.error === 'rate_limit' && this.limit === null)
+          this.limit = { text: 'лимит подписки исчерпан', resetsAt: null };
         return entry.message.content.flatMap((part): Draft[] => {
           const text = textBlock.safeParse(part);
           if (text.success)
@@ -176,10 +206,12 @@ export class ClaudeStreamParser {
         this.finished = true;
         this.usage.costUsd = entry.total_cost_usd ?? null;
         this.usage.turns = entry.num_turns ?? null;
+        if (entry.is_error) this.errors.push(entry.result ?? entry.subtype ?? '');
         return [
           draft('result', entry.result ?? entry.subtype ?? '', null, entry.is_error ?? false),
         ];
       case 'stderr':
+        if (entry.text.trim()) this.errors.push(entry.text.trim());
         return entry.text.trim() ? [draft('stderr', entry.text.trim(), null, true)] : [];
     }
   }
