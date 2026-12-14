@@ -1,3 +1,4 @@
+import { firstOpenTask } from '@shared/backlog';
 import type { LoopStatus, SteerMode, StopMode } from '@shared/loop';
 import { agentChain } from '@shared/project-config';
 import type { ReviewScopeKind } from '@shared/project-config';
@@ -241,6 +242,15 @@ export class LoopEngine {
           if (options.once === 'review') break;
           await this.saveJournal(context);
           continue;
+        }
+        // Задачи ставит человек: на пустом бэклоге цикл не планирует сам, а завершается
+        if (
+          options.once === null &&
+          context.project.config.workflow.newTasks === 'human' &&
+          !firstOpenTask((await this.deps.files.read(context.project, 'backlog')).content)
+        ) {
+          message = 'Бэклог пуст: новые задачи в этом проекте ставит человек';
+          break;
         }
         const { decision, costUsd } = await this.deps.iterationRunner.run(
           context,

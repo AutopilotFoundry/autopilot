@@ -35,6 +35,7 @@ import {
   notesAddendum,
   PLAN_ONLY_ADDENDUM,
   protectedPathsAddendum,
+  workflowAddendum,
 } from './prompt-renderer';
 import type { PromptRenderer } from './prompt-renderer';
 import type { RollbackService } from './rollback.service';
@@ -121,6 +122,7 @@ export class IterationRunner {
         this.deps.prompts.render(template, project) +
         (requested === 'plan' ? PLAN_ONLY_ADDENDUM : '') +
         focusAddendum(project.config.focus) +
+        workflowAddendum(project.config.workflow, profile.mode === 'plan') +
         protectedPathsAddendum(project.config.protectedPaths) +
         gitRulesAddendum(project.config.loop) +
         memoryArchiveAddendum(join(project.loopDir, ARCHIVE_DIR)) +
