@@ -31,6 +31,8 @@ export const NOTES_FILE_NAME = 'notes.json';
 const LOG_FILE = 'loop.jsonl';
 // Старшие записи журналов decisions и analysis: агент ищет по ним, когда задача касается старого решения
 export const ARCHIVE_DIR = 'archive';
+// Отметки ревью кода: последний проверенный коммит каждого репозитория
+const REVIEW_MARKS_FILE = 'review-marks.json';
 const FAILURES_ARCHIVE = 'failures-archive.md';
 
 const logLineSchema = z.object({
@@ -216,6 +218,25 @@ export class LoopFiles implements LoopFilesPort {
     // Агент дописал файл, пока писался архив: дописанное остаётся в хвосте
     await writeFileAtomic(this.path(project, key), again.content.slice(cut));
     return true;
+  }
+
+  public async readReviewMarks(project: Project): Promise<Record<string, string>> {
+    const content = await readFile(join(project.loopDir, REVIEW_MARKS_FILE), 'utf8').catch(
+      (error: unknown) => {
+        if (isMissingFile(error)) return '{}';
+        throw error;
+      },
+    );
+    const parsed = z.record(z.string()).safeParse(safeJson(content));
+    return parsed.success ? parsed.data : {};
+  }
+
+  public async writeReviewMarks(project: Project, marks: Record<string, string>): Promise<void> {
+    await mkdir(project.loopDir, { recursive: true });
+    await writeFileAtomic(
+      join(project.loopDir, REVIEW_MARKS_FILE),
+      `${JSON.stringify(marks, null, 2)}\n`,
+    );
   }
 
   public archivePath(project: Project, key: MemoryKey): string {
