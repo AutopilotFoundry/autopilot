@@ -8,7 +8,7 @@ import type { ProcessRunner } from '../process/process-runner';
 // Репозиторий приватный: API GitHub без входа отдаёт 404. Теги видит git с доступами человека
 // (связка ключей, ssh), без запроса пароля — так проверка работает у всех, кому открыт репозиторий
 const REPOSITORY = 'https://github.com/Leroyalle/autopilot';
-const CHECK_EVERY_MS = 30 * 60_000;
+const CHECK_EVERY_MS = 5 * 60_000;
 const FIRST_CHECK_MS = 10_000;
 // published/vX ставит CI после того, как установщики выложены в релиз: о несобранной версии приложение молчит
 const TAG = /refs\/tags\/published\/v(\d+)\.(\d+)\.(\d+)$/;
