@@ -114,26 +114,30 @@ function presetMatches(preset: Preset, config: ProjectConfig): boolean {
   return loopMatches && JSON.stringify(preset.models[provider]) === JSON.stringify(config.models);
 }
 
+// Режим работы поверх конфигурации: модели основного и запасных Claude и Codex, пороги починок и экономии
+export function withPreset(config: ProjectConfig, id: Preset['id']): ProjectConfig {
+  const preset = PRESETS.find(item => item.id === id);
+  if (!preset) return config;
+  return {
+    ...config,
+    models:
+      config.agent.provider === 'custom' ? config.models : preset.models[config.agent.provider],
+    loop: { ...config.loop, ...preset.loop },
+    // Запасные Claude и Codex получают модели того же режима: иначе при лимите основного режим теряется
+    agent: {
+      ...config.agent,
+      fallbacks: config.agent.fallbacks.map(fallback =>
+        fallback.provider === 'custom'
+          ? fallback
+          : { ...fallback, models: preset.models[fallback.provider] },
+      ),
+    },
+  };
+}
+
 export function PresetPicker({ config, patch }: { config: ProjectConfig; patch: Patch }) {
   const active = PRESETS.find(preset => presetMatches(preset, config));
-  const apply = (preset: Preset): void =>
-    patch(current => ({
-      ...current,
-      models:
-        current.agent.provider === 'custom'
-          ? current.models
-          : preset.models[current.agent.provider],
-      loop: { ...current.loop, ...preset.loop },
-      // Запасные Claude и Codex получают модели того же режима: иначе при лимите основного режим теряется
-      agent: {
-        ...current.agent,
-        fallbacks: current.agent.fallbacks.map(fallback =>
-          fallback.provider === 'custom'
-            ? fallback
-            : { ...fallback, models: preset.models[fallback.provider] },
-        ),
-      },
-    }));
+  const apply = (preset: Preset): void => patch(current => withPreset(current, preset.id));
   return (
     <div className="flex flex-col gap-2">
       <div
