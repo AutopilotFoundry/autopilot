@@ -15,7 +15,7 @@ export const appSettingsSchema = z.object({
   notifyOnStop: z.boolean(),
   notifyRunReport: z.boolean(),
   keepRunningInTray: z.boolean(),
-  theme: z.enum(['system', 'light', 'dark', 'autopilot']),
+  theme: z.enum(['emerald', 'system', 'light', 'dark', 'autopilot']),
   digest: z.object({
     enabled: z.boolean(),
     time: timeSchema,
@@ -62,7 +62,7 @@ export const DEFAULT_APP_SETTINGS: StoredAppSettings = {
   notifyOnStop: true,
   notifyRunReport: true,
   keepRunningInTray: true,
-  theme: 'system',
+  theme: 'emerald',
   digest: { enabled: false, time: '09:00', withSummary: false, webhookUrl: null },
   miniWindow: { enabled: false, alwaysOnTop: true },
   telegram: {

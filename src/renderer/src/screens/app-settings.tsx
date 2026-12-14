@@ -19,10 +19,11 @@ import { call, errorText } from '../lib/api';
 import { keys, useAction, useEnvironment, useSettings, useUpdate } from '../lib/queries';
 
 const THEMES: { theme: AppSettings['theme']; label: string }[] = [
+  { theme: 'emerald', label: 'Изумруд' },
   { theme: 'system', label: 'Как в системе' },
   { theme: 'light', label: 'Светлая' },
   { theme: 'dark', label: 'Тёмная' },
-  { theme: 'autopilot', label: 'Autopilot' },
+  { theme: 'autopilot', label: 'Огонь' },
 ];
 
 export function AppSettingsScreen() {

@@ -128,7 +128,7 @@ export interface AppSettings {
   notifyRunReport: boolean;
   keepRunningInTray: boolean;
   // autopilot — фирменная тёмная тема с огненным акцентом знака
-  theme: 'system' | 'light' | 'dark' | 'autopilot';
+  theme: 'emerald' | 'system' | 'light' | 'dark' | 'autopilot';
   digest: DigestSettings;
   // Задан ли токен Telegram бота; сам токен в окно не отдаётся
   telegramTokenSet: boolean;

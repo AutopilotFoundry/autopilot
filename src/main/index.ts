@@ -321,7 +321,7 @@ function fatal(error: unknown): void {
   app.exit(1);
 }
 
-// Фирменная тема тёмная: системные элементы окна (полосы прокрутки, меню) рисуются в тёмном
+// Изумрудная и огненная темы тёмные: системные элементы окна (полосы прокрутки, меню) рисуются в тёмном
 function nativeThemeOf(theme: AppSettings['theme']): 'system' | 'light' | 'dark' {
-  return theme === 'autopilot' ? 'dark' : theme;
+  return theme === 'autopilot' || theme === 'emerald' ? 'dark' : theme;
 }
