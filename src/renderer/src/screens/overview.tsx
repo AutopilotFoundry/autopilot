@@ -4,7 +4,7 @@ import { ChevronDown, GitBranch, GitCommitHorizontal, X } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 
 import { NOTE_SCOPES, noteScopeSchema } from '@shared/loop';
-import type { IterationOutcome, IterationRecord, NoteScope } from '@shared/loop';
+import type { IterationOutcome, IterationRecord, IterationUsage, NoteScope } from '@shared/loop';
 
 import { AgentFeed } from '../components/agent-feed';
 import {
@@ -593,6 +593,8 @@ function IterationDetail({ record, now }: { record: IterationRecord; now: number
         </dl>
       </header>
 
+      {record.usage ? <UsageReport usage={record.usage} costUsd={record.costUsd} /> : null}
+
       {record.reason && record.outcome !== 'committed' ? (
         <div
           className={`rounded-lg border p-3 ${record.outcome === 'rolled-back' ? 'border-fail/35 bg-fail-soft' : 'border-line bg-sunken'}`}>
@@ -794,4 +796,121 @@ function writeNotesOpen(projectId: string, open: boolean): void {
   } catch {
     // Хранилище недоступно: блок просто откроется развёрнутым
   }
+}
+
+// Отчёт о расходе итерации: по моделям (основная, субагенты, служебная), кэш и пик контекста.
+// Счёт берётся из того, что агент сам сообщил в потоке сессии: отдельных запросов к модели нет
+function UsageReport({ usage, costUsd }: { usage: IterationUsage; costUsd: number | null }) {
+  const models = [...usage.models].sort(
+    (a, b) => b.outputTokens + b.cacheWriteTokens - (a.outputTokens + a.cacheWriteTokens),
+  );
+  const total = models.reduce(
+    (sum, model) => ({
+      input: sum.input + model.inputTokens,
+      output: sum.output + model.outputTokens,
+      read: sum.read + model.cacheReadTokens,
+      write: sum.write + model.cacheWriteTokens,
+    }),
+    { input: 0, output: 0, read: 0, write: 0 },
+  );
+  const all = total.input + total.read + total.write;
+  const cached = all > 0 ? total.read / all : 0;
+  const fill =
+    usage.peakContext !== null && usage.contextWindow
+      ? usage.peakContext / usage.contextWindow
+      : null;
+  return (
+    <section
+      aria-label="Расход"
+      className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(120px,1fr))] gap-3">
+        <UsageFigure label="Стоимость" value={costUsd !== null ? usd(costUsd) : '—'} />
+        <UsageFigure label="Ответ модели" value={tokens(total.output)} />
+        <UsageFigure
+          label="Прочитано"
+          value={tokens(all)}
+          hint={`из кэша ${Math.round(cached * 100)}%`}
+        />
+        <UsageFigure
+          label="Пик контекста"
+          value={usage.peakContext !== null ? tokens(usage.peakContext) : '—'}
+          hint={fill !== null ? `${Math.round(fill * 100)}% окна` : undefined}
+          tone={fill !== null && fill > 0.85 ? 'warn' : undefined}
+        />
+        <UsageFigure
+          label="Запросов"
+          value={String(usage.requests)}
+          hint={`${usage.sessions} ${plural(usage.sessions, 'сессия', 'сессии', 'сессий')}`}
+        />
+      </div>
+      {fill !== null ? (
+        <span
+          className="relative h-1 overflow-hidden rounded-full bg-sunken"
+          title="Пик контекста от окна модели">
+          <span
+            className={`absolute inset-y-0 left-0 rounded-full ${fill > 0.85 ? 'bg-warn' : 'bg-ink'}`}
+            style={{ width: `${Math.min(fill, 1) * 100}%` }}
+          />
+        </span>
+      ) : null}
+      {models.length > 0 ? (
+        <table className="w-full text-[12px]">
+          <thead className="text-left text-text-3">
+            <tr>
+              <th className="py-1 font-normal">Модель</th>
+              <th className="py-1 text-right font-normal">Вход</th>
+              <th className="py-1 text-right font-normal">Из кэша</th>
+              <th className="py-1 text-right font-normal">В кэш</th>
+              <th className="py-1 text-right font-normal">Ответ</th>
+              <th className="py-1 text-right font-normal">Стоимость</th>
+            </tr>
+          </thead>
+          <tbody className="font-mono text-text-2 tabular">
+            {models.map(model => (
+              <tr key={model.model} className="border-t border-line">
+                <td className="py-1 pr-2 font-sans text-text">{model.model}</td>
+                <td className="py-1 text-right">{tokens(model.inputTokens)}</td>
+                <td className="py-1 text-right">{tokens(model.cacheReadTokens)}</td>
+                <td className="py-1 text-right">{tokens(model.cacheWriteTokens)}</td>
+                <td className="py-1 text-right">{tokens(model.outputTokens)}</td>
+                <td className="py-1 text-right">
+                  {model.costUsd !== null ? usd(model.costUsd) : '—'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+    </section>
+  );
+}
+
+function UsageFigure({
+  label,
+  value,
+  hint,
+  tone,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  tone?: 'warn';
+}) {
+  return (
+    <div className="flex flex-col">
+      <span className="text-[11.5px] text-text-3">{label}</span>
+      <span className={`font-mono text-[15px] tabular ${tone === 'warn' ? 'text-warn' : ''}`}>
+        {value}
+      </span>
+      {hint ? <span className="text-[11px] text-text-3">{hint}</span> : null}
+    </div>
+  );
+}
+
+// Токены коротко: 950, 48,4 тыс., 7,8 млн
+function tokens(count: number): string {
+  if (count < 1000) return String(count);
+  if (count < 1_000_000)
+    return `${(count / 1000).toFixed(count < 10_000 ? 1 : 0).replace('.', ',')} тыс.`;
+  return `${(count / 1_000_000).toFixed(1).replace('.', ',')} млн`;
 }
