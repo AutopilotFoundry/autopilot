@@ -71,6 +71,11 @@ export function connectLiveEvents(
       case 'notes':
         void client.invalidateQueries({ queryKey: keys.notes(event.projectId) });
         break;
+      // Настройки поменял не этот экран (обсуждение, Telegram, копирование из проекта): перечитать проект
+      case 'config':
+        void client.invalidateQueries({ queryKey: keys.project(event.projectId) });
+        void client.invalidateQueries({ queryKey: keys.projects });
+        break;
       case 'update':
         client.setQueryData(keys.update, event.state);
         break;
