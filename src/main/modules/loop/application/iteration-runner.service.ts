@@ -31,6 +31,7 @@ import {
   docsUpkeepAddendum,
   focusAddendum,
   gitRulesAddendum,
+  HANDOFF_FILE,
   memoryArchiveAddendum,
   notesAddendum,
   PLAN_ONLY_ADDENDUM,
@@ -122,7 +123,11 @@ export class IterationRunner {
         this.deps.prompts.render(template, project) +
         (requested === 'plan' ? PLAN_ONLY_ADDENDUM : '') +
         focusAddendum(project.config.focus) +
-        workflowAddendum(project.config.workflow, profile.mode === 'plan') +
+        workflowAddendum(
+          project.config.workflow,
+          profile.mode === 'plan',
+          join(project.loopDir, HANDOFF_FILE),
+        ) +
         protectedPathsAddendum(project.config.protectedPaths) +
         gitRulesAddendum(project.config.loop) +
         memoryArchiveAddendum(join(project.loopDir, ARCHIVE_DIR)) +

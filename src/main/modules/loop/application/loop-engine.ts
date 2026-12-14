@@ -13,6 +13,7 @@ import type { BranchPolicy } from '../domain/polices/branch.policy';
 import type { RunBudgetPolicy } from '../domain/polices/run-budget.policy';
 import type { SchedulePolicy } from '../domain/polices/schedule.policy';
 
+import type { AcceptanceService } from './acceptance.service';
 import type { CodeReviewService } from './code-review.service';
 import type { IterationRunner } from './iteration-runner.service';
 import type { AgentRegistryPort } from './ports/agent-runner.port';
@@ -29,6 +30,7 @@ export interface LoopEngineDeps extends RunContextDeps {
   verification: VerificationService;
   iterationRunner: IterationRunner;
   codeReview: CodeReviewService;
+  acceptance: AcceptanceService;
   journal: RunJournalPort;
   foreignLoops: ForeignLoopDetectorPort;
   branches: BranchPolicy;
@@ -258,6 +260,12 @@ export class LoopEngine {
         );
         this.run.recordIteration(costUsd, decision?.countsAsFailure ?? false);
         if (options.once === 'plan') break;
+        // Агент сдал законченную возможность: приёмка идёт сразу, пока работа свежая
+        const handoff = await this.deps.acceptance.takeHandoff(context);
+        if (handoff && !this.run.stopRequested) {
+          const accepted = await this.deps.acceptance.run(context, handoff);
+          this.run.recordIteration(accepted.costUsd, false);
+        }
         await this.saveJournal(context);
         if (decision && decision.pauseMs > 0 && !this.run.stopRequested) {
           await context.log('info', `Пауза ${Math.round(decision.pauseMs / 60_000)} мин`);
