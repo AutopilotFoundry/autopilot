@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { cappedList, clippedText } from './agent-output';
 import { effortSchema, TASK_FOCUS_KINDS } from './project-config';
 import type { ProjectConfig } from './project-config';
 
@@ -38,9 +39,9 @@ export type AssistMode = (typeof ASSIST_MODES)[number];
 
 // Что быстрая настройка предлагает новому проекту; каждый пункт сводки объясняет человеку, что и почему
 export const assistSetupSchema = z.object({
-  name: z.string().trim().min(1).max(80),
-  idea: z.string().trim().max(4000),
-  goals: z.string().trim().max(6000),
+  name: clippedText(80).pipe(z.string().min(1)),
+  idea: clippedText(4000),
+  goals: clippedText(6000),
   mode: z.enum(ASSIST_MODES),
   focus: z.array(z.enum(TASK_FOCUS_KINDS)).min(1),
   checks: z
@@ -53,11 +54,10 @@ export const assistSetupSchema = z.object({
       }),
     )
     .default([]),
-  backlog: z.string().max(20_000).default(''),
-  summary: z
-    .array(z.object({ title: z.string().min(1), detail: z.string() }))
-    .min(1)
-    .max(12),
+  backlog: clippedText(20_000).default(''),
+  summary: cappedList(z.object({ title: z.string().min(1), detail: z.string() }), 12).pipe(
+    z.array(z.object({ title: z.string(), detail: z.string() })).min(1),
+  ),
 });
 export type AssistSetup = z.infer<typeof assistSetupSchema>;
 

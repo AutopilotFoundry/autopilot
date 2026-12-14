@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { cappedList, clippedText } from '@shared/agent-output';
 import type { IterationRecord } from '@shared/loop';
 import { REVIEW_SEVERITIES, REVIEW_TAG, reviewerQueue } from '@shared/project-config';
 import type {
@@ -20,11 +21,11 @@ const SEVERITY_LABELS: Record<ReviewSeverity, string> = {
 
 const findingSchema = z.object({
   severity: z.enum(REVIEW_SEVERITIES),
-  title: z.string().trim().min(1).max(300),
-  details: z.string().trim().max(4000).default(''),
-  files: z.array(z.string().trim().min(1)).max(20).default([]),
+  title: clippedText(300).pipe(z.string().min(1)),
+  details: clippedText(4000).default(''),
+  files: cappedList(z.string().trim().min(1), 20).default([]),
 });
-const findingsSchema = z.object({ findings: z.array(findingSchema).max(50) });
+const findingsSchema = z.object({ findings: cappedList(findingSchema, 50) });
 export type ReviewFinding = z.infer<typeof findingSchema>;
 
 // Что ревьюер смотрит в одном репозитории: коммиты после base или, без base, весь репозиторий

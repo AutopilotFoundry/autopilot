@@ -1,23 +1,24 @@
 import { z } from 'zod';
 
+import { cappedList, clippedText } from '@shared/agent-output';
 import { ACCEPTANCE_TAG, CONTENT_SCOPE_LABELS } from '@shared/project-config';
 import type { WorkflowSettings } from '@shared/project-config';
 
 const handoffSchema = z.object({
-  feature: z.string().trim().min(1).max(300),
-  summary: z.string().trim().max(8000).default(''),
-  howToCheck: z.string().trim().max(4000).default(''),
+  feature: clippedText(300).pipe(z.string().min(1)),
+  summary: clippedText(8000).default(''),
+  howToCheck: clippedText(4000).default(''),
 });
 export type Handoff = z.infer<typeof handoffSchema>;
 
 const gapSchema = z.object({
-  title: z.string().trim().min(1).max(300),
-  details: z.string().trim().max(4000).default(''),
+  title: clippedText(300).pipe(z.string().min(1)),
+  details: clippedText(4000).default(''),
 });
 const verdictSchema = z.object({
   accepted: z.boolean(),
-  checked: z.string().trim().max(4000).default(''),
-  missing: z.array(gapSchema).max(30).default([]),
+  checked: clippedText(4000).default(''),
+  missing: cappedList(gapSchema, 30).default([]),
 });
 export type AcceptanceVerdict = z.infer<typeof verdictSchema>;
 
