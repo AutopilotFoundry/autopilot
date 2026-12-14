@@ -58,3 +58,12 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
+      # Отметка «релиз собран и выложен»: приложение сообщает о новой версии только по ней, а не по тегу v*,
+      # который появляется до сборки и остаётся, даже если сборка упала
+      - name: Отметить релиз опубликованным
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh api repos/${{ github.repository }}/git/refs
+          -f ref=refs/tags/published/${{ github.ref_name }}
+          -f sha=${{ github.sha }}
