@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
 import type { ChatMessage, ChatProposal, ChatState } from '@shared/chat';
+import { attachmentsText } from '@shared/loop';
 import type { AgentEvent } from '@shared/loop';
 import { agentChain, agentKey } from '@shared/project-config';
 
@@ -64,22 +65,24 @@ export class ChatService {
     };
   }
 
-  public async send(projectId: string, text: string): Promise<ChatState> {
-    const message = text.trim();
+  public async send(projectId: string, text: string, attachments: string[]): Promise<ChatState> {
+    const message = text.trim() || (attachments.length > 0 ? 'Посмотри вложения' : '');
     if (!message) throw new DomainError('chat-empty', 'Напиши сообщение');
     if (message.length > MAX_MESSAGE)
       throw new DomainError('chat-long', `Сообщение длиннее ${MAX_MESSAGE} символов`);
     if (this.live.has(projectId))
       throw new DomainError('chat-busy', 'Агент ещё отвечает: дождись ответа или останови его');
     const project = await this.deps.projects.get(projectId);
+    // Проверка, что вложения есть в папке проекта; агент получает их пути вместе с сообщением
+    const paths = await this.deps.projects.attachmentPaths(projectId, attachments);
     const chat = await this.deps.store.read(project);
     const history = chat.messages;
-    chat.messages = [...history, this.message('user', message)];
+    chat.messages = [...history, { ...this.message('user', message), attachments }];
     await this.deps.store.write(project, chat);
     const turn: LiveTurn = { stop: new AbortController(), activity: null, draft: null };
     this.live.set(projectId, turn);
     await this.publish(project.id);
-    void this.answer(project, history, message, turn)
+    void this.answer(project, history, message + attachmentsText(paths), turn)
       .catch(async (error: unknown) => {
         await this.appendAssistant(project, {
           text: '',
@@ -299,6 +302,7 @@ export class ChatService {
       agent: null,
       costUsd: null,
       proposals: [],
+      attachments: [],
       error: null,
     };
   }

@@ -45,6 +45,8 @@ export const chatMessageSchema = z.object({
   agent: z.string().nullable().default(null),
   costUsd: z.number().nullable().default(null),
   proposals: z.array(chatProposalSchema).default([]),
+  // Вложения человека: файлы в .autopilot/attachments, агент получает их пути
+  attachments: z.array(z.string()).default([]),
   // Ответ оборван человеком или ошибкой
   error: z.string().nullable().default(null),
 });

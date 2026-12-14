@@ -378,8 +378,13 @@ export class ApiRouter {
       'chat.state': async (input: unknown) =>
         this.deps.chat.state(projectRef.parse(input).projectId),
       'chat.send': async (input: unknown) => {
-        const parsed = projectRef.extend({ text: z.string().min(1).max(20_000) }).parse(input);
-        return this.deps.chat.send(parsed.projectId, parsed.text);
+        const parsed = projectRef
+          .extend({
+            text: z.string().max(20_000),
+            attachments: z.array(z.string().min(1)).max(20).default([]),
+          })
+          .parse(input);
+        return this.deps.chat.send(parsed.projectId, parsed.text, parsed.attachments);
       },
       'chat.stop': (input: unknown) => {
         this.deps.chat.stop(projectRef.parse(input).projectId);

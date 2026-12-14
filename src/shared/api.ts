@@ -284,7 +284,10 @@ export interface ApiContract {
   'assist.cancel': { input: { requestId: string }; output: null };
   // Обсуждение проекта с агентом
   'chat.state': { input: { projectId: string }; output: ChatState };
-  'chat.send': { input: { projectId: string; text: string }; output: ChatState };
+  'chat.send': {
+    input: { projectId: string; text: string; attachments: string[] };
+    output: ChatState;
+  };
   'chat.stop': { input: { projectId: string }; output: null };
   'chat.reset': { input: { projectId: string }; output: ChatState };
   'chat.resolve': {
