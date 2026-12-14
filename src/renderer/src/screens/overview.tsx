@@ -35,7 +35,7 @@ import {
 } from '../lib/queries';
 import { useDebounced } from '../lib/use-debounced';
 import { useNow } from '../lib/use-now';
-import { iterationTitle } from '../lib/vocabulary';
+import { iterationTitle, OUTCOME } from '../lib/vocabulary';
 
 const HISTORY_PANE: PaneOptions = { initial: 380, min: 260, max: 720, collapsible: true };
 
@@ -54,6 +54,7 @@ export function OverviewScreen() {
   const stats = useStats(projectId, hours);
   const list = iterations.data ?? [];
   const running = list.find(record => record.outcome === 'running') ?? null;
+  const typicalMs = running ? typicalDuration(list, running.kind) : null;
   // Поиск и фильтр истории живут здесь: выбранная итерация может быть старой, из догруженной страницы
   const [filter, setFilter] = useState<IterationOutcome | null>(null);
   const [query, setQuery] = useState('');
@@ -148,6 +149,7 @@ export function OverviewScreen() {
               selectedId={selected?.id ?? null}
               onSelect={select}
               now={now}
+              typicalMs={typicalMs}
             />
           </section>
         }>
@@ -349,8 +351,10 @@ function IterationList({
   selectedId,
   onSelect,
   now,
+  typicalMs,
 }: {
   projectId: string;
+  typicalMs: number | null;
   records: IterationRecord[];
   loaded: boolean;
   page: number;
@@ -413,8 +417,15 @@ function IterationList({
       <ol className="divide-y divide-line">
         {records.map(record => {
           const active = record.id === selectedId;
+          // Ключ с итогом: когда итерация завершается, строка монтируется заново и вспыхивает цветом итога
+          const fresh =
+            record.finishedAt !== null &&
+            Date.now() - new Date(record.finishedAt).getTime() < ARRIVE_WINDOW_MS;
           return (
-            <li key={record.id}>
+            <li
+              key={`${record.id}-${record.outcome}`}
+              className={fresh ? 'arrive' : undefined}
+              data-tone={OUTCOME[record.outcome].tone}>
               <button
                 type="button"
                 onClick={() => onSelect(record.id)}
@@ -449,6 +460,12 @@ function IterationList({
                       <span className="text-warn">починок {record.fixAttempts}</span>
                     ) : null}
                   </span>
+                  {record.outcome === 'running' && typicalMs !== null ? (
+                    <RunProgress
+                      elapsedMs={now - new Date(record.startedAt).getTime()}
+                      typicalMs={typicalMs}
+                    />
+                  ) : null}
                 </span>
               </button>
             </li>
@@ -681,5 +698,47 @@ function FirstRun({ hasConfig, openTasks }: { hasConfig: boolean; openTasks: num
           : 'Сначала исправь конфигурацию на вкладке «Настройки».'}
       </p>
     </div>
+  );
+}
+
+const ARRIVE_WINDOW_MS = 20_000;
+const TYPICAL_SAMPLE = 20;
+
+// Обычная длительность итерации этого вида: медиана последних завершённых. null — истории ещё мало
+function typicalDuration(list: IterationRecord[], kind: IterationRecord['kind']): number | null {
+  const durations = list
+    .filter(record => record.kind === kind && record.finishedAt !== null)
+    .slice(0, TYPICAL_SAMPLE)
+    .map(
+      record => new Date(record.finishedAt ?? 0).getTime() - new Date(record.startedAt).getTime(),
+    )
+    .sort((a, b) => a - b);
+  if (durations.length < 3) return null;
+  return durations[Math.floor(durations.length / 2)] ?? null;
+}
+
+// Полоса идущей итерации против обычной длительности: сразу видно, укладывается ли она или затянулась
+function RunProgress({ elapsedMs, typicalMs }: { elapsedMs: number; typicalMs: number }) {
+  const ratio = elapsedMs / typicalMs;
+  const late = ratio > 1;
+  const minutes = Math.max(1, Math.round(typicalMs / 60_000));
+  return (
+    <span
+      className="mt-1.5 flex items-center gap-2"
+      title={`Обычно итерация идёт около ${minutes} мин`}>
+      <span className="relative h-1 flex-1 overflow-hidden rounded-full bg-sunken">
+        <span
+          className={`absolute inset-y-0 left-0 rounded-full transition-[width] duration-700 ${late ? 'bg-warn' : 'bg-ink'}`}
+          style={{ width: `${Math.min(ratio, 1) * 100}%` }}
+        />
+        <span
+          className="progress-sheen absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-white/25 to-transparent"
+          aria-hidden
+        />
+      </span>
+      <span className={`font-mono text-[11px] tabular ${late ? 'text-warn' : 'text-text-3'}`}>
+        {late ? `дольше обычного ×${ratio.toFixed(1)}` : `~${minutes} мин`}
+      </span>
+    </span>
   );
 }
