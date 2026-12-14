@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-import type { IterationCommit, IterationRecord } from '@shared/loop';
-import { agentChain, REVIEW_SEVERITIES, REVIEW_TAG } from '@shared/project-config';
+import type { IterationRecord } from '@shared/loop';
+import { REVIEW_SEVERITIES, REVIEW_TAG, reviewerQueue } from '@shared/project-config';
 import type {
   AgentSetup,
   CodeReviewSettings,
@@ -27,84 +27,82 @@ const findingSchema = z.object({
 const findingsSchema = z.object({ findings: z.array(findingSchema).max(50) });
 export type ReviewFinding = z.infer<typeof findingSchema>;
 
-export interface ReviewScope {
-  commits: (IterationCommit & { iteration: number; task: string | null })[];
-  // Итераций с коммитами с прошлого ревью
-  iterations: number;
+// Что ревьюер смотрит в одном репозитории: коммиты после base или, без base, весь репозиторий
+export interface RepoReviewRange {
+  name: string;
+  dir: string;
+  base: string | null;
+  // Откуда считаются новые коммиты: «после прошлого ревью», «от ответвления от main»
+  baseLabel: string;
+  commits: { sha: string; subject: string }[];
+  truncated: boolean;
 }
 
 // Независимое ревью кода цикла: когда пора, кто ревьюер, что ему показать и как его находки становятся задачами
 export class CodeReviewPolicy {
-  // Итерации от новых к старым до прошлого ревью: их коммиты и есть непросмотренная работа
-  public scope(recent: IterationRecord[]): ReviewScope {
-    const commits: ReviewScope['commits'] = [];
-    let iterations = 0;
+  // Итераций с коммитами после прошлого ревью (от новых к старым): по ним решается, пора ли автоматическое ревью
+  public iterationsSinceReview(recent: IterationRecord[]): number {
+    let count = 0;
     for (const record of recent) {
       if (record.kind === 'review') break;
-      if (record.outcome !== 'committed' || record.commits.length === 0) continue;
-      iterations += 1;
-      for (const commit of record.commits)
-        commits.push({ ...commit, iteration: record.number, task: record.task });
+      if (record.outcome === 'committed' && record.commits.length > 0) count += 1;
     }
-    return { commits: commits.slice(0, MAX_COMMITS), iterations };
+    return count;
   }
 
-  public isDue(settings: CodeReviewSettings, scope: ReviewScope): boolean {
-    return settings.enabled && scope.iterations >= settings.everyIterations;
+  public isDue(settings: CodeReviewSettings, recent: IterationRecord[]): boolean {
+    return settings.enabled && this.iterationsSinceReview(recent) >= settings.everyIterations;
   }
 
-  // Ревьюер с одной моделью на все профили. auto — первый агент очереди другого провайдера, чем основной:
-  // чужая модель не повторяет слепые пятна автора; без такого — основной агент
-  public reviewer(config: ProjectConfig): AgentSetup {
-    const chain = agentChain(config);
-    const settings = config.review;
-    const primary = chain[0];
-    if (!primary) throw new Error('В очереди нет агентов');
-    const chosen =
-      settings.reviewer === 'auto'
-        ? (chain.find(setup => setup.provider !== primary.provider) ?? primary)
-        : (chain[settings.reviewer] ?? primary);
-    const model = settings.model || chosen.models.plan.model;
-    const profile = { model, effort: settings.effort };
-    const models: ModelProfiles = {
-      task: profile,
-      simple: profile,
-      plan: profile,
-      fix: profile,
-      summary: profile,
-    };
-    return { ...chosen, models };
+  // Очередь сессии ревью: каждый агент с моделью ревью на всех профилях
+  public reviewers(config: ProjectConfig): AgentSetup[] {
+    return reviewerQueue(config).map(({ setup, model, effort }) => {
+      const profile = { model, effort };
+      const models: ModelProfiles = {
+        task: profile,
+        simple: profile,
+        plan: profile,
+        fix: profile,
+        summary: profile,
+      };
+      return { ...setup, models };
+    });
+  }
+
+  public maxCommits(): number {
+    return MAX_COMMITS;
   }
 
   public prompt(input: {
     projectName: string;
-    scope: ReviewScope;
+    ranges: RepoReviewRange[];
     settings: CodeReviewSettings;
-    repos: { name: string; dir: string }[];
     findingsPath: string;
     goals: string;
   }): string {
-    const commits = input.scope.commits
-      .map(
-        commit =>
-          `- ${commit.repo} ${commit.sha.slice(0, 10)} — ${commit.subject} (итерация ${commit.iteration}${commit.task ? `: ${commit.task}` : ''})`,
-      )
-      .join('\n');
-    const repos = input.repos.map(repo => `- ${repo.name}: ${repo.dir}`).join('\n');
+    const sections = input.ranges
+      .map(range => {
+        if (range.base === null)
+          return `### ${range.name} (${range.dir}) — весь репозиторий\nИзучи архитектуру, ключевые модули и самые рискованные места (данные, безопасность, конкурентность, границы между репозиториями).`;
+        if (range.commits.length === 0)
+          return `### ${range.name} (${range.dir}) — новых коммитов нет ${range.baseLabel}, пропусти`;
+        const list = range.commits
+          .map(commit => `- ${commit.sha.slice(0, 10)} ${commit.subject}`)
+          .join('\n');
+        return `### ${range.name} (${range.dir}) — ${range.commits.length} новых коммитов ${range.baseLabel}${range.truncated ? ` (показаны последние ${MAX_COMMITS}; весь диапазон — \`git log ${range.base.slice(0, 10)}..HEAD\`)` : ''}\n${list}\nОбщий дифф: \`git diff ${range.base.slice(0, 10)}..HEAD\`.`;
+      })
+      .join('\n\n');
     return `Ты независимый ревьюер кода проекта «${input.projectName}». Код писал автономный агент без присмотра человека;
 твоя задача — не пропустить в проект плохую работу. Никого не спрашивай.
 
-Репозитории:
-${repos}
-
-Коммиты на ревью (от новых к старым):
-${commits || '- коммитов нет: просмотри последние изменения веток'}
+Что ревьюить:
+${sections}
 
 Планка качества проекта:
 ${input.goals || 'production-уровень: корректность, безопасность, без костылей'}
 
 Как ревьюить:
-1. Смотри каждый коммит (\`git show --stat\`, затем \`git show <sha> -- <файл>\` кусками) и окружающий код, чтобы понять контекст.
+1. Смотри изменения (\`git diff --stat\`, затем дифф по файлам кусками) и окружающий код, чтобы понять контекст.
    Прочитай CLAUDE.md или AGENTS.md затронутых репозиториев: конвенции проекта — тоже критерий.
 2. Ищи настоящие дефекты: ошибки логики и граничные случаи, гонки, потерю данных, дыры безопасности, сломанные контракты
    между репозиториями, костыли и заглушки, подавленные ошибки, нарушение архитектуры и конвенций, недоделанные задачи,
