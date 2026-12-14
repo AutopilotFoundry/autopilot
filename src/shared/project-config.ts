@@ -437,37 +437,72 @@ export const memorySchema = z
 export const DEFAULT_MEMORY = { compactTokens: 12_000 };
 export type MemorySettings = z.infer<typeof memorySchema>;
 
-// Независимое ревью кода: раз в N итераций с коммитами отдельная сессия ревьюера смотрит коммиты с прошлого ревью.
-// Код он не правит; находки не ниже minSeverity встают задачами [review] в начало бэклога, и цикл исправляет их первыми
+// Независимое ревью кода. Что: новые коммиты каждого репозитория после отметки прошлого ревью (первое ревью — от
+// ответвления от основной ветки), либо весь проект — аудит. Кто: очередь ревьюеров из агентов проекта, у каждого своя
+// модель ревью; лимит у одного передаёт ревью следующему. Код ревьюер не правит; находки не ниже minSeverity встают
+// задачами [review] в начало бэклога, и цикл исправляет их первыми
 export const REVIEW_SEVERITIES = ['critical', 'major', 'minor'] as const;
 export type ReviewSeverity = (typeof REVIEW_SEVERITIES)[number];
 export const REVIEW_TAG = 'review';
-export const codeReviewSchema = z
-  .object({
-    enabled: z.boolean(),
-    // Раз во столько итераций с коммитами; ручной запуск — кнопкой «Ревью» в любой момент
-    everyIterations: z.number().int().min(1).max(100),
-    // Ревьюер: auto — первый агент очереди другого провайдера, чем основной (независимый взгляд), иначе основной;
-    // число — агент очереди по номеру (0 — основной)
-    reviewer: z.union([z.literal('auto'), z.number().int().min(0).max(20)]),
-    // Модель ревьюера; пусто — модель профиля «Планирование» выбранного агента
-    model: z.string().trim().max(80),
-    effort: effortSchema,
-    minSeverity: z.enum(REVIEW_SEVERITIES),
-    // Свои правила ревью человека: на что смотреть, что не считать ошибкой
-    rules: z.string().max(4000),
-  })
-  .default(() => ({ ...DEFAULT_CODE_REVIEW }));
-export type CodeReviewSettings = z.infer<typeof codeReviewSchema>;
+// new — коммиты, которых ещё не видел ни один ревьюер; project — весь проект целиком
+export const REVIEW_SCOPES = ['new', 'project'] as const;
+export type ReviewScopeKind = (typeof REVIEW_SCOPES)[number];
+const codeReviewObject = z.object({
+  enabled: z.boolean(),
+  // Автоматически: раз во столько итераций с коммитами. Вручную — кнопкой «Ревью» в любой момент
+  everyIterations: z.number().int().min(1).max(100),
+  // Первый ревьюер: auto — агент другого провайдера, чем основной (чужая модель не повторяет слепые пятна автора),
+  // либо ключ агента очереди (agentKey). Остальные агенты очереди — его запасные при лимите
+  reviewer: z.string().trim().min(1),
+  // Модель и усилие ревью у агентов очереди; агент без записи ревьюит моделью своего профиля «Планирование»
+  models: z.array(tagModelSchema).max(20),
+  minSeverity: z.enum(REVIEW_SEVERITIES),
+  // Свои правила ревью человека: на что смотреть, что не считать ошибкой
+  rules: z.string().max(4000),
+});
+export type CodeReviewSettings = z.infer<typeof codeReviewObject>;
+export const REVIEWER_AUTO = 'auto';
 export const DEFAULT_CODE_REVIEW: CodeReviewSettings = {
   enabled: false,
   everyIterations: 5,
-  reviewer: 'auto',
-  model: '',
-  effort: 'high',
+  reviewer: REVIEWER_AUTO,
+  models: [],
   minSeverity: 'major',
   rules: '',
 };
+// Первый вид настроек (номер агента, одна модель на всех) читается как auto без своих моделей
+export const codeReviewSchema = z
+  .preprocess(value => {
+    if (typeof value !== 'object' || value === null || 'models' in value) return value;
+    return { ...DEFAULT_CODE_REVIEW, ...value, reviewer: REVIEWER_AUTO, models: [] };
+  }, codeReviewObject)
+  .default(() => ({ ...DEFAULT_CODE_REVIEW }));
+
+export interface ReviewerSetup {
+  setup: AgentSetup;
+  model: string;
+  effort: Effort;
+}
+
+// Очередь ревьюеров по порядку: первый ревьюер, затем остальные агенты проекта на случай его лимита
+export function reviewerQueue(config: ProjectConfig): ReviewerSetup[] {
+  const chain = agentChain(config);
+  const primary = chain[0];
+  const settings = config.review;
+  const first =
+    settings.reviewer === REVIEWER_AUTO
+      ? (chain.find(setup => setup.provider !== primary?.provider) ?? primary)
+      : (chain.find(setup => agentKey(setup) === settings.reviewer) ?? primary);
+  const ordered = first ? [first, ...chain.filter(setup => setup !== first)] : chain;
+  return ordered.map(setup => {
+    const own = settings.models.find(item => item.agent === agentKey(setup));
+    return {
+      setup,
+      model: own?.model ?? setup.models.plan.model,
+      effort: own?.effort ?? setup.models.plan.effort,
+    };
+  });
+}
 
 export const projectConfigSchema = z.object({
   version: z.literal(1),
