@@ -1,6 +1,6 @@
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { RotateCcw, Search } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   DEFAULT_BROWSER,
@@ -183,7 +183,9 @@ export function ProjectSettingsScreen() {
     ? PROJECT_SETTINGS_SECTIONS.filter(section => matchesSettings(section, query))
     : PROJECT_SETTINGS_SECTIONS.filter(section => section.tab === tab);
   // Разделы появляются вместе с конфигурацией: до неё следить не за чем
-  const active = useActiveSection(config ? sections.map(section => `settings-${section.id}`) : []);
+  const { active, pin } = useActiveSection(
+    config ? sections.map(section => `settings-${section.id}`) : [],
+  );
 
   useEffect(() => {
     setDraft(null);
@@ -281,6 +283,7 @@ export function ProjectSettingsScreen() {
               onClick={event => {
                 event.preventDefault();
                 const target = document.getElementById(`settings-${section.id}`);
+                pin(section.id);
                 if (target) scrollToElement(target, 'smooth');
               }}
               aria-current={active === section.id ? 'location' : undefined}
@@ -462,37 +465,75 @@ function configIssue(config: ProjectConfig): string | null {
   return `Не сохранится: ${path ? `${path} — ` : ''}${message}`;
 }
 
-// Раздел, который сейчас читают: последний, чей верх уже дошёл до шапки с вкладками. Считается на каждом кадре
-// прокрутки, чтобы подсветка в меню не отставала от экрана
-function useActiveSection(ids: string[]): string | null {
+// Раздел, который сейчас читают: последний, чей верх уже дошёл до шапки с вкладками; у самого низа страницы —
+// последний раздел (короткие нижние разделы до шапки не доезжают). Считается на каждом кадре прокрутки.
+// Пункт меню, по которому кликнули, остаётся выбранным, пока человек сам не прокрутит страницу
+function useActiveSection(ids: string[]): { active: string | null; pin: (id: string) => void } {
   const [active, setActive] = useState<string | null>(null);
+  const pinned = useRef<string | null>(null);
   const key = ids.join(',');
   useEffect(() => {
     const list = key.split(',').filter(Boolean);
     let frame = 0;
     const measure = (): void => {
       frame = 0;
+      if (pinned.current !== null) return;
       const header = document.getElementById('project-settings-header');
       const line = (header?.getBoundingClientRect().bottom ?? 0) + ACTIVE_OFFSET;
+      const pane = header ? scrollParent(header) : null;
+      const atBottom =
+        pane !== null &&
+        pane.scrollTop > 0 &&
+        pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 2;
       let current = list[0] ?? null;
-      for (const id of list) {
-        const element = document.getElementById(id);
-        if (element && element.getBoundingClientRect().top <= line) current = id;
-      }
+      if (atBottom) current = list[list.length - 1] ?? current;
+      else
+        for (const id of list) {
+          const element = document.getElementById(id);
+          if (element && element.getBoundingClientRect().top <= line) current = id;
+        }
       setActive(current ? current.replace(/^settings-/, '') : null);
     };
     const schedule = (): void => {
       if (frame === 0) frame = requestAnimationFrame(measure);
     };
+    // Прокрутку начал человек: выбор кликом снимается
+    const release = (): void => {
+      if (pinned.current === null) return;
+      pinned.current = null;
+      schedule();
+    };
     measure();
     // Прокручивается не окно, а панель экрана: слушаем прокрутку любого предка в фазе перехвата
     document.addEventListener('scroll', schedule, true);
     window.addEventListener('resize', schedule);
+    window.addEventListener('wheel', release, { passive: true });
+    window.addEventListener('touchmove', release, { passive: true });
+    window.addEventListener('keydown', release);
+    // Перетаскивание полосы прокрутки; клик по меню тоже начинается с него, но выбор ставится уже после
+    window.addEventListener('pointerdown', release);
     return () => {
       if (frame !== 0) cancelAnimationFrame(frame);
       document.removeEventListener('scroll', schedule, true);
       window.removeEventListener('resize', schedule);
+      window.removeEventListener('wheel', release);
+      window.removeEventListener('touchmove', release);
+      window.removeEventListener('keydown', release);
+      window.removeEventListener('pointerdown', release);
     };
   }, [key]);
-  return active;
+  const pin = (id: string): void => {
+    pinned.current = id;
+    setActive(id);
+  };
+  return { active, pin };
+}
+
+function scrollParent(element: HTMLElement): HTMLElement | null {
+  for (let node = element.parentElement; node; node = node.parentElement) {
+    const { overflowY } = getComputedStyle(node);
+    if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight)
+      return node;
+  }
+  return null;
 }
