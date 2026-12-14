@@ -11,6 +11,7 @@ import { InsightsService } from './application/insights.service';
 import { MemoryCompactor } from './application/memory-compactor';
 import { ReportService } from './application/report.service';
 import { AnalyticsBuilder } from './domain/analytics-builder';
+import { MemoryCompactionPolicy } from './domain/memory-compaction.policy';
 import { ReportBuilder } from './domain/report-builder';
 import { ReportDigest } from './domain/report-digest';
 import { ReportRangePolicy } from './domain/report-range.policy';
@@ -42,6 +43,7 @@ export function createReportModule(deps: ReportModuleDeps) {
     deps.iterations.repository,
     deps.completions,
     new AnalyticsBuilder(),
+    new MemoryCompactionPolicy(),
     deps.clock,
   );
   const compactor = new MemoryCompactor(
