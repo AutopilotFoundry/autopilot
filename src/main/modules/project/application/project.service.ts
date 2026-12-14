@@ -3,7 +3,7 @@ import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import type { CreateProjectInput, FolderInspection } from '@shared/api';
-import { attachmentRef, MAX_ATTACHMENT_BYTES } from '@shared/loop';
+import { attachmentRef, MAX_ATTACHMENT_BYTES, MAX_NOTE_TEXT } from '@shared/loop';
 import type { AgentNote, LoopFileKey, NoteScope } from '@shared/loop';
 import type { ProjectConfig } from '@shared/project-config';
 
@@ -129,6 +129,9 @@ export class ProjectService {
     attachments: string[] = [],
   ): Promise<AgentNote[]> {
     const project = await this.get(projectId);
+    // Проверка до записи: notes.json читается той же схемой, и не прошедшее её указание пропало бы молча
+    if (text.trim().length > MAX_NOTE_TEXT)
+      throw new DomainError('note-long', `Указание длиннее ${MAX_NOTE_TEXT} символов`);
     await this.assertAttachments(project, attachments);
     const notes = [
       ...(await this.files.readNotes(project)),

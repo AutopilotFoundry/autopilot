@@ -48,9 +48,12 @@ export const NOTE_SCOPES = ['next', 'always', 'plan'] as const;
 export type NoteScope = (typeof NOTE_SCOPES)[number];
 export const noteScopeSchema = z.enum(NOTE_SCOPES);
 
+// Длина указания агенту: одна граница для ввода, чата и чтения notes.json, иначе длинное указание пропадало при чтении
+export const MAX_NOTE_TEXT = 20_000;
+
 export const agentNoteSchema = z.object({
   id: z.string().min(1),
-  text: z.string().trim().min(1).max(4000),
+  text: z.string().trim().min(1).max(MAX_NOTE_TEXT),
   scope: noteScopeSchema,
   createdAt: z.string(),
   // Файлы из .autopilot/attachments: картинки и документы к указанию

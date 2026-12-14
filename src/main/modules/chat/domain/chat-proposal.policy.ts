@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import type { ChatProposal } from '@shared/chat';
-import { NOTE_SCOPES } from '@shared/loop';
+import { MAX_NOTE_TEXT, NOTE_SCOPES } from '@shared/loop';
 import { projectConfigSchema } from '@shared/project-config';
 import type { ProjectConfig } from '@shared/project-config';
 
@@ -9,7 +9,8 @@ import type { ProjectConfig } from '@shared/project-config';
 const BLOCK = /```(autopilot-backlog|autopilot-config|autopilot-note)[^\n]*\n([\s\S]*?)\n```/g;
 const noteSchema = z.object({
   scope: z.enum(NOTE_SCOPES).default('next'),
-  text: z.string().trim().min(1),
+  // Длиннее не сохранится: такой блок остаётся текстом ответа, а не кнопкой, которая потеряет указание
+  text: z.string().trim().min(1).max(MAX_NOTE_TEXT),
 });
 const patchSchema = z.record(z.unknown());
 const MAX_CHANGE_TEXT = 120;

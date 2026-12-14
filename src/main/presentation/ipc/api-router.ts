@@ -14,6 +14,7 @@ import {
   attachmentsText,
   ITERATION_OUTCOMES,
   loopFileKeySchema,
+  MAX_NOTE_TEXT,
   noteScopeSchema,
   STEER_MODES,
   STOP_MODES,
@@ -245,7 +246,7 @@ export class ApiRouter {
       'notes.add': async (input: unknown) => {
         const parsed = projectRef
           .extend({
-            text: z.string().trim().min(1).max(4000),
+            text: z.string().trim().min(1).max(MAX_NOTE_TEXT),
             scope: noteScopeSchema,
             attachments: z.array(attachmentFileSchema).max(20).default([]),
           })
