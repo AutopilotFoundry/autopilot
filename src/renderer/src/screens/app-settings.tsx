@@ -260,7 +260,7 @@ export function AppSettingsScreen() {
                   checked={draft.checkUpdates}
                   onChange={value => setDraft({ ...draft, checkUpdates: value })}
                   label="Сообщать о новой версии"
-                  description="Раз в 6 часов приложение смотрит теги репозитория; новая версия — уведомление и ссылка на релиз в боковой панели"
+                  description="При запуске и раз в 30 минут приложение смотрит теги репозитория; новая версия — уведомление и ссылка на релиз в боковой панели"
                 />
                 <UpdateCheck />
               </section>
