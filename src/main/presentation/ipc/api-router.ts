@@ -20,6 +20,7 @@ import {
 import { projectConfigSchema, REVIEW_SCOPES } from '@shared/project-config';
 import { reportRangeSchema } from '@shared/report';
 
+import type { ChatService } from '../../modules/chat';
 import type { IterationRepositoryPort } from '../../modules/iteration';
 import type { LegacyImportModule } from '../../modules/legacy-import';
 import type { LoopSupervisor } from '../../modules/loop';
@@ -56,6 +57,7 @@ export interface ApiRouterDeps {
   reports: ReportService;
   insights: InsightsService;
   review: ReviewService;
+  chat: ChatService;
   diffs: IterationDiffQuery;
   desktop: DesktopActions;
 }
@@ -345,6 +347,33 @@ export class ApiRouter {
           })
           .parse(input);
         return this.deps.review.review(parsed.iterationId, parsed.decision, parsed.comment || null);
+      },
+      'chat.state': async (input: unknown) =>
+        this.deps.chat.state(projectRef.parse(input).projectId),
+      'chat.send': async (input: unknown) => {
+        const parsed = projectRef.extend({ text: z.string().min(1).max(20_000) }).parse(input);
+        return this.deps.chat.send(parsed.projectId, parsed.text);
+      },
+      'chat.stop': (input: unknown) => {
+        this.deps.chat.stop(projectRef.parse(input).projectId);
+        return null;
+      },
+      'chat.reset': async (input: unknown) =>
+        this.deps.chat.reset(projectRef.parse(input).projectId),
+      'chat.resolve': async (input: unknown) => {
+        const parsed = projectRef
+          .extend({
+            messageId: z.string().min(1),
+            index: z.number().int().min(0),
+            action: z.enum(['apply', 'dismiss']),
+          })
+          .parse(input);
+        return this.deps.chat.resolve(
+          parsed.projectId,
+          parsed.messageId,
+          parsed.index,
+          parsed.action,
+        );
       },
       'files.stats': async (input: unknown) =>
         this.deps.insights.promptStats(projectRef.parse(input).projectId),
