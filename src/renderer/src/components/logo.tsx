@@ -23,13 +23,15 @@ export function AutopilotMark({ size = 24 }: { size?: number }) {
   );
 }
 
-// A и i выделены огненным цветом знака: в имени автопилота спрятан AI. Буква i строчная,
-// чтобы имя читалось и искалось как обычное слово Autopilot, а не путалось с L
+// A и I выделены огненным цветом знака: в имени автопилота спрятан AI. Имя набрано капсом с разрядкой —
+// заметно в шапке панели, но по высоте не больше знака рядом
 export function AutopilotWordmark() {
   return (
     <span className="flex items-center gap-2.5">
-      <AutopilotMark />
-      <span className="text-[15px] font-semibold tracking-[-0.01em]" aria-label="Autopilot">
+      <AutopilotMark size={28} />
+      <span
+        className="text-[18px] leading-none font-bold tracking-[0.08em] uppercase"
+        aria-label="Autopilot">
         <span className="text-[#ff8a2a]">A</span>utop<span className="text-[#ff8a2a]">i</span>lot
       </span>
     </span>
