@@ -67,9 +67,14 @@ export interface SessionRequest {
   chain?: AgentSetup[];
 }
 
+// Ответ инструмента Claude in Chrome, когда расширение не на связи
+const BROWSER_DISCONNECTED =
+  /browser extension is not connected|расширение[^.]{0,40}не подключено/i;
+
 // Одна сессия агента. Лимит подписки обрывает её посреди работы: правки остаются, сессия ждёт сброса
 // и повторяется в тот же лог. 'stopped' — цикл остановлен на лимите: человеком во время ожидания или сам по stopOnLimit
 export class AgentSessionService {
+  private readonly browserWarned = new WeakSet<RunContext>();
   public constructor(
     private readonly agents: AgentRegistryPort,
     private readonly limits: LimitPolicy,
@@ -241,6 +246,7 @@ export class AgentSessionService {
             silence.heard(event);
             this.trackTool(context, event);
             this.enforceBans(context, event);
+            if (profile.chrome) this.watchBrowser(context, event);
             this.bus.publish({
               type: 'agent',
               projectId: project.id,
@@ -366,6 +372,21 @@ export class AgentSessionService {
       context.run.toolFinished();
       context.publishStatus();
     }
+  }
+
+  // Расширение Chrome не подключено: агент закроет UI задачу без проверки в браузере. Человек узнаёт об этом
+  // один раз за запуск, с тем, что починить
+  private watchBrowser(context: RunContext, event: AgentEvent): void {
+    if (event.kind !== 'tool-result' || !BROWSER_DISCONNECTED.test(event.text)) return;
+    if (this.browserWarned.has(context)) return;
+    this.browserWarned.add(context);
+    const text =
+      'Браузер недоступен: расширение Claude in Chrome не подключено. Открой Chrome, войди в расширении в тот же аккаунт claude.ai, что и Claude Code, и проверь в настройках проекта → «Браузер»';
+    void context.log('warn', text);
+    const project = context.project;
+    this.notifier.notify(`${project.name}: браузер не подключён`, text, () =>
+      this.openProject(project.id),
+    );
   }
 
   // Запрещённая команда: сессия останавливается вместе с командой и продолжается с объяснением запрета
