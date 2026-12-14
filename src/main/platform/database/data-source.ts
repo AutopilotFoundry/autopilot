@@ -11,6 +11,7 @@ import { LoopResilience1734200000000 } from './migrations/1734200000000-loop-res
 import { Reports1734300000000 } from './migrations/1734300000000-reports';
 import { ReviewAndAgent1734400000000 } from './migrations/1734400000000-review-and-agent';
 import { IterationPages1734500000000 } from './migrations/1734500000000-iteration-pages';
+import { IterationUsage1734600000000 } from './migrations/1734600000000-iteration-usage';
 
 // Локальная база приложения: реестр проектов, история итераций, журнал запусков и настройки.
 // Схема меняется только миграциями, они применяются при старте
@@ -32,6 +33,7 @@ export async function openDatabase(file: string): Promise<DataSource> {
       Reports1734300000000,
       ReviewAndAgent1734400000000,
       IterationPages1734500000000,
+      IterationUsage1734600000000,
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

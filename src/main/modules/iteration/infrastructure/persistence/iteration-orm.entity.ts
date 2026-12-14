@@ -60,6 +60,10 @@ export class IterationOrmEntity {
   @Column({ type: 'integer', nullable: true })
   public turns: number | null;
 
+  // Расход токенов по моделям, JSON
+  @Column({ type: 'text', nullable: true })
+  public usage: string | null;
+
   @Column({ name: 'agent_pid', type: 'integer', nullable: true })
   public agentPid: number | null;
 

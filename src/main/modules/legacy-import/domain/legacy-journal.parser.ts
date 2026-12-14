@@ -73,6 +73,7 @@ export class LegacyJournalParser {
       failedBranch: null,
       costUsd: null,
       turns: null,
+      usage: null,
       review: null,
       agent: 'claude',
     };

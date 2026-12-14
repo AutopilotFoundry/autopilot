@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-import { REVIEW_DECISIONS } from '@shared/loop';
-import type { IterationRecord, IterationReview } from '@shared/loop';
+import { iterationUsageSchema, REVIEW_DECISIONS } from '@shared/loop';
+import type { IterationRecord, IterationReview, IterationUsage } from '@shared/loop';
 
 import { Iteration } from '../../domain/iteration.entity';
 import type { FileMarks } from '../../domain/iteration.entity';
@@ -38,9 +38,16 @@ export class IterationMapper {
       failedBranch: row.failedBranch,
       costUsd: row.costUsd,
       turns: row.turns,
+      usage: IterationMapper.usage(row.usage),
       review: IterationMapper.review(row.review),
       agent: row.agent,
     };
+  }
+
+  private static usage(raw: string | null): IterationUsage | null {
+    if (!raw) return null;
+    const parsed = iterationUsageSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
   }
 
   private static review(raw: string | null): IterationReview | null {
@@ -86,6 +93,7 @@ export class IterationMapper {
     row.failedBranch = record.failedBranch;
     row.costUsd = record.costUsd;
     row.turns = record.turns;
+    row.usage = record.usage ? JSON.stringify(record.usage) : null;
     row.review = record.review ? JSON.stringify(record.review) : null;
     row.agent = record.agent;
     row.agentPid = agentPid;

@@ -264,7 +264,7 @@ export class AgentSessionService {
         context.run.clearTools();
         context.publishStatus();
         iteration.attachAgent(null);
-        iteration.addUsage(result.costUsd, result.turns);
+        iteration.addUsage(result.costUsd, result.turns, result.tokens);
         await context.saveIteration(iteration);
         if (steer !== null && !context.signal.aborted && steer.mode === 'revert') {
           // Откат ничего не теряет: коммиты попытки — в отдельной ветке, правки — в stash. Сессия начинается заново

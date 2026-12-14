@@ -4,9 +4,13 @@ import type {
   IterationOutcome,
   IterationRecord,
   IterationReview,
+  IterationUsage,
 } from '@shared/loop';
 
 import { DomainError } from '../../../shared/domain-error';
+
+// Токены одной сессии агента: итерация складывает их в свой расход
+export type IterationSessionTokens = Omit<IterationUsage, 'sessions'>;
 
 export interface IterationStart {
   id: string;
@@ -50,6 +54,7 @@ export class Iteration {
         failedBranch: null,
         costUsd: null,
         turns: null,
+        usage: null,
         review: null,
         agent: null,
       },
@@ -113,9 +118,51 @@ export class Iteration {
     this.pid = pid;
   }
 
-  public addUsage(costUsd: number | null, turns: number | null): void {
+  public addUsage(
+    costUsd: number | null,
+    turns: number | null,
+    tokens: IterationSessionTokens | null = null,
+  ): void {
     if (costUsd !== null) this.state.costUsd = (this.state.costUsd ?? 0) + costUsd;
     if (turns !== null) this.state.turns = (this.state.turns ?? 0) + turns;
+    if (tokens !== null) this.state.usage = Iteration.mergeTokens(this.state.usage, tokens);
+  }
+
+  // Сессии итерации складываются: модели по имени, пик контекста — наибольший из сессий
+  private static mergeTokens(
+    usage: IterationUsage | null,
+    tokens: IterationSessionTokens,
+  ): IterationUsage {
+    const models = new Map((usage?.models ?? []).map(model => [model.model, model]));
+    for (const model of tokens.models) {
+      const current = models.get(model.model);
+      models.set(
+        model.model,
+        current
+          ? {
+              model: model.model,
+              inputTokens: current.inputTokens + model.inputTokens,
+              outputTokens: current.outputTokens + model.outputTokens,
+              cacheReadTokens: current.cacheReadTokens + model.cacheReadTokens,
+              cacheWriteTokens: current.cacheWriteTokens + model.cacheWriteTokens,
+              costUsd:
+                current.costUsd === null && model.costUsd === null
+                  ? null
+                  : (current.costUsd ?? 0) + (model.costUsd ?? 0),
+            }
+          : model,
+      );
+    }
+    const peaks = [usage?.peakContext ?? null, tokens.peakContext].filter(
+      (peak): peak is number => peak !== null,
+    );
+    return {
+      models: [...models.values()],
+      peakContext: peaks.length > 0 ? Math.max(...peaks) : null,
+      contextWindow: tokens.contextWindow ?? usage?.contextWindow ?? null,
+      requests: (usage?.requests ?? 0) + tokens.requests,
+      sessions: (usage?.sessions ?? 0) + 1,
+    };
   }
 
   public recordFixAttempt(): void {
