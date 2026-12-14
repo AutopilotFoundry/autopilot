@@ -11,6 +11,7 @@ import type { SettingsRepository } from '../settings';
 
 import { AgentCompletionService } from './application/agent-completion.service';
 import { AgentSessionService } from './application/agent-session.service';
+import { CodeReviewService } from './application/code-review.service';
 import { IterationRunner } from './application/iteration-runner.service';
 import { LoopSupervisor } from './application/loop-supervisor';
 import { PromptRenderer } from './application/prompt-renderer';
@@ -22,6 +23,7 @@ import { AgentProfilePolicy } from './domain/polices/agent-profile.policy';
 import { BacklogArchivePolicy } from './domain/polices/backlog-archive.policy';
 import { BacklogReviewPolicy } from './domain/polices/backlog-review.policy';
 import { BranchPolicy } from './domain/polices/branch.policy';
+import { CodeReviewPolicy } from './domain/polices/code-review.policy';
 import { CommandBanPolicy } from './domain/polices/command-ban.policy';
 import { CostAnomalyPolicy } from './domain/polices/cost-anomaly.policy';
 import { DocsUpkeepPolicy } from './domain/polices/docs-upkeep.policy';
@@ -61,21 +63,30 @@ export function createLoopModule(deps: LoopModuleDeps) {
   const branches = new BranchPolicy();
   const verification = new VerificationService(deps.git, deps.processes);
   const rollback = new RollbackService(deps.git, deps.processes, branches);
+  const sessions = new AgentSessionService(
+    agents,
+    limits,
+    new CommandBanPolicy(),
+    deps.bus,
+    deps.notifier,
+    deps.openProject,
+    rollback,
+    new ProtectedPathsGuard(deps.git),
+    new GitGuardPolicy(),
+  );
+  const codeReview = new CodeReviewService({
+    iterations: deps.iterations.repository,
+    files: deps.projects.files,
+    git: deps.git,
+    sessions,
+    rollback,
+    policy: new CodeReviewPolicy(),
+  });
   const iterationRunner = new IterationRunner({
     iterations: deps.iterations.repository,
     files: deps.projects.files,
     git: deps.git,
-    sessions: new AgentSessionService(
-      agents,
-      limits,
-      new CommandBanPolicy(),
-      deps.bus,
-      deps.notifier,
-      deps.openProject,
-      rollback,
-      new ProtectedPathsGuard(deps.git),
-      new GitGuardPolicy(),
-    ),
+    sessions,
     verification,
     rollback,
     prompts: new PromptRenderer(),
@@ -107,6 +118,7 @@ export function createLoopModule(deps: LoopModuleDeps) {
       agents,
       verification,
       iterationRunner,
+      codeReview,
       journal: new RunJournalRepository(deps.dataSource),
       foreignLoops: new ProcessForeignLoopDetector(deps.processes),
       branches,
