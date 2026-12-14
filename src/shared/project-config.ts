@@ -437,6 +437,38 @@ export const memorySchema = z
 export const DEFAULT_MEMORY = { compactTokens: 12_000 };
 export type MemorySettings = z.infer<typeof memorySchema>;
 
+// Независимое ревью кода: раз в N итераций с коммитами отдельная сессия ревьюера смотрит коммиты с прошлого ревью.
+// Код он не правит; находки не ниже minSeverity встают задачами [review] в начало бэклога, и цикл исправляет их первыми
+export const REVIEW_SEVERITIES = ['critical', 'major', 'minor'] as const;
+export type ReviewSeverity = (typeof REVIEW_SEVERITIES)[number];
+export const REVIEW_TAG = 'review';
+export const codeReviewSchema = z
+  .object({
+    enabled: z.boolean(),
+    // Раз во столько итераций с коммитами; ручной запуск — кнопкой «Ревью» в любой момент
+    everyIterations: z.number().int().min(1).max(100),
+    // Ревьюер: auto — первый агент очереди другого провайдера, чем основной (независимый взгляд), иначе основной;
+    // число — агент очереди по номеру (0 — основной)
+    reviewer: z.union([z.literal('auto'), z.number().int().min(0).max(20)]),
+    // Модель ревьюера; пусто — модель профиля «Планирование» выбранного агента
+    model: z.string().trim().max(80),
+    effort: effortSchema,
+    minSeverity: z.enum(REVIEW_SEVERITIES),
+    // Свои правила ревью человека: на что смотреть, что не считать ошибкой
+    rules: z.string().max(4000),
+  })
+  .default(() => ({ ...DEFAULT_CODE_REVIEW }));
+export type CodeReviewSettings = z.infer<typeof codeReviewSchema>;
+export const DEFAULT_CODE_REVIEW: CodeReviewSettings = {
+  enabled: false,
+  everyIterations: 5,
+  reviewer: 'auto',
+  model: '',
+  effort: 'high',
+  minSeverity: 'major',
+  rules: '',
+};
+
 export const projectConfigSchema = z.object({
   version: z.literal(1),
   name: z.string().trim().min(1).max(80),
@@ -452,6 +484,7 @@ export const projectConfigSchema = z.object({
   // Свои подстановки для промптов: {{имя}} заменяется значением. Встроенные имена ({{repos}} и др.) не перекрываются
   docs: docsSchema,
   memory: memorySchema,
+  review: codeReviewSchema,
   // Какие задачи агент заводит сам при планировании и разбиении; уже стоящие в бэклоге делаются как есть
   focus: z
     .array(z.enum(TASK_FOCUS_KINDS))

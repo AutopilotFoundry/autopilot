@@ -1,4 +1,4 @@
-import type { IterationOutcome, LoopPhase } from '@shared/loop';
+import type { IterationKind, IterationOutcome, LoopPhase } from '@shared/loop';
 
 // Словарь состояний: одни и те же слова и цвета на ленте, в истории, в шапке и в трее
 
@@ -76,11 +76,12 @@ export function isBusy(phase: LoopPhase): boolean {
 // Подпись итерации: задача, а если её нет (история старого цикла) — что известно об итерации
 export function iterationTitle(record: {
   task: string | null;
-  kind: 'task' | 'plan';
+  kind: IterationKind;
   commits: { repo: string }[];
 }): { text: string; known: boolean } {
   if (record.task) return { text: record.task, known: true };
   if (record.kind === 'plan') return { text: 'Планирование задач', known: false };
+  if (record.kind === 'review') return { text: 'Ревью кода', known: false };
   const repos = [...new Set(record.commits.map(commit => commit.repo))];
   return {
     text: repos.length > 0 ? `Коммиты в ${repos.join(', ')}` : 'Задача не записана',

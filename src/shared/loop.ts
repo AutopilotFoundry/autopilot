@@ -89,7 +89,7 @@ export const ITERATION_OUTCOMES = [
 ] as const;
 export type IterationOutcome = (typeof ITERATION_OUTCOMES)[number];
 
-export type IterationKind = 'task' | 'plan';
+export type IterationKind = 'task' | 'plan' | 'review';
 
 export interface IterationCommit {
   repo: string;
