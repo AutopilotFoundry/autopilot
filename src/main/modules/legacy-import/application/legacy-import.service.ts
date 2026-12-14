@@ -3,6 +3,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import type { LegacyImportPreview } from '@shared/api';
 import type { IterationRecord, LoopFileKey } from '@shared/loop';
 import {
+  DEFAULT_CODE_REVIEW,
   DEFAULT_DOCS,
   DEFAULT_LOOP_SETTINGS,
   DEFAULT_MEMORY,
@@ -134,6 +135,7 @@ export class LegacyImportService {
       subagents: [],
       protectedPaths: [],
       memory: DEFAULT_MEMORY,
+      review: DEFAULT_CODE_REVIEW,
       docs: DEFAULT_DOCS,
       focus: [...TASK_FOCUS_KINDS],
       variables: {},

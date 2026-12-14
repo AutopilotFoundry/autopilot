@@ -124,6 +124,15 @@ export function PresetPicker({ config, patch }: { config: ProjectConfig; patch: 
           ? current.models
           : preset.models[current.agent.provider],
       loop: { ...current.loop, ...preset.loop },
+      // Запасные Claude и Codex получают модели того же режима: иначе при лимите основного режим теряется
+      agent: {
+        ...current.agent,
+        fallbacks: current.agent.fallbacks.map(fallback =>
+          fallback.provider === 'custom'
+            ? fallback
+            : { ...fallback, models: preset.models[fallback.provider] },
+        ),
+      },
     }));
   return (
     <div className="flex flex-col gap-2">

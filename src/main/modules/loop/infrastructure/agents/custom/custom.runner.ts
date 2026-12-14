@@ -61,8 +61,10 @@ export class CustomRunner implements AgentRunnerPort {
     const result = await this.processes.run(this.agent.command, args, {
       cwd: request.cwd,
       input: request.prompt,
-      timeoutMs: 180_000,
+      timeoutMs: request.timeoutMs,
     });
+    if (result.timedOut)
+      throw new Error(`${this.label} не ответил за ${request.timeoutMs / 1000} с`);
     return { text: result.output.trim(), costUsd: null };
   }
 
@@ -80,15 +82,24 @@ export class CustomRunner implements AgentRunnerPort {
   }
 }
 
+const TAIL_LINES = 20;
+
 class PlainTextParser implements AgentOutputParser {
   public readonly usage = { costUsd: null, turns: null };
   // Произвольный вывод не сообщает итог: сессия кончается выходом процесса
   public readonly finished = false;
   public readonly sessionId = null;
+  // Свой CLI не сообщает лимит событием и не отделяет ошибки: лимит ищется по последним строкам вывода и stderr
+  public readonly limit = null;
+  public readonly errors: string[] = [];
   private readonly lines: LineBuffer;
 
   public constructor(emit: (event: AgentEvent) => void) {
     this.lines = new LineBuffer(line => {
+      if (line.trim()) {
+        this.errors.push(line.trim());
+        if (this.errors.length > TAIL_LINES) this.errors.shift();
+      }
       if (line.trim())
         emit({
           seq: 0,

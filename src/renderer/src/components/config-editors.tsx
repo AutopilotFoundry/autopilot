@@ -11,6 +11,7 @@ import {
   LIMIT_RETURN_MODES,
   MODEL_PROFILE_KEYS,
   primaryAgent,
+  REVIEW_SEVERITIES,
   TASK_FOCUS_KINDS,
   TASK_FOCUS_LABELS,
   withAgentDocs,
@@ -21,6 +22,7 @@ import type {
   BacklogReviewSettings,
   Check,
   CheckKind,
+  CodeReviewSettings,
   CustomAgent,
   Effort,
   FallbackAgent,
@@ -138,6 +140,69 @@ export function agentTitle(agent: Pick<AgentSetup, 'provider' | 'custom'>): stri
   return agent.custom?.name || agent.custom?.command || AGENT_TEXT.custom.name;
 }
 
+// Как свой CLI сообщает о лимите: без этого цикл узнаёт лимит по встроенным текстам Claude и Codex
+// и по сессии, упавшей за секунды без единого действия
+export function CustomLimitFields({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: Pick<CustomAgent, 'limitPattern' | 'limitExitCodes'>;
+  onChange: (change: Pick<CustomAgent, 'limitPattern' | 'limitExitCodes'>) => void;
+}) {
+  const [pattern, setPattern] = useState(value.limitPattern);
+  const [codes, setCodes] = useState(value.limitExitCodes.join(' '));
+  const patternValid = isValidPattern(pattern);
+  const parsedCodes = codes
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map(Number);
+  const codesValid = parsedCodes.every(code => Number.isInteger(code) && code >= 1 && code <= 255);
+  return (
+    <div className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-3">
+      <Field
+        label="Текст лимита"
+        htmlFor={`${id}-limit-pattern`}
+        hint="Регулярное выражение по последним строкам вывода и stderr, например rate limit|quota exceeded"
+        error={patternValid ? null : 'Неверное регулярное выражение'}>
+        <Input
+          id={`${id}-limit-pattern`}
+          className="font-mono text-[13px]"
+          value={pattern}
+          placeholder="quota exceeded"
+          onChange={event => {
+            setPattern(event.target.value);
+            if (isValidPattern(event.target.value))
+              onChange({ limitPattern: event.target.value, limitExitCodes: value.limitExitCodes });
+          }}
+        />
+      </Field>
+      <Field
+        label="Коды выхода лимита"
+        htmlFor={`${id}-limit-codes`}
+        hint="Через пробел; пусто — код не учитывается"
+        error={codesValid ? null : 'Коды — целые от 1 до 255'}>
+        <Input
+          id={`${id}-limit-codes`}
+          className="font-mono text-[13px]"
+          value={codes}
+          placeholder="75"
+          onChange={event => {
+            setCodes(event.target.value);
+            const next = event.target.value
+              .split(/[\s,]+/)
+              .filter(Boolean)
+              .map(Number);
+            if (next.every(code => Number.isInteger(code) && code >= 1 && code <= 255))
+              onChange({ limitPattern: value.limitPattern, limitExitCodes: next.slice(0, 10) });
+          }}
+        />
+      </Field>
+    </div>
+  );
+}
+
 // Свой CLI: выбор из библиотеки приложения или команда вручную; общий для основного и запасных агентов
 function CustomAgentFields({
   custom,
@@ -166,7 +231,13 @@ function CustomAgentFields({
             onChange={event => {
               const preset = presets.find(item => item.id === event.target.value);
               if (preset)
-                onChange({ name: preset.name, command: preset.command, args: preset.args });
+                onChange({
+                  name: preset.name,
+                  command: preset.command,
+                  args: preset.args,
+                  limitPattern: preset.limitPattern,
+                  limitExitCodes: preset.limitExitCodes,
+                });
             }}>
             <option value="">Вручную</option>
             {presets.map(preset => (
@@ -221,11 +292,24 @@ function CustomAgentFields({
           />
         </Field>
       </div>
+      <CustomLimitFields
+        // Выбор из библиотеки меняет значения целиком: поля начинаются заново с ними
+        key={chosen?.id ?? 'manual'}
+        id={id}
+        value={custom}
+        onChange={change => onChange({ ...custom, ...change })}
+      />
     </div>
   );
 }
 
-const NEW_CUSTOM_AGENT: CustomAgent = { name: null, command: '', args: ['{model}'] };
+const NEW_CUSTOM_AGENT: CustomAgent = {
+  name: null,
+  command: '',
+  args: ['{model}'],
+  limitPattern: '',
+  limitExitCodes: [],
+};
 
 // Запасной агент на месте основного и наоборот: каждый уносит свои модели, команду и аргументы
 function swapWithPrimary(config: ProjectConfig, index: number): ProjectConfig {
@@ -1317,6 +1401,8 @@ export function LimitsEditor({ config, patch }: { config: ProjectConfig; patch: 
                     key={day}
                     type="button"
                     aria-pressed={on}
+                    // Последний день не снимается: окно без дней никогда не откроется
+                    disabled={on && config.loop.schedule.days.length === 1}
                     onClick={() =>
                       set('schedule', {
                         ...config.loop.schedule,
@@ -1828,6 +1914,126 @@ export function BacklogReviewEditor({ config, patch }: { config: ProjectConfig; 
   );
 }
 
+// Независимое ревью кода: раз в N итераций с коммитами ревьюер ищет дефекты, находки становятся задачами [review]
+export function CodeReviewEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
+  const id = useId();
+  const review = config.review;
+  const chain = agentChain(config);
+  const set = (change: Partial<CodeReviewSettings>): void =>
+    patch(current => ({ ...current, review: { ...current.review, ...change } }));
+  const primary = chain[0];
+  const auto = chain.find(setup => setup.provider !== primary?.provider) ?? primary;
+  const chosen = review.reviewer === 'auto' ? auto : (chain[review.reviewer] ?? primary);
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4">
+        <Switch
+          id={`${id}-enabled`}
+          checked={review.enabled}
+          onChange={value => set({ enabled: value })}
+          label="Ревьюить работу цикла"
+          description="Отдельная итерация: ревьюер смотрит коммиты с прошлого ревью и код не правит. Находки встают задачами [review] первыми в бэклог. Вручную — кнопкой «Ревью» в шапке проекта"
+        />
+      </div>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-x-6 gap-y-5">
+        <Field label="Как часто" hint="Раз во столько итераций с коммитами" htmlFor={`${id}-every`}>
+          <Input
+            id={`${id}-every`}
+            type="number"
+            min={1}
+            max={100}
+            className="w-[120px] font-mono"
+            value={review.everyIterations}
+            onChange={event =>
+              set({
+                everyIterations: Math.max(
+                  1,
+                  Math.min(100, Math.round(Number(event.target.value) || 1)),
+                ),
+              })
+            }
+          />
+        </Field>
+        <Field
+          label="Ревьюер"
+          hint={
+            review.reviewer === 'auto' && chosen === primary
+              ? 'В очереди нет агента другого провайдера: ревьюит основной агент своей моделью ревью'
+              : 'Чужая модель не повторяет слепые пятна автора кода'
+          }
+          htmlFor={`${id}-reviewer`}>
+          <Select
+            id={`${id}-reviewer`}
+            value={String(review.reviewer)}
+            onChange={event =>
+              set({ reviewer: event.target.value === 'auto' ? 'auto' : Number(event.target.value) })
+            }>
+            <option value="auto">Авто{auto ? `: ${agentTitle(auto)}` : ''}</option>
+            {chain.map((setup, index) => (
+              <option key={`${agentKey(setup)}-${index}`} value={index}>
+                {index === 0 ? 'Основной' : `Запасной ${index}`}: {agentTitle(setup)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field
+          label="Модель ревьюера"
+          hint={`Пусто — модель планирования ревьюера${chosen ? ` (${chosen.models.plan.model})` : ''}`}
+          htmlFor={`${id}-model`}>
+          <Input
+            id={`${id}-model`}
+            className="font-mono text-[13px]"
+            value={review.model}
+            placeholder={chosen?.models.plan.model ?? ''}
+            onChange={event => set({ model: event.target.value })}
+          />
+        </Field>
+        <Field label="Усилие" htmlFor={`${id}-effort`}>
+          <Select
+            id={`${id}-effort`}
+            value={review.effort}
+            onChange={event => {
+              if (isEffort(event.target.value)) set({ effort: event.target.value });
+            }}>
+            {EFFORTS.map(effort => (
+              <option key={effort} value={effort}>
+                {EFFORT_TEXT[effort]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field
+          label="Задачи из находок"
+          hint="Находки ниже порога остаются в отчёте ревью"
+          htmlFor={`${id}-severity`}>
+          <Select
+            id={`${id}-severity`}
+            value={review.minSeverity}
+            onChange={event => {
+              const value = REVIEW_SEVERITIES.find(item => item === event.target.value);
+              if (value) set({ minSeverity: value });
+            }}>
+            <option value="critical">Только критичные</option>
+            <option value="major">Критичные и важные</option>
+            <option value="minor">Все, включая мелочи</option>
+          </Select>
+        </Field>
+      </div>
+      <Field
+        label="Свои правила ревью"
+        hint="На что смотреть особо и что не считать дефектом. Например: проверять миграции и индексы"
+        htmlFor={`${id}-rules`}>
+        <Textarea
+          id={`${id}-rules`}
+          rows={3}
+          value={review.rules}
+          onChange={event => set({ rules: event.target.value })}
+        />
+      </Field>
+    </div>
+  );
+}
+
 // Готовые субагенты для быстрого старта: добавляются копией и правятся как свои
 const SUBAGENT_TEMPLATES: Subagent[] = [
   {
@@ -2083,18 +2289,18 @@ export function ProtectedPathsEditor({ config, patch }: { config: ProjectConfig;
   );
 }
 
-// Память цикла: порог, после которого decisions.md и analysis.md сжимаются сами
+// Память цикла: порог, после которого старшие записи decisions.md и analysis.md уходят в архив
 export function MemoryEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
   const id = useId();
   const limit = config.memory.compactTokens;
   return (
     <Field
-      label="Сжимать память цикла"
+      label="Архивировать память цикла"
       htmlFor={`${id}-compact`}
       hint={
         limit > 0
-          ? `decisions.md или analysis.md больше ≈${limit.toLocaleString('ru-RU')} токенов после итерации сжимается дешёвой моделью профиля «Отчёт»; оригинал — в logs`
-          : 'Не сжимать: файлы растут, пока их не сожмёшь кнопкой на вкладке «Файлы и промпты»'
+          ? `decisions.md или analysis.md больше ≈${limit.toLocaleString('ru-RU')} токенов после итерации отдаёт старшие записи в .autopilot/archive — без модели и без потерь; агент ищет там поиском`
+          : 'Не архивировать: файлы растут, пока не перенесёшь записи кнопкой на вкладке «Файлы и промпты»'
       }>
       <div className="flex items-center gap-2">
         <span className="text-[13px] text-text-2">от</span>
@@ -2118,7 +2324,7 @@ export function MemoryEditor({ config, patch }: { config: ProjectConfig; patch: 
             }))
           }
         />
-        <span className="text-[13px] text-text-2">токенов · 0 — не сжимать</span>
+        <span className="text-[13px] text-text-2">токенов · 0 — не архивировать</span>
       </div>
     </Field>
   );

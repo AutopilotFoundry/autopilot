@@ -185,6 +185,10 @@ export class ApiRouter {
         const parsed = projectRef.extend({ allowDirty: z.boolean().default(false) }).parse(input);
         return loops.planOnce(parsed.projectId, parsed.allowDirty);
       },
+      'loop.reviewOnce': async (input: unknown) => {
+        const parsed = projectRef.extend({ allowDirty: z.boolean().default(false) }).parse(input);
+        return loops.reviewOnce(parsed.projectId, parsed.allowDirty);
+      },
       'loop.abortIteration': (input: unknown) =>
         loops.abortIteration(projectRef.parse(input).projectId),
       'loop.steer': async (input: unknown) => {
@@ -341,7 +345,7 @@ export class ApiRouter {
         this.deps.insights.promptStats(projectRef.parse(input).projectId),
       'files.compact': async (input: unknown) => {
         const parsed = projectRef.extend({ key: z.enum(['decisions', 'analysis']) }).parse(input);
-        return this.deps.insights.compact(parsed.projectId, parsed.key);
+        return this.deps.insights.rotate(parsed.projectId, parsed.key);
       },
       'analytics.project': async (input: unknown) => {
         const parsed = projectRef.extend({ days: z.number().int().min(1).max(365) }).parse(input);

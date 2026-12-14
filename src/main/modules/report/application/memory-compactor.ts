@@ -2,13 +2,14 @@ import type { LoopEvent } from '@shared/loop';
 
 import type { Clock } from '../../../shared/clock';
 import type { EventBus } from '../../../shared/event-bus';
+import { MEMORY_KEYS } from '../../project';
 import type { LoopFilesPort, ProjectService } from '../../project';
 
 import type { InsightsService } from './insights.service';
-import { estimateTokens, MEMORY_KEYS } from './insights.service';
+import { estimateTokens } from './insights.service';
 
-// Автосжатие памяти цикла: после каждой законченной итерации разросшийся decisions.md или analysis.md сжимается
-// дешёвой моделью. Идёт вне сессии агента; запись с проверкой версии, так что дописанное агентом не теряется
+// Ротация памяти цикла: после каждой законченной итерации разросшийся decisions.md или analysis.md отдаёт старшие
+// записи в архив. Без модели и без потерь; дописанное агентом за время переноса остаётся в файле
 export class MemoryCompactor {
   private readonly busy = new Set<string>();
   private unsubscribe: (() => void) | null = null;
@@ -49,18 +50,18 @@ export class MemoryCompactor {
       const tokens = estimateTokens((await this.projects.readFile(projectId, key)).content.length);
       if (tokens <= limit) continue;
       try {
-        const result = await this.insights.compact(projectId, key);
+        const result = await this.insights.rotate(projectId, key);
         await this.log(
           projectId,
           'info',
-          `Память цикла: ${key}.md сжат с ≈${tokens} до ≈${estimateTokens(result.after)} ток., оригинал — ${result.backup}`,
+          `Память цикла: старшие записи ${key}.md перенесены в архив, в файле ≈${estimateTokens(result.after)} ток. из ≈${tokens}`,
         );
         this.bus.publish({ type: 'files', projectId, keys: [key] });
       } catch (error) {
         await this.log(
           projectId,
           'warn',
-          `Память цикла: ${key}.md не сжат — ${error instanceof Error ? error.message : String(error)}`,
+          `Память цикла: ${key}.md не перенесён в архив — ${error instanceof Error ? error.message : String(error)}`,
         );
       }
     }

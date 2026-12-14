@@ -53,6 +53,9 @@ export class CodexStreamParser implements AgentOutputParser {
   public finished = false;
   // Продолжение сессии цикл у Codex не использует: поправка начинает сессию заново
   public readonly sessionId = null;
+  // Codex сообщает лимит текстом ошибки хода: его разбирает LimitPolicy по errors
+  public readonly limit = null;
+  public readonly errors: string[] = [];
   private readonly lines: LineBuffer;
 
   public constructor(private readonly emit: (event: AgentEvent) => void) {
@@ -73,7 +76,10 @@ export class CodexStreamParser implements AgentOutputParser {
       json = JSON.parse(raw);
     } catch {
       // Не JSON: сообщение CLI вне потока (ошибка запуска, лимит)
-      if (raw.trim()) this.publish(draft('system', raw.trim()));
+      if (raw.trim()) {
+        this.errors.push(raw.trim());
+        this.publish(draft('system', raw.trim()));
+      }
       return;
     }
     const parsed = line.safeParse(json);
@@ -89,9 +95,11 @@ export class CodexStreamParser implements AgentOutputParser {
         return;
       case 'turn.failed':
         this.finished = true;
+        this.errors.push(entry.error.message);
         this.publish(draft('result', entry.error.message, null, true));
         return;
       case 'error':
+        this.errors.push(entry.message);
         this.publish(draft('stderr', entry.message, null, true));
         return;
       case 'item.completed':

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 
 import type { FolderInspection } from '@shared/api';
 import {
+  DEFAULT_CODE_REVIEW,
   DEFAULT_DOCS,
   DEFAULT_LOOP_SETTINGS,
   DEFAULT_MEMORY,
@@ -50,6 +51,7 @@ function configFor(inspection: FolderInspection): ProjectConfig {
     subagents: [],
     protectedPaths: [],
     memory: DEFAULT_MEMORY,
+    review: DEFAULT_CODE_REVIEW,
     docs: DEFAULT_DOCS,
     focus: [...TASK_FOCUS_KINDS],
     variables: {},

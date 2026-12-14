@@ -11,6 +11,7 @@ import type { BranchPolicy } from '../domain/polices/branch.policy';
 import type { RunBudgetPolicy } from '../domain/polices/run-budget.policy';
 import type { SchedulePolicy } from '../domain/polices/schedule.policy';
 
+import type { CodeReviewService } from './code-review.service';
 import type { IterationRunner } from './iteration-runner.service';
 import type { AgentRegistryPort } from './ports/agent-runner.port';
 import type { ForeignLoopDetectorPort } from './ports/foreign-loop-detector.port';
@@ -25,6 +26,7 @@ export interface LoopEngineDeps extends RunContextDeps {
   agents: AgentRegistryPort;
   verification: VerificationService;
   iterationRunner: IterationRunner;
+  codeReview: CodeReviewService;
   journal: RunJournalPort;
   foreignLoops: ForeignLoopDetectorPort;
   branches: BranchPolicy;
@@ -42,8 +44,8 @@ export interface LoopEngineDeps extends RunContextDeps {
 export interface StartOptions {
   // Запустить поверх незакоммиченных правок: агент доведёт их как прерванную задачу
   allowDirty: boolean;
-  // Одна сессия планирования и выход
-  planOnly: boolean;
+  // Разовый запуск: одна сессия планирования или одно ревью и выход; null — обычный цикл
+  once: 'plan' | 'review' | null;
   // Продолжение запуска, оборванного падением приложения: та же ветка, тот же расход
   resume: ActiveRun | null;
 }
@@ -52,6 +54,8 @@ export interface StartOptions {
 export class LoopEngine {
   private readonly run: LoopRun;
   private context: RunContext | null = null;
+  // Человек попросил ревью, пока цикл идёт: оно выполнится перед следующей итерацией
+  private reviewRequested = false;
 
   public constructor(
     private readonly projectId: string,
@@ -129,6 +133,15 @@ export class LoopEngine {
     return this.status;
   }
 
+  // Ревью по кнопке в идущем цикле: встаёт перед следующей итерацией
+  public requestReview(): LoopStatus {
+    if (!this.run.isActive || !this.context)
+      throw new DomainError('loop-stopped', 'Цикл не запущен');
+    this.reviewRequested = true;
+    void this.context.log('info', 'Человек попросил ревью: оно пройдёт перед следующей итерацией');
+    return this.status;
+  }
+
   public cancelStop(): LoopStatus {
     this.run.cancelStop();
     this.context?.publishStatus();
@@ -150,6 +163,9 @@ export class LoopEngine {
         throw new DomainError('repo-dirty', `В ${repo.name} есть незакоммиченные правки`);
       }
     }
+    const schedule = project.config.loop.schedule;
+    if (schedule.enabled && schedule.days.length === 0)
+      throw new DomainError('schedule-empty', 'В расписании не выбран ни один день недели');
     const foreign = await this.deps.foreignLoops.find(project.rootDir);
     if (foreign)
       throw new DomainError(
@@ -173,10 +189,9 @@ export class LoopEngine {
     let releaseSleep: (() => void) | null = null;
     try {
       await this.deps.files.ensureLayout(context.project);
-      if (context.project.config.loop.preventSleep) releaseSleep = this.deps.sleepGuard.hold();
       await this.prepareBranch(context, options.resume);
-      // Разовое планирование не продолжается после падения: в журнал попадают только настоящие запуски
-      if (!options.planOnly) await this.saveJournal(context);
+      // Разовое планирование и ревью не продолжаются после падения: в журнал попадают только настоящие запуски
+      if (options.once === null) await this.saveJournal(context);
       await context.log('info', 'Замер планки проверок');
       for (const note of await this.deps.verification.measureBaselines(
         context.project,
@@ -192,6 +207,12 @@ export class LoopEngine {
         // Конфигурация и промпты перечитываются перед каждой итерацией: правки действуют без перезапуска
         context.project = await this.deps.projects.get(this.projectId);
         const settings = context.project.config.loop;
+        // Запрет сна включается и снимается правкой настроек на ходу, как и остальное
+        if (settings.preventSleep && !releaseSleep) releaseSleep = this.deps.sleepGuard.hold();
+        if (!settings.preventSleep && releaseSleep) {
+          releaseSleep();
+          releaseSleep = null;
+        }
         if (this.run.consecutiveFails >= settings.maxConsecutiveFails) {
           message = `${settings.maxConsecutiveFails} неудач подряд, цикл остановлен`;
           break;
@@ -202,12 +223,25 @@ export class LoopEngine {
           break;
         }
         if (!(await this.waitForWorkingConditions(context))) break;
+        // Ревью — своя итерация между задачами: по кнопке, разовым запуском или когда набралось N итераций с коммитами
+        if (
+          options.once === 'review' ||
+          this.reviewRequested ||
+          (options.once === null && (await this.deps.codeReview.isDue(context.project)))
+        ) {
+          this.reviewRequested = false;
+          const review = await this.deps.codeReview.run(context);
+          this.run.recordIteration(review.costUsd, false);
+          if (options.once === 'review') break;
+          await this.saveJournal(context);
+          continue;
+        }
         const { decision, costUsd } = await this.deps.iterationRunner.run(
           context,
-          options.planOnly ? 'plan' : 'task',
+          options.once === 'plan' ? 'plan' : 'task',
         );
         this.run.recordIteration(costUsd, decision?.countsAsFailure ?? false);
-        if (options.planOnly) break;
+        if (options.once === 'plan') break;
         await this.saveJournal(context);
         if (decision && decision.pauseMs > 0 && !this.run.stopRequested) {
           await context.log('info', `Пауза ${Math.round(decision.pauseMs / 60_000)} мин`);
@@ -240,7 +274,7 @@ export class LoopEngine {
       );
       context.publishStatus();
       const startedAt = this.run.snapshot().startedAt;
-      if (startedAt && !options.planOnly) this.deps.onRunFinished(this.projectId, startedAt);
+      if (startedAt && options.once === null) this.deps.onRunFinished(this.projectId, startedAt);
       if (this.deps.settings.get().notifyOnStop) {
         this.deps.notifier.notify(
           `${context.project.name}: цикл остановлен`,

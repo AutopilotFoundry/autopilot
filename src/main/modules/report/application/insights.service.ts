@@ -1,15 +1,12 @@
-import { join } from 'node:path';
-
 import type { ProjectAnalytics, PromptStats } from '@shared/api';
 import { DEFAULT_MEMORY } from '@shared/project-config';
 
-import { writeFileAtomic } from '../../../platform/files/atomic-write';
 import type { Clock } from '../../../shared/clock';
 import { DomainError } from '../../../shared/domain-error';
 import type { IterationRepositoryPort } from '../../iteration';
-import type { AgentCompletionService } from '../../loop';
-import type { ProjectService } from '../../project';
+import type { LoopFilesPort, MemoryKey, ProjectService } from '../../project';
 import type { AnalyticsBuilder } from '../domain/analytics-builder';
+import type { MemoryRotationPolicy } from '../domain/memory-rotation.policy';
 
 // Примерно столько символов русского текста приходится на токен: оценка для подсветки, не для счёта денег
 const CHARS_PER_TOKEN = 3.2;
@@ -22,20 +19,19 @@ const HEAVY_TOKENS: Record<string, number> = {
   failures: 3000,
 };
 
-export const MEMORY_KEYS = ['decisions', 'analysis'] as const;
-
 // Оценка токенов по числу символов текста
 export function estimateTokens(chars: number): number {
   return Math.round(chars / CHARS_PER_TOKEN);
 }
 
-// Аналитика и гигиена памяти цикла: размер того, что агент читает, и сжатие раздувшихся файлов дешёвой моделью
+// Аналитика и гигиена памяти цикла: размер того, что агент читает, и ротация разросшихся журналов в архив
 export class InsightsService {
   public constructor(
     private readonly projects: ProjectService,
     private readonly iterations: IterationRepositoryPort,
-    private readonly completions: AgentCompletionService,
+    private readonly files: LoopFilesPort,
     private readonly analyticsBuilder: AnalyticsBuilder,
+    private readonly rotation: MemoryRotationPolicy,
     private readonly clock: Clock,
   ) {}
 
@@ -56,8 +52,8 @@ export class InsightsService {
       this.projects.get(projectId),
       ...keys.map(key => this.projects.readFile(projectId, key)),
     ]);
-    // Порог памяти цикла — из настроек проекта, тот же, по которому она сжимается сама
-    // 0 — автосжатие выключено, подсветка всё равно предупреждает с обычного порога
+    // Порог памяти цикла — из настроек проекта, тот же, по которому она уходит в архив
+    // 0 — ротация выключена, подсветка всё равно предупреждает с обычного порога
     const memoryLimit = project.maybeConfig?.memory.compactTokens || DEFAULT_MEMORY.compactTokens;
     const files = keys.map((key, index) => {
       const text = contents[index]?.content ?? '';
@@ -73,35 +69,28 @@ export class InsightsService {
     return { promptTokens: files.find(file => file.key === 'prompt')?.tokens ?? 0, files };
   }
 
-  // Сжатие файла памяти моделью профиля «Отчёт». Оригинал сохраняется в logs; если агент дописал файл,
-  // пока модель думала, запись отклоняется — ничего не теряется
-  public async compact(
+  // Ротация журнала памяти: старшие записи переносятся в архив .autopilot/archive без модели и без потерь,
+  // в файле остаются свежие — до доли порога. Агент ищет по архиву поиском, когда задача касается старого
+  public async rotate(
     projectId: string,
-    key: 'decisions' | 'analysis',
-  ): Promise<{ before: number; after: number; backup: string }> {
+    key: MemoryKey,
+  ): Promise<{ before: number; after: number; archive: string }> {
     const project = await this.projects.get(projectId);
-    const current = await this.projects.readFile(projectId, key);
-    if (current.content.trim().length < 2000)
-      throw new DomainError('compact-small', 'Файл и так короткий: сжимать нечего');
-    const backup = join(
-      project.logsDir,
-      `${key}-${this.clock.now().toISOString().replace(/[:.]/g, '-')}.md`,
-    );
-    await writeFileAtomic(backup, current.content);
-    const result = await this.completions.complete(project.config, 'summary', {
-      cwd: project.rootDir,
-      prompt: `Ниже файл памяти автономного цикла разработки (${key === 'decisions' ? 'принятые решения' : 'разборы механик и обоснования задач'}).
-Сожми его: убери повторы, устаревшее и пересказ кода, объедини близкие записи. Сохрани каждое действующее решение, число,
-имя файла, ссылку и причину — следующие сессии агента опираются на них. Ответь только новым текстом файла в Markdown,
-без вступления.
-
-${current.content}`,
-    });
-    const text = result.text.trim();
-    if (text.length < 200 || text.length >= current.content.length) {
-      throw new DomainError('compact-failed', 'Модель не сжала файл: оригинал не тронут');
-    }
-    await this.projects.writeFile(projectId, key, `${text}\n`, current.mtimeMs);
-    return { before: current.content.length, after: text.length, backup };
+    const current = await this.files.read(project, key);
+    const limit = project.maybeConfig?.memory.compactTokens || DEFAULT_MEMORY.compactTokens;
+    const keep = this.rotation.keepChars(Math.round(limit * CHARS_PER_TOKEN));
+    const cut = this.rotation.cut(current.content, keep);
+    if (cut === 0)
+      throw new DomainError(
+        'rotate-small',
+        'Переносить в архив нечего: в файле только свежие записи',
+      );
+    if (!(await this.files.rotate(project, key, current.content, cut)))
+      throw new DomainError(
+        'file-changed',
+        'Файл переписан, пока шёл перенос: архив не тронут, перенос повторится после следующей итерации',
+      );
+    const after = (await this.files.read(project, key)).content.length;
+    return { before: current.content.length, after, archive: this.files.archivePath(project, key) };
   }
 }

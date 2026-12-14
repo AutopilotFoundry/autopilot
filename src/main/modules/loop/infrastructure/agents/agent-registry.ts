@@ -39,7 +39,13 @@ export class AgentRegistry implements AgentRegistryPort {
 
   // Запускается ли команда своего агента: для библиотеки в настройках и полей проекта, до запуска цикла
   public probe(command: string): Promise<string | null> {
-    return new CustomRunner(this.processes, { name: null, command, args: [] }).version();
+    return new CustomRunner(this.processes, {
+      name: null,
+      command,
+      args: [],
+      limitPattern: '',
+      limitExitCodes: [],
+    }).version();
   }
 
   public binaryName(agent: ProjectConfig['agent']): string {

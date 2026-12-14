@@ -2,6 +2,10 @@ import type { AgentEvent, AgentNote, LoopFileKey, LoopLogLine } from '@shared/lo
 
 import type { Project } from '../../domain/project.entity';
 
+// Журналы цикла с ротацией в архив: агент дописывает их, а читает поиском
+export const MEMORY_KEYS = ['decisions', 'analysis'] as const;
+export type MemoryKey = (typeof MEMORY_KEYS)[number];
+
 export interface LoopFileContent {
   content: string;
   // Время изменения: по нему запись отклоняется, если файл поменялся, пока его правил человек
@@ -26,8 +30,13 @@ export interface LoopFilesPort {
   archiveFailures(project: Project): Promise<void>;
   iterationLogPath(project: Project, iteration: number, suffix: string): string;
   readIterationEvents(project: Project, iteration: number): Promise<AgentEvent[]>;
-  // Размер файла в символах: отметка, после которой отчёт ищет дописанное
+  // Размер файла в символах вместе с его архивом: отметка, после которой отчёт ищет дописанное.
+  // Ротация переносит начало файла в конец архива, так что архив и файл подряд — неизменная история
   length(project: Project, key: LoopFileKey): Promise<number>;
-  // Дописанное после отметки; если файл с тех пор переписан короче, отдаётся весь файл
+  // Дописанное после отметки по истории «архив + файл»; если её с тех пор переписали короче, отдаётся весь файл
   readSince(project: Project, key: LoopFileKey, offset: number): Promise<string>;
+  // Переносит первые cut символов файла в конец архива. Дописанное за это время остаётся в файле.
+  // false — файл переписан иначе (человеком), ничего не тронуто
+  rotate(project: Project, key: MemoryKey, expected: string, cut: number): Promise<boolean>;
+  archivePath(project: Project, key: MemoryKey): string;
 }

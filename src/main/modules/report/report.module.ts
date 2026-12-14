@@ -11,6 +11,7 @@ import { InsightsService } from './application/insights.service';
 import { MemoryCompactor } from './application/memory-compactor';
 import { ReportService } from './application/report.service';
 import { AnalyticsBuilder } from './domain/analytics-builder';
+import { MemoryRotationPolicy } from './domain/memory-rotation.policy';
 import { ReportBuilder } from './domain/report-builder';
 import { ReportDigest } from './domain/report-digest';
 import { ReportRangePolicy } from './domain/report-range.policy';
@@ -40,8 +41,9 @@ export function createReportModule(deps: ReportModuleDeps) {
   const insights = new InsightsService(
     deps.projects.service,
     deps.iterations.repository,
-    deps.completions,
+    deps.projects.files,
     new AnalyticsBuilder(),
+    new MemoryRotationPolicy(),
     deps.clock,
   );
   const compactor = new MemoryCompactor(

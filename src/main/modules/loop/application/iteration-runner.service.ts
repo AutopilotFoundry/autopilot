@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 
 import { ATTACHMENTS_DIR, attachmentsText } from '@shared/loop';
 import type { AgentNote, IterationCommit } from '@shared/loop';
@@ -8,6 +9,7 @@ import type { Notifier } from '../../../platform/desktop/desktop';
 import type { GitClient } from '../../../platform/git/git.client';
 import { Iteration } from '../../iteration';
 import type { IterationRepositoryPort } from '../../iteration';
+import { ARCHIVE_DIR } from '../../project';
 import type { LoopFilesPort, Project } from '../../project';
 import type { SettingsRepository } from '../../settings';
 import type { AgentProfilePolicy, SessionMode } from '../domain/polices/agent-profile.policy';
@@ -29,6 +31,7 @@ import {
   docsUpkeepAddendum,
   focusAddendum,
   gitRulesAddendum,
+  memoryArchiveAddendum,
   notesAddendum,
   PLAN_ONLY_ADDENDUM,
   protectedPathsAddendum,
@@ -120,6 +123,7 @@ export class IterationRunner {
         focusAddendum(project.config.focus) +
         protectedPathsAddendum(project.config.protectedPaths) +
         gitRulesAddendum(project.config.loop) +
+        memoryArchiveAddendum(join(project.loopDir, ARCHIVE_DIR)) +
         notesAddendum(notes.texts) +
         (backlogBefore.includes(`${ATTACHMENTS_DIR}/`)
           ? attachmentsAddendum(project.rootDir)

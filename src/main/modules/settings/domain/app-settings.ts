@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import type { AppSettings } from '@shared/api';
+import { customLimitFields } from '@shared/project-config';
 
 export const TELEGRAM_ITERATION_EVENTS = ['all', 'failures', 'off'] as const;
 const CHAT_ID = /^-?\d{1,20}$/;
@@ -43,6 +44,7 @@ export const appSettingsSchema = z.object({
         name: z.string().trim().min(1, 'У своего агента должно быть имя').max(40),
         command: z.string().trim().min(1, 'У своего агента должна быть команда'),
         args: z.array(z.string()),
+        ...customLimitFields,
       }),
     )
     .max(20),

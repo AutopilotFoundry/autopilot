@@ -129,6 +129,9 @@ export interface CustomAgentPreset {
   id: string;
   name: string;
   command: string;
+  // Как CLI сообщает о лимите подписки: регулярное выражение по выводу и коды выхода
+  limitPattern: string;
+  limitExitCodes: number[];
   args: string[];
 }
 
@@ -187,6 +190,8 @@ export interface ApiContract {
   'loop.cancelStop': { input: { projectId: string }; output: LoopStatus };
   'loop.skipPause': { input: { projectId: string }; output: LoopStatus };
   'loop.planOnce': { input: { projectId: string; allowDirty: boolean }; output: LoopStatus };
+  // Независимое ревью: в идущем цикле — перед следующей итерацией, в стоящем — разовым запуском
+  'loop.reviewOnce': { input: { projectId: string; allowDirty: boolean }; output: LoopStatus };
   'loop.abortIteration': { input: { projectId: string }; output: LoopStatus };
   // Поправить агента на ходу: сессия останавливается и продолжается с указанием человека
   'loop.steer': {
@@ -251,7 +256,7 @@ export interface ApiContract {
   'files.stats': { input: { projectId: string }; output: PromptStats };
   'files.compact': {
     input: { projectId: string; key: 'decisions' | 'analysis' };
-    output: { before: number; after: number; backup: string };
+    output: { before: number; after: number; archive: string };
   };
   'analytics.project': { input: { projectId: string; days: number }; output: ProjectAnalytics };
   'app.setTelegramToken': { input: { token: string | null }; output: AppSettings };
