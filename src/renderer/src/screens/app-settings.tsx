@@ -4,6 +4,8 @@ import { ArrowLeft, ArrowRight, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import type { AppSettings, CustomAgentPreset } from '@shared/api';
+import { THEMES } from '@shared/themes';
+import type { ThemeId } from '@shared/themes';
 import { isNewerVersion } from '@shared/version';
 
 import {
@@ -17,14 +19,6 @@ import { TelegramSection } from '../components/telegram-settings';
 import { Banner, Button, Field, IconButton, Input, Kbd, Switch } from '../components/ui';
 import { call, errorText } from '../lib/api';
 import { keys, useAction, useEnvironment, useSettings, useUpdate } from '../lib/queries';
-
-const THEMES: { theme: AppSettings['theme']; label: string }[] = [
-  { theme: 'emerald', label: 'Изумруд' },
-  { theme: 'system', label: 'Как в системе' },
-  { theme: 'light', label: 'Светлая' },
-  { theme: 'dark', label: 'Тёмная' },
-  { theme: 'autopilot', label: 'Огонь' },
-];
 
 export function AppSettingsScreen() {
   const search = useSearch({ from: '/_app/settings' });
@@ -212,22 +206,7 @@ export function AppSettingsScreen() {
                 <h2 id="theme-title" className="text-[15px] font-semibold">
                   Оформление
                 </h2>
-                <div
-                  className="flex w-fit rounded-md border border-line bg-raised p-0.5"
-                  role="radiogroup"
-                  aria-label="Тема">
-                  {THEMES.map(option => (
-                    <button
-                      key={option.theme}
-                      type="button"
-                      role="radio"
-                      aria-checked={draft.theme === option.theme}
-                      onClick={() => saveTheme.mutate(option.theme)}
-                      className="rounded px-3 py-1.5 text-[13px] text-text-2 aria-checked:bg-sunken aria-checked:font-medium aria-checked:text-text">
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
+                <ThemePicker value={draft.theme} onChange={theme => saveTheme.mutate(theme)} />
               </section>
               <section
                 className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-5"
@@ -519,5 +498,63 @@ function CustomAgentRow({
         onClick={onRemove}
       />
     </div>
+  );
+}
+
+// Темы карточками в сетке, которая переносится по ширине окна. Превью рисуется токенами самой темы
+// (data-theme на карточке), поэтому видно настоящие цвета, а не описание
+function ThemePicker({ value, onChange }: { value: ThemeId; onChange: (theme: ThemeId) => void }) {
+  return (
+    <div
+      className="grid grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-2.5"
+      role="radiogroup"
+      aria-label="Тема">
+      {THEMES.map(theme => (
+        <button
+          key={theme.id}
+          type="button"
+          role="radio"
+          aria-checked={value === theme.id}
+          onClick={() => onChange(theme.id)}
+          className="group flex flex-col gap-2 rounded-lg border border-line bg-raised p-2 text-left transition-[border-color,transform] duration-150 hover:-translate-y-0.5 hover:border-line-strong aria-checked:border-ink aria-checked:ring-1 aria-checked:ring-ink">
+          {theme.id === 'system' ? (
+            <span className="flex overflow-hidden rounded-md">
+              <ThemePreview theme="light" half />
+              <ThemePreview theme="dark" half />
+            </span>
+          ) : (
+            <span className="flex overflow-hidden rounded-md">
+              <ThemePreview theme={theme.id} />
+            </span>
+          )}
+          <span className="flex flex-col px-1 pb-0.5">
+            <span className="text-[13px] font-semibold">{theme.label}</span>
+            <span className="text-[11.5px] leading-snug text-text-3">{theme.about}</span>
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// Миниатюра окна в цветах темы: корпус, панель со строками текста, главная кнопка и метки состояний
+function ThemePreview({ theme, half = false }: { theme: ThemeId; half?: boolean }) {
+  return (
+    <span
+      data-theme={theme}
+      aria-hidden
+      className={`flex h-[72px] flex-col gap-1.5 bg-housing p-2 ${half ? 'w-1/2' : 'w-full'}`}>
+      <span className="flex flex-1 flex-col justify-center gap-1 rounded bg-raised px-1.5">
+        <span className="h-1 w-3/4 rounded-full bg-text" />
+        <span className="h-1 w-1/2 rounded-full bg-text-3" />
+      </span>
+      <span className="flex items-center gap-1">
+        <span className="h-2.5 w-7 rounded-sm bg-ink" />
+        <span className="size-1.5 rounded-full bg-ok" />
+        <span className="size-1.5 rounded-full bg-fail" />
+        <span className="size-1.5 rounded-full bg-plan" />
+        <span className="size-1.5 rounded-full bg-warn" />
+      </span>
+    </span>
   );
 }
