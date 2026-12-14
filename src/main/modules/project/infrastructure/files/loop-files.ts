@@ -7,7 +7,11 @@ import { agentNoteSchema, ATTACHMENT_FILE, ATTACHMENTS_DIR, LOOP_FILE_KEYS } fro
 import type { AgentEvent, AgentNote, LoopFileKey, LoopLogLine } from '@shared/loop';
 
 import { isMissingFile, writeFileAtomic } from '../../../../platform/files/atomic-write';
-import type { LoopFileContent, LoopFilesPort } from '../../application/ports/loop-files.port';
+import type {
+  LoopFileContent,
+  LoopFilesPort,
+  MemoryKey,
+} from '../../application/ports/loop-files.port';
 import type { Project } from '../../domain/project.entity';
 
 export const LOOP_FILE_NAMES: Record<LoopFileKey, string> = {
@@ -25,6 +29,8 @@ export const LOOP_FILE_NAMES: Record<LoopFileKey, string> = {
 export const NOTES_FILE_NAME = 'notes.json';
 
 const LOG_FILE = 'loop.jsonl';
+// Старшие записи журналов decisions и analysis: агент ищет по ним, когда задача касается старого решения
+export const ARCHIVE_DIR = 'archive';
 const FAILURES_ARCHIVE = 'failures-archive.md';
 
 const logLineSchema = z.object({
@@ -185,12 +191,48 @@ export class LoopFiles implements LoopFilesPort {
   }
 
   public async length(project: Project, key: LoopFileKey): Promise<number> {
-    return (await this.read(project, key)).content.length;
+    return (await this.history(project, key)).length;
   }
 
   public async readSince(project: Project, key: LoopFileKey, offset: number): Promise<string> {
+    const history = await this.history(project, key);
+    return offset <= history.length
+      ? history.slice(offset)
+      : (await this.read(project, key)).content;
+  }
+
+  public async rotate(
+    project: Project,
+    key: MemoryKey,
+    expected: string,
+    cut: number,
+  ): Promise<boolean> {
+    const fresh = await this.read(project, key);
+    if (!fresh.content.startsWith(expected)) return false;
+    await mkdir(join(project.loopDir, ARCHIVE_DIR), { recursive: true });
+    // Сначала архив, потом файл: сбой между шагами оставит запись дважды, но не потеряет её
+    await appendFile(this.archivePath(project, key), fresh.content.slice(0, cut), 'utf8');
+    const again = await this.read(project, key);
+    // Агент дописал файл, пока писался архив: дописанное остаётся в хвосте
+    await writeFileAtomic(this.path(project, key), again.content.slice(cut));
+    return true;
+  }
+
+  public archivePath(project: Project, key: MemoryKey): string {
+    return join(project.loopDir, ARCHIVE_DIR, LOOP_FILE_NAMES[key]);
+  }
+
+  // Полная история журнала: архив и живой файл подряд
+  private async history(project: Project, key: LoopFileKey): Promise<string> {
     const { content } = await this.read(project, key);
-    return offset <= content.length ? content.slice(offset) : content;
+    if (key !== 'decisions' && key !== 'analysis') return content;
+    const archived = await readFile(this.archivePath(project, key), 'utf8').catch(
+      (error: unknown) => {
+        if (isMissingFile(error)) return '';
+        throw error;
+      },
+    );
+    return archived + content;
   }
 
   private iterationPrefix(iteration: number): string {

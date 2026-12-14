@@ -2167,18 +2167,18 @@ export function ProtectedPathsEditor({ config, patch }: { config: ProjectConfig;
   );
 }
 
-// Память цикла: порог, после которого decisions.md и analysis.md сжимаются сами
+// Память цикла: порог, после которого старшие записи decisions.md и analysis.md уходят в архив
 export function MemoryEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
   const id = useId();
   const limit = config.memory.compactTokens;
   return (
     <Field
-      label="Сжимать память цикла"
+      label="Архивировать память цикла"
       htmlFor={`${id}-compact`}
       hint={
         limit > 0
-          ? `decisions.md или analysis.md больше ≈${limit.toLocaleString('ru-RU')} токенов после итерации сжимается дешёвой моделью профиля «Отчёт»; оригинал — в logs`
-          : 'Не сжимать: файлы растут, пока их не сожмёшь кнопкой на вкладке «Файлы и промпты»'
+          ? `decisions.md или analysis.md больше ≈${limit.toLocaleString('ru-RU')} токенов после итерации отдаёт старшие записи в .autopilot/archive — без модели и без потерь; агент ищет там поиском`
+          : 'Не архивировать: файлы растут, пока не перенесёшь записи кнопкой на вкладке «Файлы и промпты»'
       }>
       <div className="flex items-center gap-2">
         <span className="text-[13px] text-text-2">от</span>
@@ -2202,7 +2202,7 @@ export function MemoryEditor({ config, patch }: { config: ProjectConfig; patch: 
             }))
           }
         />
-        <span className="text-[13px] text-text-2">токенов · 0 — не сжимать</span>
+        <span className="text-[13px] text-text-2">токенов · 0 — не архивировать</span>
       </div>
     </Field>
   );

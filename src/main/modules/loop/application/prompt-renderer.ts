@@ -163,6 +163,11 @@ ${lines.join('\n')}
 `;
 }
 
+// Старшие записи журналов памяти лежат в архиве: агент ищет по нему, а не читает целиком
+export function memoryArchiveAddendum(archiveDir: string): string {
+  return `\n\n## Архив памяти цикла\n\nСтаршие записи decisions.md и analysis.md цикл переносит в ${archiveDir}. Не читай архив целиком: когда задача касается старого решения или механики, ищи в нём по ключевым словам (grep -n -i) и читай найденное кусками.\n`;
+}
+
 // Пуш и слияние: что агенту разрешено. Запрещённое цикл оборвёт на ходу
 export function gitRulesAddendum(loop: LoopSettings): string {
   if (loop.agentPush && loop.agentMerge) return '';

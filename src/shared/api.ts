@@ -254,7 +254,7 @@ export interface ApiContract {
   'files.stats': { input: { projectId: string }; output: PromptStats };
   'files.compact': {
     input: { projectId: string; key: 'decisions' | 'analysis' };
-    output: { before: number; after: number; backup: string };
+    output: { before: number; after: number; archive: string };
   };
   'analytics.project': { input: { projectId: string; days: number }; output: ProjectAnalytics };
   'app.setTelegramToken': { input: { token: string | null }; output: AppSettings };

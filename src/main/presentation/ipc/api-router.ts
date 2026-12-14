@@ -341,7 +341,7 @@ export class ApiRouter {
         this.deps.insights.promptStats(projectRef.parse(input).projectId),
       'files.compact': async (input: unknown) => {
         const parsed = projectRef.extend({ key: z.enum(['decisions', 'analysis']) }).parse(input);
-        return this.deps.insights.compact(parsed.projectId, parsed.key);
+        return this.deps.insights.rotate(parsed.projectId, parsed.key);
       },
       'analytics.project': async (input: unknown) => {
         const parsed = projectRef.extend({ days: z.number().int().min(1).max(365) }).parse(input);

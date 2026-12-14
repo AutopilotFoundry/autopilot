@@ -168,7 +168,7 @@ function MemoryStats({
                 size="sm"
                 busy={compact.isPending && compact.variables === file.key}
                 onClick={() => compact.mutate(file.key === 'decisions' ? 'decisions' : 'analysis')}>
-                Сжать моделью
+                В архив
               </Button>
             ) : null}
             {file.heavy &&
@@ -187,16 +187,17 @@ function MemoryStats({
       </dl>
       {compact.isSuccess ? (
         <p className="text-[12.5px] text-ok">
-          Сжато: {compact.data.before.toLocaleString('ru-RU')} →{' '}
-          {compact.data.after.toLocaleString('ru-RU')} символов. Оригинал — {compact.data.backup}
+          Старшие записи в архиве: {compact.data.before.toLocaleString('ru-RU')} →{' '}
+          {compact.data.after.toLocaleString('ru-RU')} символов в файле. Архив —{' '}
+          {compact.data.archive}
         </p>
       ) : null}
       {compact.error ? <p className="text-[12.5px] text-fail">{errorText(compact.error)}</p> : null}
       {stats.data.files.some(file => file.heavy) ? (
         <p className="text-[12.5px] text-text-3">
-          Подсвеченное агент читает почти каждую итерацию: чем короче, тем дешевле сессия. Решения и
-          разборы цикл сжимает сам после итерации по порогу из настроек проекта («Память цикла»);
-          сжатие сохраняет оригинал в logs.
+          Подсвеченное агент читает почти каждую итерацию: чем короче, тем дешевле сессия. Старшие
+          записи решений и разборов цикл сам переносит в .autopilot/archive по порогу из настроек
+          проекта («Память цикла»); агент ищет там поиском.
         </p>
       ) : null}
     </div>
