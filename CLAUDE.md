@@ -59,6 +59,12 @@ bin/autopilot.mjs      # CLI: list, status, start, stop [--now|--revert], note [
     (Telegram, вебхук) в `platform/notify`, расписание — `presentation/desktop/digest-scheduler.ts`.
   - `legacy-import` — перенос bash цикла: разбор `loop.bash` и `loop.log` в домене, сервис оркестрирует.
   - `settings` — настройки приложения.
+  - `chat` — обсуждение проекта с агентом (вкладка «Обсуждение»). `ChatService` ведёт ход за ходом сессией только
+    для чтения (`readOnly`: Claude без Edit/Write, Codex в песочнице read-only) по очереди агентов с моделью профиля
+    «Планирование»; Claude продолжает сессию (`--resume`), остальные получают историю. Состояние проекта на каждый
+    ход — `ChatPromptPolicy`. Изменения агент присылает блоками `autopilot-backlog`, `autopilot-config`,
+    `autopilot-note` (`ChatProposalPolicy`); применяет их человек кнопкой, бэклог — с проверкой версии файла.
+    Разговор — `.autopilot/chat.json`, прежние — `.autopilot/chat-archive`.
 - `src/main/platform` — техника без правил: процессы (группа процессов на macOS и Linux, `taskkill /T` на Windows;
   оболочка — логин-оболочка или cmd.exe), git, база (TypeORM,
   better-sqlite3, миграции в `platform/database/migrations`), уведомления и блокировка сна, атомарная запись.
