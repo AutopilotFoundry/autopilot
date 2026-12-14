@@ -11,6 +11,7 @@ import {
   AttachmentChip,
   useAttachments,
 } from '../components/attachments';
+import { ChatHistory } from '../components/chat-history';
 import { ConfirmDialog } from '../components/confirm';
 import { MarkdownText } from '../components/markdown-text';
 import { Banner, Button, Kbd, Textarea } from '../components/ui';
@@ -30,7 +31,7 @@ export function ChatScreen() {
   const chat = useChat(projectId);
   const send = useAction('chat.send', () => [keys.chat(projectId)]);
   const stop = useAction('chat.stop');
-  const reset = useAction('chat.reset', () => [keys.chat(projectId)]);
+  const reset = useAction('chat.reset', () => [keys.chat(projectId), keys.chatArchives(projectId)]);
   const [text, setText] = useState('');
   const attachments = useAttachments(projectId);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -108,8 +109,17 @@ export function ChatScreen() {
               Агент читает код, файлы цикла и твои вложения, но ничего не меняет сам: бэклог,
               настройки и указания применяются кнопкой. <Kbd>Shift</Kbd> <Kbd>Enter</Kbd> —
               отправить
+              {state.contextTokens !== null ? (
+                <span
+                  className={state.contextTokens >= 100_000 ? 'text-warn' : undefined}
+                  title="Столько агент перечитывает на каждом сообщении этого разговора">
+                  {' '}
+                  · контекст ~{Math.round(state.contextTokens / 1000)} тыс.
+                </span>
+              ) : null}
             </p>
             <div className="flex shrink-0 gap-2">
+              <ChatHistory projectId={projectId} disabled={state.busy} />
               <Button
                 variant="ghost"
                 icon={MessageSquarePlus}
@@ -146,7 +156,8 @@ export function ChatScreen() {
           setConfirmReset(false);
           reset.mutate({ projectId });
         }}>
-        Текущий разговор уйдёт в .autopilot/chat-archive, агент начнёт без его контекста.
+        Текущий разговор уйдёт в архив — вернуться к нему можно через «Историю». Агент начнёт без
+        его контекста.
       </ConfirmDialog>
     </div>
   );

@@ -19,6 +19,7 @@ export const keys = {
   notes: (id: string) => ['notes', id] as const,
   tree: (id: string) => ['tree', id] as const,
   chat: (id: string) => ['chat', id] as const,
+  chatArchives: (id: string) => ['chat-archives', id] as const,
   report: (id: string, range: string) => ['report', id, range] as const,
   diff: (iterationId: string) => ['diff', iterationId] as const,
   settings: ['settings'] as const,
@@ -38,6 +39,14 @@ export function useProject(projectId: string) {
 }
 
 // Обсуждение проекта: состояние приходит событиями 'chat', запрос — только при открытии
+export function useChatArchives(projectId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.chatArchives(projectId),
+    queryFn: () => call('chat.archives', { projectId }),
+    enabled,
+  });
+}
+
 export function useChat(projectId: string) {
   return useQuery({
     queryKey: keys.chat(projectId),
