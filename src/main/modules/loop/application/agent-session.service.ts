@@ -1,6 +1,6 @@
 import type { AgentEvent, LoopEvent } from '@shared/loop';
 import { agentChain, protectedGlob, sessionModel, sessionSubagents } from '@shared/project-config';
-import type { AgentSetup } from '@shared/project-config';
+import type { AgentSetup, LoopSettings } from '@shared/project-config';
 
 import type { Notifier } from '../../../platform/desktop/desktop';
 import type { EventBus } from '../../../shared/event-bus';
@@ -9,9 +9,13 @@ import { CONFIG_FILE_NAME, LOOP_FILE_NAMES, NOTES_FILE_NAME } from '../../projec
 import type { AgentProfile } from '../domain/polices/agent-profile.policy';
 import type { CommandBanPolicy } from '../domain/polices/command-ban.policy';
 import type { GitGuardPolicy } from '../domain/polices/git-guard.policy';
-import type { LimitPolicy } from '../domain/polices/limit.policy';
+import type { LimitHit, LimitPolicy } from '../domain/polices/limit.policy';
 
-import type { AgentRegistryPort, AgentRunnerPort } from './ports/agent-runner.port';
+import type {
+  AgentRegistryPort,
+  AgentRunnerPort,
+  AgentSessionResult,
+} from './ports/agent-runner.port';
 import {
   steerRestartAddendum,
   steerResumePrompt,
@@ -25,7 +29,24 @@ import type { RunContext } from './run-context';
 import type { RepoHead } from './verification.service';
 
 const SILENCE_CHECK_MS = 30_000;
+// Запас после объявленного сброса лимита: часы агента и наши расходятся
+const RESET_GRACE_MS = 60_000;
+
+function formatReset(at: Date): string {
+  return at.toLocaleString('ru-RU', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
 const MAX_ACTION_TEXT = 200;
+
+// Что сделала последняя сессия: по этому видно, работал ли агент вообще
+interface SessionActivity {
+  tools: number;
+  startedAt: number;
+}
 
 export type SessionOutcome = 'done' | 'stopped';
 
@@ -71,13 +92,10 @@ export class AgentSessionService {
       // Каждый агент очереди берёт модель того же профиля или свою модель метки задачи
       const runner = this.agents.runnerFor(setup);
       request.iteration.workedBy(runner.label);
-      const transcript = await this.runOnce(context, request, runner, setup);
-      const limit = this.limits.detect(transcript);
-      if (!limit) return 'done';
-      context.markAgentLimited(
-        index,
-        config.loop.limitReturn === 'stay' ? null : config.loop.limitProbeMin * 60_000,
-      );
+      const hit = await this.runOnce(context, request, runner, setup);
+      if (!hit) return 'done';
+      const limit = hit.resetsAt ? `${hit.text} (сброс ${formatReset(hit.resetsAt)})` : hit.text;
+      context.markAgentLimited(index, this.limitedFor(config.loop, hit));
       const next = chain
         .slice(index + 1)
         .find((_, offset) => !context.agentLimited(index + 1 + offset));
@@ -103,8 +121,38 @@ export class AgentSessionService {
         );
         continue;
       }
-      if (!(await this.waitOrStop(context, request, `${runner.label}: ${limit}`))) return 'stopped';
+      if (!(await this.waitOrStop(context, request, `${runner.label}: ${limit}`, hit.resetsAt)))
+        return 'stopped';
     }
+  }
+
+  // Сколько обходить агента, упёршегося в лимит: stay — до конца запуска, probe — до объявленного сброса,
+  // а без него — интервал проверки
+  private limitedFor(loop: LoopSettings, hit: LimitHit): number | null {
+    if (loop.limitReturn === 'stay') return null;
+    if (hit.resetsAt) return Math.max(hit.resetsAt.getTime() - Date.now(), 0) + RESET_GRACE_MS;
+    return loop.limitProbeMin * 60_000;
+  }
+
+  // Лимит определяется по сигналам агента, а не по всему выводу: событие лимита в потоке (Claude), затем
+  // тексты ошибок — итог с ошибкой, события error, stderr, строки вне потока. Прочитанный агентом файл с теми же
+  // словами лимитом не считается
+  private limitOf(
+    result: AgentSessionResult,
+    setup: AgentSetup,
+    session: SessionActivity,
+  ): LimitHit | null {
+    const fromText =
+      this.limits.hit(result.errorText, new Date()) ??
+      this.limits.custom(result.errorText, result.exitCode, setup.custom, new Date());
+    if (result.limit === null)
+      return (
+        fromText ?? this.limits.unavailable(result, session.tools, Date.now() - session.startedAt)
+      );
+    return {
+      text: fromText?.text ?? result.limit.text,
+      resetsAt: result.limit.resetsAt ?? fromText?.resetsAt ?? null,
+    };
   }
 
   // Лимит у всей очереди: остановка по stopOnLimit или ожидание сброса основного агента
@@ -112,20 +160,24 @@ export class AgentSessionService {
     context: RunContext,
     request: SessionRequest,
     reason: string,
+    resetsAt: Date | null = null,
   ): Promise<boolean> {
     if (context.project.config.loop.stopOnLimit) {
       context.run.requestStop(`Лимит подписки ${reason}`);
       await context.log('warn', `Лимит подписки ${reason}. Цикл останавливается`);
       return false;
     }
-    await context.log('warn', `Лимит подписки ${reason}. Жду сброса`);
-    if (!(await this.waitForLimitReset(context, request.profile.model))) return false;
+    await context.log(
+      'warn',
+      `Лимит подписки ${reason}. Жду сброса${resetsAt ? ` до ${formatReset(resetsAt)}` : ''}`,
+    );
+    if (!(await this.waitForLimitReset(context, request.profile.model, resetsAt))) return false;
     context.clearAgentLimits();
     await context.log('info', 'Лимит сброшен, продолжаю');
     return true;
   }
 
-  // Возвращает весь текст сессии: по нему узнаётся лимит подписки.
+  // Возвращает лимит подписки, если сессия в него упёрлась.
   // Поправка человека или запрещённая команда останавливают сессию, и она продолжается с указанием: у Claude —
   // той же сессией (--resume, контекст сохраняется), у агентов без продолжения — заново с указанием в конце промпта
   private async runOnce(
@@ -133,7 +185,7 @@ export class AgentSessionService {
     { iteration, profile, prompt, logPath, heads }: SessionRequest,
     runner: AgentRunnerPort,
     setup: AgentSetup,
-  ): Promise<string> {
+  ): Promise<LimitHit | null> {
     const project = context.project;
     const config = project.config;
     const snapshot = await ProtectedFilesSnapshot.take(project);
@@ -145,12 +197,14 @@ export class AgentSessionService {
     const base = runner.nativeSubagents ? prompt : prompt + subagentRolesAddendum(subagents);
     let input = base;
     let resumeSessionId: string | null = null;
-    let transcript = '';
     let steerReverts = 0;
     const { model, effort } = sessionModel(setup, profile.profile, profile.tagModels);
+    const activity: SessionActivity = { tools: 0, startedAt: Date.now() };
     try {
       for (;;) {
         const signal = context.beginSession();
+        activity.tools = 0;
+        activity.startedAt = Date.now();
         const result = await runner.run({
           cwd: project.workDir,
           prompt: input,
@@ -176,6 +230,7 @@ export class AgentSessionService {
           timeoutMs: config.loop.iterationTimeoutMin * 60_000,
           signal,
           onEvent: event => {
+            if (event.kind === 'tool') activity.tools += 1;
             silence.heard(event);
             this.trackTool(context, event);
             this.enforceBans(context, event);
@@ -197,7 +252,6 @@ export class AgentSessionService {
         iteration.attachAgent(null);
         iteration.addUsage(result.costUsd, result.turns);
         await context.saveIteration(iteration);
-        transcript += result.transcript;
         if (steer !== null && !context.signal.aborted && steer.mode === 'revert') {
           // Откат ничего не теряет: коммиты попытки — в отдельной ветке, правки — в stash. Сессия начинается заново
           steerReverts += 1;
@@ -237,7 +291,7 @@ export class AgentSessionService {
             'warn',
             `Сессия прервана по таймауту ${config.loop.iterationTimeoutMin} мин`,
           );
-        return transcript;
+        return this.limitOf(result, setup, activity);
       }
     } finally {
       silence.stop();
@@ -354,15 +408,32 @@ export class AgentSessionService {
     };
   }
 
-  // Раз в заданный интервал короткий запрос к той же модели: ответ без текста лимита значит, что можно продолжать
-  private async waitForLimitReset(context: RunContext, model: string): Promise<boolean> {
+  // Объявленный агентом сброс ждётся целиком, дальше раз в заданный интервал короткий запрос к той же модели:
+  // ответ без лимита значит, что можно продолжать
+  private async waitForLimitReset(
+    context: RunContext,
+    model: string,
+    resetsAt: Date | null,
+  ): Promise<boolean> {
     const interval = context.project.config.loop.limitProbeMin * 60_000;
+    let first = resetsAt ? Math.max(resetsAt.getTime() - Date.now(), 0) + RESET_GRACE_MS : null;
     while (!context.run.stopRequested) {
-      await context.wait('waiting-limit', interval);
+      await context.wait('waiting-limit', first ?? interval);
       if (context.run.stopRequested) return false;
       const agent = this.agents.runnerFor(context.project.config.agent);
-      if (!this.limits.detect(await agent.probe(model, context.project.workDir))) return true;
-      await context.log('info', 'Лимит ещё действует');
+      const output = await agent.probe(model, context.project.workDir);
+      const probe =
+        this.limits.hit(output, new Date()) ??
+        this.limits.custom(output, null, context.project.config.agent.custom, new Date());
+      if (!probe) return true;
+      // Проверка сама сообщила новый срок сброса: ждём до него, а не по интервалу
+      first = probe.resetsAt
+        ? Math.max(probe.resetsAt.getTime() - Date.now(), 0) + RESET_GRACE_MS
+        : null;
+      await context.log(
+        'info',
+        `Лимит ещё действует${probe.resetsAt ? `, сброс ${formatReset(probe.resetsAt)}` : ''}`,
+      );
     }
     return false;
   }
