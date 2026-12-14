@@ -2,7 +2,8 @@ import { firstOpenTask } from '@shared/backlog';
 import { primaryAgent, sessionModel } from '@shared/project-config';
 import type { ModelProfileKey, ProjectConfig, TagModel } from '@shared/project-config';
 
-export type SessionMode = 'task' | 'fix' | 'plan';
+// review — сессия независимого ревьюера: модель профиля «Планирование» или своя модель ревью
+export type SessionMode = 'task' | 'fix' | 'plan' | 'review';
 
 export interface AgentProfile {
   mode: SessionMode;
@@ -22,7 +23,7 @@ export class AgentProfilePolicy {
     const open = firstOpenTask(backlog);
     const mode: SessionMode = requested === 'task' && !open ? 'plan' : requested;
     const tags = open?.tags ?? [];
-    let profile: ModelProfileKey = mode;
+    let profile: ModelProfileKey = mode === 'review' ? 'plan' : mode;
     let chrome = false;
     // При нескольких метках у одного агента побеждает последняя по списку правил, как и с профилем
     const tagModels = new Map<string, TagModel>();

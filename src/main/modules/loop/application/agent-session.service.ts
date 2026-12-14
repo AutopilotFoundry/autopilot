@@ -1,5 +1,11 @@
 import type { AgentEvent, LoopEvent } from '@shared/loop';
-import { agentChain, protectedGlob, sessionModel, sessionSubagents } from '@shared/project-config';
+import {
+  agentChain,
+  agentKey,
+  protectedGlob,
+  sessionModel,
+  sessionSubagents,
+} from '@shared/project-config';
 import type { AgentSetup, LoopSettings } from '@shared/project-config';
 
 import type { Notifier } from '../../../platform/desktop/desktop';
@@ -57,6 +63,8 @@ export interface SessionRequest {
   logPath: string;
   // Головы репозиториев на старте итерации: к ним откатывает поправка с откатом
   heads: RepoHead[];
+  // Своя очередь агентов сессии (ревьюер); без неё — очередь проекта
+  chain?: AgentSetup[];
 }
 
 // Одна сессия агента. Лимит подписки обрывает её посреди работы: правки остаются, сессия ждёт сброса
@@ -82,8 +90,8 @@ export class AgentSessionService {
   public async run(context: RunContext, request: SessionRequest): Promise<SessionOutcome> {
     for (;;) {
       const config = context.project.config;
-      const chain = agentChain(config);
-      const index = chain.findIndex((_, position) => !context.agentLimited(position));
+      const chain = request.chain ?? agentChain(config);
+      const index = chain.findIndex(item => !context.agentLimited(agentKey(item)));
       const setup = chain[index];
       if (setup === undefined) {
         if (!(await this.waitOrStop(context, request, 'всех агентов очереди'))) return 'stopped';
@@ -95,10 +103,8 @@ export class AgentSessionService {
       const hit = await this.runOnce(context, request, runner, setup);
       if (!hit) return 'done';
       const limit = hit.resetsAt ? `${hit.text} (сброс ${formatReset(hit.resetsAt)})` : hit.text;
-      context.markAgentLimited(index, this.limitedFor(config.loop, hit));
-      const next = chain
-        .slice(index + 1)
-        .find((_, offset) => !context.agentLimited(index + 1 + offset));
+      context.markAgentLimited(agentKey(setup), this.limitedFor(config.loop, hit));
+      const next = chain.slice(index + 1).find(item => !context.agentLimited(agentKey(item)));
       const nextLabel = next
         ? `${this.agents.runnerFor(next).label}, ${sessionModel(next, request.profile.profile, request.profile.tagModels).model}`
         : null;

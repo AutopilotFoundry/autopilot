@@ -57,17 +57,18 @@ export class RunContext {
     private readonly deps: RunContextDeps,
   ) {}
 
-  // До какого момента агент очереди (0 — основной, дальше запасные) считается упёршимся в лимит: сессии идут дальше по очереди
-  private readonly limitedUntil = new Map<number, number>();
+  // До какого момента агент (по ключу agentKey) считается упёршимся в лимит: сессии идут дальше по очереди.
+  // Ключ, а не место в очереди: у ревьюера своя очередь, а лимит у агента общий
+  private readonly limitedUntil = new Map<string, number>();
 
-  public agentLimited(index: number): boolean {
-    const until = this.limitedUntil.get(index);
+  public agentLimited(key: string): boolean {
+    const until = this.limitedUntil.get(key);
     return until !== undefined && Date.now() < until;
   }
 
   // forMs null — до конца запуска или до сброса лимита у всей очереди
-  public markAgentLimited(index: number, forMs: number | null): void {
-    this.limitedUntil.set(index, forMs === null ? Number.POSITIVE_INFINITY : Date.now() + forMs);
+  public markAgentLimited(key: string, forMs: number | null): void {
+    this.limitedUntil.set(key, forMs === null ? Number.POSITIVE_INFINITY : Date.now() + forMs);
   }
 
   public clearAgentLimits(): void {
