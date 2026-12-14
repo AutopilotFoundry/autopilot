@@ -48,6 +48,7 @@ export const appSettingsSchema = z.object({
       }),
     )
     .max(20),
+  checkUpdates: z.boolean(),
   onboarded: z.boolean(),
   // Закрытые подсказки первой настройки: закрытая больше не показывается, сброс в настройках возвращает все
   dismissedHints: z.array(z.string().trim().min(1).max(64)).max(200),
@@ -70,6 +71,7 @@ export const DEFAULT_APP_SETTINGS: StoredAppSettings = {
     events: { iterations: 'all', stops: true, limits: true },
   },
   customAgents: [],
+  checkUpdates: true,
   onboarded: false,
   dismissedHints: [],
 };

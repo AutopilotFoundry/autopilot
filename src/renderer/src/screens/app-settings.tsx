@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import type { AppSettings, CustomAgentPreset } from '@shared/api';
+import { isNewerVersion } from '@shared/version';
 
 import {
   AGENT_TEXT,
@@ -15,7 +16,7 @@ import { ScreenHeader } from '../components/shell';
 import { TelegramSection } from '../components/telegram-settings';
 import { Banner, Button, Field, IconButton, Input, Kbd, Switch } from '../components/ui';
 import { call, errorText } from '../lib/api';
-import { keys, useAction, useEnvironment, useSettings } from '../lib/queries';
+import { keys, useAction, useEnvironment, useSettings, useUpdate } from '../lib/queries';
 
 const THEMES: { theme: AppSettings['theme']; label: string }[] = [
   { theme: 'system', label: 'Как в системе' },
@@ -254,6 +255,14 @@ export function AppSettingsScreen() {
                   label="Отчёт в конце запуска"
                   description="Короткая сводка в уведомлении: итерации, откаты, расход. Без модели и без токенов"
                 />
+                <Switch
+                  id="check-updates"
+                  checked={draft.checkUpdates}
+                  onChange={value => setDraft({ ...draft, checkUpdates: value })}
+                  label="Сообщать о новой версии"
+                  description="Раз в 6 часов приложение смотрит теги репозитория; новая версия — уведомление и ссылка на релиз в боковой панели"
+                />
+                <UpdateCheck />
               </section>
               <TelegramSection draft={draft} setDraft={setDraft} />
               <DigestSection draft={draft} setDraft={setDraft} />
@@ -290,6 +299,38 @@ export function AppSettingsScreen() {
             </div>
           ) : null}
         </div>
+      </div>
+    </div>
+  );
+}
+
+function UpdateCheck() {
+  const update = useUpdate();
+  const check = useMutation({ mutationFn: () => call('app.checkUpdate', null) });
+  const state = check.data ?? update.data;
+  if (!state) return null;
+  const newer = state.latest !== null && isNewerVersion(state.latest, state.current);
+  return (
+    <div className="flex items-center justify-between gap-4 rounded-lg border border-line bg-raised px-4 py-3">
+      <p className="text-[13px] text-text-2">
+        Версия {state.current}
+        {state.error ? (
+          <span className="text-fail"> · {state.error}</span>
+        ) : newer ? (
+          <span className="text-ink"> · вышла {state.latest}</span>
+        ) : state.checkedAt ? (
+          ' · последняя'
+        ) : null}
+      </p>
+      <div className="flex gap-2">
+        {newer ? (
+          <Button size="sm" onClick={() => void call('app.openRelease', null)}>
+            Открыть релиз
+          </Button>
+        ) : null}
+        <Button size="sm" busy={check.isPending} onClick={() => check.mutate()}>
+          Проверить сейчас
+        </Button>
       </div>
     </div>
   );

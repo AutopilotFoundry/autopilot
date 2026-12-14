@@ -23,6 +23,7 @@ export const keys = {
   diff: (iterationId: string) => ['diff', iterationId] as const,
   settings: ['settings'] as const,
   environment: ['environment'] as const,
+  update: ['update'] as const,
 };
 
 export function useProjects() {
@@ -142,6 +143,11 @@ export function useSettings() {
     queryFn: () => call('app.settings', null),
     staleTime: 0,
   });
+}
+
+// Новая версия приложения: состояние приходит событием после каждой проверки
+export function useUpdate() {
+  return useQuery({ queryKey: keys.update, queryFn: () => call('app.update', null) });
 }
 
 export function useEnvironment() {

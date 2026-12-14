@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import type { UpdateState } from './api';
 import type { ChatState } from './chat';
 
 // Состояние цикла одного проекта, как его видит интерфейс
@@ -180,6 +181,8 @@ export type LoopEvent =
   | { type: 'limit'; projectId: string; agent: string; limit: string; next: string | null }
   // Обсуждение проекта изменилось: новое сообщение, ход ответа агента, применённое предложение
   | { type: 'chat'; projectId: string; state: ChatState }
+  // Проверка обновлений приложения
+  | { type: 'update'; state: UpdateState }
   // Трей или CLI просят окно открыть проект
   | { type: 'navigate'; projectId: string };
 
