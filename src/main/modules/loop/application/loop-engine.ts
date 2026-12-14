@@ -176,7 +176,6 @@ export class LoopEngine {
     let releaseSleep: (() => void) | null = null;
     try {
       await this.deps.files.ensureLayout(context.project);
-      if (context.project.config.loop.preventSleep) releaseSleep = this.deps.sleepGuard.hold();
       await this.prepareBranch(context, options.resume);
       // Разовое планирование не продолжается после падения: в журнал попадают только настоящие запуски
       if (!options.planOnly) await this.saveJournal(context);
@@ -195,6 +194,12 @@ export class LoopEngine {
         // Конфигурация и промпты перечитываются перед каждой итерацией: правки действуют без перезапуска
         context.project = await this.deps.projects.get(this.projectId);
         const settings = context.project.config.loop;
+        // Запрет сна включается и снимается правкой настроек на ходу, как и остальное
+        if (settings.preventSleep && !releaseSleep) releaseSleep = this.deps.sleepGuard.hold();
+        if (!settings.preventSleep && releaseSleep) {
+          releaseSleep();
+          releaseSleep = null;
+        }
         if (this.run.consecutiveFails >= settings.maxConsecutiveFails) {
           message = `${settings.maxConsecutiveFails} неудач подряд, цикл остановлен`;
           break;
