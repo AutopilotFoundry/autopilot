@@ -3,18 +3,18 @@
        Серебряный знак на изумрудной плитке. Плитка 824 по сетке иконок macOS, поля прозрачные -->
   <defs>
     <linearGradient id="emerald" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2f9e6a"/>
-      <stop offset="1" stop-color="#0c3f27"/>
+      <stop offset="0" stop-color="#2a623d"/>
+      <stop offset="1" stop-color="#1a472a"/>
     </linearGradient>
     <linearGradient id="silver" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#f1f5f2"/>
-      <stop offset="1" stop-color="#b9c6bf"/>
+      <stop offset="0" stop-color="#e8eae9"/>
+      <stop offset="1" stop-color="#aaaaaa"/>
     </linearGradient>
   </defs>
   <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#emerald)"/>
   <rect x="100.5" y="100.5" width="823" height="823" rx="185.5" fill="none" stroke="#ffffff" stroke-opacity="0.14"/>
   <g transform="translate(100 100) scale(8.24)">
     <path d="M50 16 L84 82 L69 82 L50 45 L31 82 L16 82 Z" fill="url(#silver)"/>
-    <path d="M41 77 L50 68 L59 77" fill="none" stroke="#dfe7e2" stroke-width="7" stroke-linecap="square" stroke-opacity="0.45"/>
+    <path d="M41 77 L50 68 L59 77" fill="none" stroke="#d9dcda" stroke-width="7" stroke-linecap="square" stroke-opacity="0.45"/>
   </g>
 </svg>
