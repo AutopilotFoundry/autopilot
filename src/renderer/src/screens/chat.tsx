@@ -5,6 +5,12 @@ import { useEffect, useRef, useState } from 'react';
 import { parseBacklog } from '@shared/backlog';
 import type { ChatMessage, ChatProposal } from '@shared/chat';
 
+import {
+  AttachBar,
+  AttachDropZone,
+  AttachmentChip,
+  useAttachments,
+} from '../components/attachments';
 import { ConfirmDialog } from '../components/confirm';
 import { MarkdownText } from '../components/markdown-text';
 import { Banner, Button, Kbd, Textarea } from '../components/ui';
@@ -26,6 +32,7 @@ export function ChatScreen() {
   const stop = useAction('chat.stop');
   const reset = useAction('chat.reset', () => [keys.chat(projectId)]);
   const [text, setText] = useState('');
+  const attachments = useAttachments(projectId);
   const [confirmReset, setConfirmReset] = useState(false);
   const bottom = useRef<HTMLDivElement | null>(null);
   const state = chat.data;
@@ -35,9 +42,18 @@ export function ChatScreen() {
     bottom.current?.scrollIntoView({ block: 'end' });
   }, [count, state?.draft, state?.busy]);
 
+  const ready = (text.trim().length > 0 || attachments.items.length > 0) && !attachments.uploading;
   const submit = (): void => {
-    if (!text.trim() || state?.busy) return;
-    send.mutate({ projectId, text }, { onSuccess: () => setText('') });
+    if (!ready || state?.busy) return;
+    send.mutate(
+      { projectId, text, attachments: attachments.items.map(item => item.file) },
+      {
+        onSuccess: () => {
+          setText('');
+          attachments.clear();
+        },
+      },
+    );
   };
 
   if (!state) return <div className="p-8 text-text-3">Загрузка…</div>;
@@ -65,22 +81,25 @@ export function ChatScreen() {
       <div className="shrink-0 border-t border-line bg-surface px-8 py-4">
         <div className="mx-auto flex max-w-[860px] flex-col gap-2">
           {send.error ? <p className="text-[12.5px] text-fail">{errorText(send.error)}</p> : null}
-          <Textarea
-            rows={3}
-            value={text}
-            placeholder="Что строим дальше? Например: разбей задачу про оплату на части и поставь ошибки первыми"
-            onChange={event => setText(event.target.value)}
-            onKeyDown={event => {
-              if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                event.preventDefault();
-                submit();
-              }
-            }}
-          />
+          <AttachDropZone attachments={attachments}>
+            <Textarea
+              rows={3}
+              value={text}
+              placeholder="Что строим дальше? Например: разбей задачу про оплату на части. Скриншот или файл — ⌘V или перетащи"
+              onChange={event => setText(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                  event.preventDefault();
+                  submit();
+                }
+              }}
+            />
+          </AttachDropZone>
+          <AttachBar projectId={projectId} attachments={attachments} />
           <div className="flex items-center justify-between gap-3">
             <p className="text-[12px] text-text-3">
-              Агент читает код и файлы цикла, но ничего не меняет сам: бэклог, настройки и указания
-              применяются кнопкой. <Kbd>⌘</Kbd> <Kbd>Enter</Kbd> — отправить
+              Агент читает код, файлы цикла и твои вложения, но ничего не меняет сам: бэклог,
+              настройки и указания применяются кнопкой. <Kbd>⌘</Kbd> <Kbd>Enter</Kbd> — отправить
             </p>
             <div className="flex shrink-0 gap-2">
               <Button
@@ -99,7 +118,7 @@ export function ChatScreen() {
                   variant="primary"
                   icon={Send}
                   busy={send.isPending}
-                  disabled={!text.trim()}
+                  disabled={!ready}
                   onClick={submit}>
                   Отправить
                 </Button>
@@ -146,8 +165,15 @@ function Intro() {
 function Message({ projectId, message }: { projectId: string; message: ChatMessage }) {
   if (message.role === 'user') {
     return (
-      <div className="ml-auto max-w-[85%] rounded-xl bg-ink-soft px-5 py-3 text-[14px] whitespace-pre-wrap">
-        {message.text}
+      <div className="ml-auto flex max-w-[85%] flex-col gap-2 rounded-xl bg-ink-soft px-5 py-3 text-[14px]">
+        <p className="whitespace-pre-wrap">{message.text}</p>
+        {message.attachments.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {message.attachments.map(file => (
+              <AttachmentChip key={file} projectId={projectId} file={file} />
+            ))}
+          </div>
+        ) : null}
       </div>
     );
   }
