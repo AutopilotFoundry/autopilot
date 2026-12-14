@@ -11,6 +11,7 @@ import {
   LIMIT_RETURN_MODES,
   MODEL_PROFILE_KEYS,
   primaryAgent,
+  REVIEW_SEVERITIES,
   TASK_FOCUS_KINDS,
   TASK_FOCUS_LABELS,
   withAgentDocs,
@@ -21,6 +22,7 @@ import type {
   BacklogReviewSettings,
   Check,
   CheckKind,
+  CodeReviewSettings,
   CustomAgent,
   Effort,
   FallbackAgent,
@@ -1908,6 +1910,126 @@ export function BacklogReviewEditor({ config, patch }: { config: ProjectConfig; 
           </Field>
         </>
       ) : null}
+    </div>
+  );
+}
+
+// Независимое ревью кода: раз в N итераций с коммитами ревьюер ищет дефекты, находки становятся задачами [review]
+export function CodeReviewEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
+  const id = useId();
+  const review = config.review;
+  const chain = agentChain(config);
+  const set = (change: Partial<CodeReviewSettings>): void =>
+    patch(current => ({ ...current, review: { ...current.review, ...change } }));
+  const primary = chain[0];
+  const auto = chain.find(setup => setup.provider !== primary?.provider) ?? primary;
+  const chosen = review.reviewer === 'auto' ? auto : (chain[review.reviewer] ?? primary);
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4">
+        <Switch
+          id={`${id}-enabled`}
+          checked={review.enabled}
+          onChange={value => set({ enabled: value })}
+          label="Ревьюить работу цикла"
+          description="Отдельная итерация: ревьюер смотрит коммиты с прошлого ревью и код не правит. Находки встают задачами [review] первыми в бэклог. Вручную — кнопкой «Ревью» в шапке проекта"
+        />
+      </div>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-x-6 gap-y-5">
+        <Field label="Как часто" hint="Раз во столько итераций с коммитами" htmlFor={`${id}-every`}>
+          <Input
+            id={`${id}-every`}
+            type="number"
+            min={1}
+            max={100}
+            className="w-[120px] font-mono"
+            value={review.everyIterations}
+            onChange={event =>
+              set({
+                everyIterations: Math.max(
+                  1,
+                  Math.min(100, Math.round(Number(event.target.value) || 1)),
+                ),
+              })
+            }
+          />
+        </Field>
+        <Field
+          label="Ревьюер"
+          hint={
+            review.reviewer === 'auto' && chosen === primary
+              ? 'В очереди нет агента другого провайдера: ревьюит основной агент своей моделью ревью'
+              : 'Чужая модель не повторяет слепые пятна автора кода'
+          }
+          htmlFor={`${id}-reviewer`}>
+          <Select
+            id={`${id}-reviewer`}
+            value={String(review.reviewer)}
+            onChange={event =>
+              set({ reviewer: event.target.value === 'auto' ? 'auto' : Number(event.target.value) })
+            }>
+            <option value="auto">Авто{auto ? `: ${agentTitle(auto)}` : ''}</option>
+            {chain.map((setup, index) => (
+              <option key={`${agentKey(setup)}-${index}`} value={index}>
+                {index === 0 ? 'Основной' : `Запасной ${index}`}: {agentTitle(setup)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field
+          label="Модель ревьюера"
+          hint={`Пусто — модель планирования ревьюера${chosen ? ` (${chosen.models.plan.model})` : ''}`}
+          htmlFor={`${id}-model`}>
+          <Input
+            id={`${id}-model`}
+            className="font-mono text-[13px]"
+            value={review.model}
+            placeholder={chosen?.models.plan.model ?? ''}
+            onChange={event => set({ model: event.target.value })}
+          />
+        </Field>
+        <Field label="Усилие" htmlFor={`${id}-effort`}>
+          <Select
+            id={`${id}-effort`}
+            value={review.effort}
+            onChange={event => {
+              if (isEffort(event.target.value)) set({ effort: event.target.value });
+            }}>
+            {EFFORTS.map(effort => (
+              <option key={effort} value={effort}>
+                {EFFORT_TEXT[effort]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field
+          label="Задачи из находок"
+          hint="Находки ниже порога остаются в отчёте ревью"
+          htmlFor={`${id}-severity`}>
+          <Select
+            id={`${id}-severity`}
+            value={review.minSeverity}
+            onChange={event => {
+              const value = REVIEW_SEVERITIES.find(item => item === event.target.value);
+              if (value) set({ minSeverity: value });
+            }}>
+            <option value="critical">Только критичные</option>
+            <option value="major">Критичные и важные</option>
+            <option value="minor">Все, включая мелочи</option>
+          </Select>
+        </Field>
+      </div>
+      <Field
+        label="Свои правила ревью"
+        hint="На что смотреть особо и что не считать дефектом. Например: проверять миграции и индексы"
+        htmlFor={`${id}-rules`}>
+        <Textarea
+          id={`${id}-rules`}
+          rows={3}
+          value={review.rules}
+          onChange={event => set({ rules: event.target.value })}
+        />
+      </Field>
     </div>
   );
 }

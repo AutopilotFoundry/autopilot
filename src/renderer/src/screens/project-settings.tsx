@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import {
+  DEFAULT_CODE_REVIEW,
   DEFAULT_LOOP_SETTINGS,
   DEFAULT_MEMORY,
   DEFAULT_TAG_RULES,
@@ -16,6 +17,7 @@ import {
   AgentPicker,
   BacklogReviewEditor,
   BranchEditor,
+  CodeReviewEditor,
   defaultModelsFor,
   DocsEditor,
   FocusEditor,
@@ -132,6 +134,14 @@ const BASIC: Section[] = [
     render: ({ config, patch }) => <BacklogReviewEditor config={config} patch={patch} />,
   },
   {
+    id: 'code-review',
+    title: 'Ревью кода',
+    about:
+      'Независимый ревьюер раз в несколько итераций ищет дефекты в коммитах цикла; найденное цикл исправляет первым.',
+    reset: config => ({ ...config, review: DEFAULT_CODE_REVIEW }),
+    render: ({ config, patch }) => <CodeReviewEditor config={config} patch={patch} />,
+  },
+  {
     id: 'docs',
     title: 'Документ проекта',
     about:
@@ -142,7 +152,7 @@ const BASIC: Section[] = [
     id: 'memory',
     title: 'Память цикла',
     about:
-      'decisions.md и analysis.md агент читает почти каждую итерацию: разросшиеся цикл сжимает сам.',
+      'decisions.md и analysis.md агент дописывает каждую итерацию: старшие записи цикл сам переносит в архив.',
     reset: config => ({ ...config, memory: DEFAULT_MEMORY }),
     render: ({ config, patch }) => <MemoryEditor config={config} patch={patch} />,
   },

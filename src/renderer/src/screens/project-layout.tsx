@@ -6,6 +6,7 @@ import {
   Lightbulb,
   MessageSquareReply,
   Play,
+  ShieldCheck,
   SkipForward,
   Terminal,
   Undo2,
@@ -209,7 +210,7 @@ function ActionDescription({
   project,
   status,
 }: {
-  kind: 'start' | 'plan' | 'stop';
+  kind: 'start' | 'plan' | 'review' | 'stop';
   project: ProjectDetails | null;
   status: LoopStatus;
 }) {
@@ -223,6 +224,24 @@ function ActionDescription({
             : 'Цикл остановится, не начиная следующую итерацию.'}
         </p>
         <p className="text-text-3">Передумаешь — нажми «Не останавливать», пока итерация идёт.</p>
+      </div>
+    );
+  }
+  if (kind === 'review') {
+    return (
+      <div className="flex flex-col gap-2">
+        <p>
+          {status.phase === 'stopped'
+            ? 'Одна сессия независимого ревьюера: он просмотрит коммиты с прошлого ревью и найдёт дефекты. Код он не меняет, после ревью цикл остановится.'
+            : 'Ревью пройдёт перед следующей итерацией: текущая доработает, затем ревьюер просмотрит коммиты с прошлого ревью.'}
+        </p>
+        <p className="text-text-3">
+          Находки не ниже порога из настроек встанут задачами [review] в начало бэклога — цикл
+          исправит их первыми.
+          {config
+            ? ` Ревьюер — ${config.review.reviewer === 'auto' ? 'агент другого провайдера, если он есть в очереди' : `агент №${config.review.reviewer + 1} очереди`}${config.review.model ? `, модель ${config.review.model}` : ''}.`
+            : ''}
+        </p>
       </div>
     );
   }
@@ -301,7 +320,7 @@ function LoopControls({
 }) {
   const [hardStop, setHardStop] = useState(false);
   // Чем запускаться после ответа про незакоммиченные правки: циклом или разовым планированием
-  const [dirtyPrompt, setDirtyPrompt] = useState<'start' | 'plan' | null>(null);
+  const [dirtyPrompt, setDirtyPrompt] = useState<'start' | 'plan' | 'review' | null>(null);
   const [abortConfirm, setAbortConfirm] = useState(false);
   const [steerOpen, setSteerOpen] = useState(false);
   const [steerText, setSteerText] = useState('');
@@ -309,10 +328,11 @@ function LoopControls({
   const steerAttachments = useAttachments(projectId);
   const [stashConfirm, setStashConfirm] = useState(false);
   // Решающие действия сначала описываются в диалоге: что именно произойдёт и когда цикл остановится
-  const [confirm, setConfirm] = useState<'start' | 'plan' | 'stop' | null>(null);
+  const [confirm, setConfirm] = useState<'start' | 'plan' | 'review' | 'stop' | null>(null);
   const project = useProject(projectId);
   const start = useAction('loop.start');
   const plan = useAction('loop.planOnce');
+  const review = useAction('loop.reviewOnce');
   const stop = useAction('loop.stop');
   const cancel = useAction('loop.cancelStop');
   const skip = useAction('loop.skipPause');
@@ -320,9 +340,10 @@ function LoopControls({
   const steer = useAction('loop.steer');
   const stash = useAction('loop.discardDirty', () => [keys.tree(projectId)]);
   const tree = useWorkingTree(projectId, dirtyPrompt !== null);
-  const startError = start.error ?? plan.error ?? abortIteration.error ?? steer.error;
+  const startError =
+    start.error ?? plan.error ?? review.error ?? abortIteration.error ?? steer.error;
 
-  const launch = (kind: 'start' | 'plan', allowDirty: boolean): void => {
+  const launch = (kind: 'start' | 'plan' | 'review', allowDirty: boolean): void => {
     const options = {
       onSuccess: () => setDirtyPrompt(null),
       onError: (error: Error) => {
@@ -330,6 +351,7 @@ function LoopControls({
       },
     };
     if (kind === 'plan') plan.mutate({ projectId, allowDirty }, options);
+    else if (kind === 'review') review.mutate({ projectId, allowDirty }, options);
     else start.mutate({ projectId, allowDirty }, options);
   };
 
@@ -348,6 +370,14 @@ function LoopControls({
   return (
     <div className="no-drag flex flex-col items-end gap-2">
       <div className="flex items-center gap-2">
+        <Button
+          icon={ShieldCheck}
+          busy={review.isPending}
+          disabled={disabled || status.phase === 'stopping'}
+          onClick={() => setConfirm('review')}
+          title="Независимый ревьюер просмотрит коммиты с прошлого ревью; находки станут задачами">
+          Ревью
+        </Button>
         {!active ? (
           <>
             <Button
@@ -439,8 +469,8 @@ function LoopControls({
             ))}
           </ul>
           <p className="mt-2 leading-relaxed text-text-2">
-            {dirtyPrompt === 'plan'
-              ? 'Планирование код не меняет: правки можно оставить как есть или убрать в git stash.'
+            {dirtyPrompt === 'plan' || dirtyPrompt === 'review'
+              ? 'Ревью и планирование код не меняют, но ревьюер отличает свои правки от чужих по чистому дереву: убери правки в git stash.'
               : 'Агент может довести их как прерванную задачу, или правки уйдут в git stash и цикл начнёт с чистого дерева.'}
           </p>
           <div className="mt-3 flex justify-end gap-2">
@@ -454,6 +484,7 @@ function LoopControls({
               size="sm"
               variant="primary"
               busy={start.isPending || plan.isPending}
+              disabled={dirtyPrompt === 'review'}
               onClick={() => launch(dirtyPrompt, true)}>
               {dirtyPrompt === 'plan' ? 'Спланировать с правками' : 'Запустить с правками'}
             </Button>
@@ -469,18 +500,22 @@ function LoopControls({
         title={
           confirm === 'plan'
             ? 'Спланировать бэклог?'
-            : confirm === 'stop'
-              ? 'Остановить после итерации?'
-              : 'Запустить цикл?'
+            : confirm === 'review'
+              ? 'Провести ревью кода?'
+              : confirm === 'stop'
+                ? 'Остановить после итерации?'
+                : 'Запустить цикл?'
         }
         confirmLabel={
           confirm === 'plan'
             ? 'Спланировать'
-            : confirm === 'stop'
-              ? 'Остановить после итерации'
-              : 'Запустить'
+            : confirm === 'review'
+              ? 'Провести ревью'
+              : confirm === 'stop'
+                ? 'Остановить после итерации'
+                : 'Запустить'
         }
-        busy={start.isPending || plan.isPending || stop.isPending}
+        busy={start.isPending || plan.isPending || review.isPending || stop.isPending}
         onConfirm={() => {
           const kind = confirm;
           setConfirm(null);
