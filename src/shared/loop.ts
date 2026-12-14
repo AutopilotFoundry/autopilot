@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import type { ChatState } from './chat';
+
 // Состояние цикла одного проекта, как его видит интерфейс
 export const LOOP_PHASES = [
   'stopped',
@@ -175,6 +177,8 @@ export type LoopEvent =
   | { type: 'config'; projectId: string }
   // Агент упёрся в лимит подписки: next — запасной, который продолжает работу, null — очередь исчерпана
   | { type: 'limit'; projectId: string; agent: string; limit: string; next: string | null }
+  // Обсуждение проекта изменилось: новое сообщение, ход ответа агента, применённое предложение
+  | { type: 'chat'; projectId: string; state: ChatState }
   // Трей или CLI просят окно открыть проект
   | { type: 'navigate'; projectId: string };
 

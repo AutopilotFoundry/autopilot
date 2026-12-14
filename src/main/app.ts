@@ -1,6 +1,7 @@
 import { app } from 'electron';
 import { join } from 'node:path';
 
+import { createChatModule } from './modules/chat';
 import { createIterationModule } from './modules/iteration';
 import { createLegacyImportModule } from './modules/legacy-import';
 import { createLoopModule, readAgentLog } from './modules/loop';
@@ -86,6 +87,7 @@ export async function createApp(openProject: (projectId: string) => void) {
   });
   report.compactor.start();
   const legacy = createLegacyImportModule(projects, iterations);
+  const chat = createChatModule({ projects, iterations, loop, bus, clock });
 
   return {
     dataSource,
@@ -98,6 +100,7 @@ export async function createApp(openProject: (projectId: string) => void) {
     loop,
     legacy,
     report,
+    chat,
   };
 }
 
