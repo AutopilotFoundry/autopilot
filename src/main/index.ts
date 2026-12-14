@@ -88,6 +88,7 @@ async function bootstrap(): Promise<void> {
     review: autopilot.loop.review,
     chat: autopilot.chat.service,
     assist: autopilot.chat.assist,
+    updates: autopilot.updates,
     diffs: new IterationDiffQuery(
       autopilot.iterations.repository,
       autopilot.projects.service,
@@ -221,6 +222,9 @@ function desktopActions(autopilot: AutopilotApp) {
         properties: ['openDirectory', 'createDirectory'],
       });
       return result.canceled ? null : (result.filePaths[0] ?? null);
+    },
+    openExternal(url: string): Promise<void> {
+      return shell.openExternal(url);
     },
     async openPath(path: string): Promise<void> {
       const error = await shell.openPath(path);

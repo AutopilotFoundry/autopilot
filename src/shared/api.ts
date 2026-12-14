@@ -110,6 +110,15 @@ export interface TelegramLink {
   expiresAt: string;
 }
 
+// Новая версия приложения: последний тег репозитория. latest null — ещё не проверяли или тегов нет
+export interface UpdateState {
+  current: string;
+  latest: string | null;
+  url: string | null;
+  checkedAt: string | null;
+  error: string | null;
+}
+
 export interface AppSettings {
   // Путь или имя в PATH для каждого встроенного агента; свой CLI указывается в проекте
   agentPaths: { claude: string; codex: string };
@@ -127,6 +136,8 @@ export interface AppSettings {
   telegram: TelegramSettings;
   // Библиотека своих CLI агентов, из которой их выбирают проекты
   customAgents: CustomAgentPreset[];
+  // Раз в несколько часов проверять, не вышла ли новая версия
+  checkUpdates: boolean;
   // Онбординг первого запуска пройден
   onboarded: boolean;
   // Закрытые подсказки первой настройки проекта
@@ -313,6 +324,10 @@ export interface ApiContract {
   'app.probeAgent': { input: { command: string }; output: { version: string | null } };
   // Видит ли Claude Code расширение Claude in Chrome из фоновой сессии, как в цикле
   'app.checkBrowser': { input: null; output: { connected: boolean; detail: string } };
+  'app.update': { input: null; output: UpdateState };
+  'app.checkUpdate': { input: null; output: UpdateState };
+  // Открыть страницу релиза новой версии в браузере
+  'app.openRelease': { input: null; output: null };
   'app.pickFolder': { input: { title: string }; output: string | null };
   'app.openPath': { input: { path: string }; output: null };
 }

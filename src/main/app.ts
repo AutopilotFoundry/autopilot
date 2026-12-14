@@ -22,11 +22,14 @@ import { SecretBox } from './platform/desktop/secret-box';
 import { GitClient } from './platform/git/git.client';
 import { ProcessRunner } from './platform/process/process-runner';
 import { ShellEnvironment } from './platform/process/shell-environment';
+import { UpdateChecker } from './platform/update/update-checker';
 import { SystemClock } from './shared/clock';
 import { EventBus } from './shared/event-bus';
 
 // Корень композиции: здесь и только здесь создаются адаптеры и собираются модули
-export async function createApp(openProject: (projectId: string) => void) {
+// openWindow(null) — просто показать окно, без перехода к проекту
+export async function createApp(openWindow: (projectId: string | null) => void) {
+  const openProject = (projectId: string): void => openWindow(projectId);
   const databaseFile = join(app.getPath('userData'), 'autopilot.db');
   await adoptPreviousDatabase(app.getPath('appData'), databaseFile);
   const dataSource = await openDatabase(databaseFile);
@@ -88,6 +91,16 @@ export async function createApp(openProject: (projectId: string) => void) {
   report.compactor.start();
   const legacy = createLegacyImportModule(projects, iterations);
   const chat = createChatModule({ projects, iterations, loop, bus, clock });
+  const updates = new UpdateChecker({
+    processes,
+    bus,
+    notifier,
+    currentVersion: app.getVersion(),
+    cwd: app.getPath('userData'),
+    enabled: () => settings.get().checkUpdates,
+    openWindow: () => openWindow(null),
+  });
+  updates.start();
 
   return {
     dataSource,
@@ -101,6 +114,7 @@ export async function createApp(openProject: (projectId: string) => void) {
     legacy,
     report,
     chat,
+    updates,
   };
 }
 

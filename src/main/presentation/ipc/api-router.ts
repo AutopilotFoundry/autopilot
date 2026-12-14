@@ -29,6 +29,7 @@ import type { ReviewService } from '../../modules/loop';
 import type { LoopFilesPort, ProjectService } from '../../modules/project';
 import type { InsightsService, ReportService } from '../../modules/report';
 import type { SettingsRepository } from '../../modules/settings';
+import type { UpdateChecker } from '../../platform/update/update-checker';
 import { DomainError } from '../../shared/domain-error';
 
 import type { IterationDiffQuery } from './iteration-diff.query';
@@ -38,6 +39,7 @@ import type { ProjectSummaryQuery } from './project-summary.query';
 export interface DesktopActions {
   pickFolder(title: string): Promise<string | null>;
   openPath(path: string): Promise<void>;
+  openExternal(url: string): Promise<void>;
   environment(): Promise<EnvironmentInfo>;
   probeAgent(command: string): Promise<string | null>;
   checkBrowser(): Promise<{ connected: boolean; detail: string }>;
@@ -63,6 +65,7 @@ export interface ApiRouterDeps {
   assist: AssistService;
   diffs: IterationDiffQuery;
   desktop: DesktopActions;
+  updates: UpdateChecker;
 }
 
 // Синхронный обработчик отвечает сразу: вызов всё равно ждёт результат через await
@@ -422,7 +425,7 @@ export class ApiRouter {
   }
 
   private appHandlers() {
-    const { settings, desktop, projects } = this.deps;
+    const { settings, desktop, projects, updates } = this.deps;
     return {
       'app.settings': () => settings.get(),
       'app.updateSettings': async (input: unknown) => {
@@ -436,6 +439,14 @@ export class ApiRouter {
           z.object({ command: z.string().trim().min(1).max(500) }).parse(input).command,
         ),
       }),
+      'app.update': () => updates.get(),
+      'app.checkUpdate': () => updates.check(),
+      'app.openRelease': async () => {
+        // Открывается только ссылка, которую собрала проверка, — не адрес из окна
+        const { url } = updates.get();
+        if (url) await desktop.openExternal(url);
+        return null;
+      },
       'app.checkBrowser': async () => desktop.checkBrowser(),
       'app.setTelegramToken': async (input: unknown) =>
         settings.setTelegramToken(
