@@ -10,6 +10,8 @@ import { DomainError } from '../../../shared/domain-error';
 import type { Project } from '../../project';
 import type { ChatStorePort, StoredChat } from '../application/ports/chat-store.port';
 
+import type { ClaudeTranscripts } from './claude-transcripts';
+
 const CHAT_FILE = 'chat.json';
 const ARCHIVE_DIR = 'chat-archive';
 // Имя файла архива: только так, без путей — id из интерфейса не выведет за папку архива
@@ -26,13 +28,15 @@ const storedSchema = z.object({
 
 // Разговор проекта лежит в его папке цикла: переезжает вместе с проектом и не нужен базе приложения
 export class ChatStore implements ChatStorePort {
+  public constructor(private readonly transcripts: ClaudeTranscripts) {}
+
   public async read(project: Project): Promise<StoredChat> {
     const content = await readFile(this.path(project), 'utf8').catch((error: unknown) => {
       if (isMissingFile(error)) return '{}';
       throw error;
     });
     const parsed = storedSchema.safeParse(safeJson(content));
-    return parsed.success ? parsed.data : EMPTY_CHAT;
+    return parsed.success ? this.withContext(parsed.data) : EMPTY_CHAT;
   }
 
   public async write(project: Project, chat: StoredChat): Promise<void> {
@@ -68,7 +72,7 @@ export class ChatStore implements ChatStorePort {
           safeJson(await readFile(join(dir, name), 'utf8').catch(() => '')),
         );
         if (!parsed.success || parsed.data.messages.length === 0) return null;
-        const { messages, contextTokens } = parsed.data;
+        const { messages, contextTokens } = await this.withContext(parsed.data);
         const first = messages.find(message => message.role === 'user');
         return {
           id: name,
@@ -94,6 +98,13 @@ export class ChatStore implements ChatStorePort {
         throw new DomainError('chat-archive-missing', 'Такого разговора в архиве нет');
       throw error;
     });
+  }
+
+  // Разговор старше учёта токенов: контекст берётся из стенограммы его сессии Claude, если она есть
+  private async withContext(chat: StoredChat): Promise<StoredChat> {
+    if (chat.contextTokens !== null || chat.sessionId === null) return chat;
+    if (!chat.sessionAgent?.startsWith('claude')) return chat;
+    return { ...chat, contextTokens: await this.transcripts.lastContext(chat.sessionId) };
   }
 
   private path(project: Project): string {

@@ -12,6 +12,7 @@ import { AssistPolicy } from './domain/assist.policy';
 import { ChatPromptPolicy } from './domain/chat-prompt.policy';
 import { ChatProposalPolicy } from './domain/chat-proposal.policy';
 import { ChatStore } from './infrastructure/chat-store';
+import { ClaudeTranscripts } from './infrastructure/claude-transcripts';
 
 export interface ChatModuleDeps {
   projects: ProjectModule;
@@ -28,7 +29,7 @@ export function createChatModule(deps: ChatModuleDeps) {
     files: deps.projects.files,
     iterations: deps.iterations.repository,
     reader,
-    store: new ChatStore(),
+    store: new ChatStore(new ClaudeTranscripts()),
     proposals: new ChatProposalPolicy(),
     prompts: new ChatPromptPolicy(),
     bus: deps.bus,
