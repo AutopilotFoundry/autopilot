@@ -36,7 +36,7 @@
   --shadow: 0 1px 2px rgb(40 32 16 / 0.06), 0 4px 14px rgb(40 32 16 / 0.06);
   --shadow-pop: 0 2px 6px rgb(40 32 16 / 0.1), 0 16px 40px rgb(40 32 16 / 0.14);
   /* Знак приложения: изумрудная плитка и серебряная буква во всех темах, кроме огненной */
-  --brand-from: #2a623d;
+  --brand-from: #2e8a55;
   --brand-to: #1a472a;
   --brand-glyph: #d9dcda;
   --brand-letter: #2a623d;
@@ -45,20 +45,20 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     color-scheme: dark;
-    --housing: #222222;
-    --surface: #272726;
-    --raised: #2d2d2c;
-    --sunken: #242423;
-    --paper: #2c2b28;
-    --grid: #373531;
-    --grid-strong: #424039;
-    --line: #383836;
-    --line-strong: #494945;
-    --text: #e6e4df;
-    --text-2: #aeb0b4;
-    --text-3: #8a8e95;
+    --housing: #111314;
+    --surface: #16181a;
+    --raised: #1c1f21;
+    --sunken: #0e1011;
+    --paper: #181b1d;
+    --grid: #23272a;
+    --grid-strong: #2d3235;
+    --line: #272b2e;
+    --line-strong: #363c40;
+    --text: #eceeee;
+    --text-2: #aeb3b6;
+    --text-3: #8a9094;
     --ink: #93a3e0;
-    --ink-soft: #303751;
+    --ink-soft: #1e2540;
     --ink-text: #10131f;
     --ok: #6cc494;
     --ok-soft: #1c3328;
@@ -68,8 +68,8 @@
     --warn-soft: #392d18;
     --plan: #b9a0ee;
     --plan-soft: #2e2742;
-    --idle: #858990;
-    --idle-soft: #303233;
+    --idle: #868c90;
+    --idle-soft: #1f2325;
     --focus: #a3b1ea;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 14px rgb(0 0 0 / 0.25);
     --shadow-pop: 0 2px 6px rgb(0 0 0 / 0.35), 0 18px 44px rgb(0 0 0 / 0.45);
@@ -80,20 +80,20 @@
 :root[data-theme='dark'],
 [data-theme='dark'] {
   color-scheme: dark;
-  --housing: #222222;
-  --surface: #272726;
-  --raised: #2d2d2c;
-  --sunken: #242423;
-  --paper: #2c2b28;
-  --grid: #373531;
-  --grid-strong: #424039;
-  --line: #383836;
-  --line-strong: #494945;
-  --text: #e6e4df;
-  --text-2: #aeb0b4;
-  --text-3: #8a8e95;
+  --housing: #111314;
+  --surface: #16181a;
+  --raised: #1c1f21;
+  --sunken: #0e1011;
+  --paper: #181b1d;
+  --grid: #23272a;
+  --grid-strong: #2d3235;
+  --line: #272b2e;
+  --line-strong: #363c40;
+  --text: #eceeee;
+  --text-2: #aeb3b6;
+  --text-3: #8a9094;
   --ink: #93a3e0;
-  --ink-soft: #303751;
+  --ink-soft: #1e2540;
   --ink-text: #10131f;
   --ok: #6cc494;
   --ok-soft: #1c3328;
@@ -103,49 +103,49 @@
   --warn-soft: #392d18;
   --plan: #b9a0ee;
   --plan-soft: #2e2742;
-  --idle: #858990;
-  --idle-soft: #303233;
+  --idle: #868c90;
+  --idle-soft: #1f2325;
   --focus: #a3b1ea;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 14px rgb(0 0 0 / 0.25);
   --shadow-pop: 0 2px 6px rgb(0 0 0 / 0.35), 0 18px 44px rgb(0 0 0 / 0.45);
   --brand-letter: #b8bfbb;
 }
 
-/* Основная тема «Изумруд» в цветах Слизерина (изумруд #1a472a/#2a623d и серебро #aaaaaa). Фон — серо-зелёный
-   графит, не чёрный: по правилам тёмных интерфейсов и по образцу Everforest глаза так не устают. Текст серебристый,
-   не белый; акцент — приглушённый изумруд; «готово» травяное, «план» сиреневый, чтобы не сливаться с акцентом */
+/* Основная тема «Изумруд»: нейтральный чёткий графит без цветной дымки, и на нём доминирует изумруд Слизерина —
+   главные кнопки, выбор, вкладки, фокус, знак. Текст светло-серебряный. «Готово» бирюзовое, а не зелёное, чтобы
+   состояния не путались с акцентом */
 :root[data-theme='emerald'],
 [data-theme='emerald'] {
   color-scheme: dark;
-  --housing: #232a27;
-  --surface: #272f2b;
-  --raised: #2d3632;
-  --sunken: #1f2522;
-  --paper: #29312d;
-  --grid: #323c37;
-  --grid-strong: #3c4741;
-  --line: #36403b;
-  --line-strong: #45504a;
-  --text: #d5dbd7;
-  --text-2: #a7b0ab;
-  --text-3: #939d97;
-  --ink: #78ad8a;
-  --ink-soft: #2f4237;
-  --ink-text: #0f1a13;
-  --ok: #a7c080;
-  --ok-soft: #33402c;
-  --fail: #e67e80;
-  --fail-soft: #4a2f31;
-  --warn: #dbbc7f;
-  --warn-soft: #4a4232;
-  --plan: #b5a6d9;
-  --plan-soft: #3a3548;
-  --idle: #859289;
-  --idle-soft: #2e3632;
-  --focus: #93c4a3;
+  --housing: #111314;
+  --surface: #16181a;
+  --raised: #1c1f21;
+  --sunken: #0e1011;
+  --paper: #181b1d;
+  --grid: #23272a;
+  --grid-strong: #2d3235;
+  --line: #272b2e;
+  --line-strong: #363c40;
+  --text: #eceeee;
+  --text-2: #aeb3b6;
+  --text-3: #8a9094;
+  --ink: #25804e;
+  --ink-soft: #15301f;
+  --ink-text: #f3f6f4;
+  --ok: #5fc4b6;
+  --ok-soft: #12302d;
+  --fail: #e5675a;
+  --fail-soft: #3a1d1a;
+  --warn: #dcb65c;
+  --warn-soft: #3a3019;
+  --plan: #a99ee0;
+  --plan-soft: #27243d;
+  --idle: #868c90;
+  --idle-soft: #1f2325;
+  --focus: #4cc085;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 14px rgb(0 0 0 / 0.3);
   --shadow-pop: 0 2px 6px rgb(0 0 0 / 0.4), 0 18px 44px rgb(0 20 10 / 0.55);
-  --brand-letter: #b8bfbb;
+  --brand-letter: #3fae6e;
 }
 
 /* Огненная тема: тёплый графит корпуса и огонь знака вместо синих чернил. Оранжевый — только акцент
