@@ -5,12 +5,14 @@ import { useEffect, useState } from 'react';
 import type { FolderInspection } from '@shared/api';
 import type { AssistSetup } from '@shared/assist';
 import {
+  DEFAULT_BROWSER,
   DEFAULT_CODE_REVIEW,
   DEFAULT_DOCS,
   DEFAULT_LOOP_SETTINGS,
   DEFAULT_MEMORY,
   DEFAULT_MODELS,
   DEFAULT_TAG_RULES,
+  DEFAULT_WORKFLOW,
   TASK_FOCUS_KINDS,
 } from '@shared/project-config';
 import type { ProjectConfig } from '@shared/project-config';
@@ -54,6 +56,8 @@ function configFor(inspection: FolderInspection): ProjectConfig {
     protectedPaths: [],
     memory: DEFAULT_MEMORY,
     review: DEFAULT_CODE_REVIEW,
+    workflow: DEFAULT_WORKFLOW,
+    browser: DEFAULT_BROWSER,
     docs: DEFAULT_DOCS,
     focus: [...TASK_FOCUS_KINDS],
     variables: {},

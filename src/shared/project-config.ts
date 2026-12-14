@@ -138,6 +138,67 @@ export const TASK_FOCUS_LABELS: Record<TaskFocusKind, { label: string; prompt: s
   },
 };
 
+// Как цикл ведёт работу. delivery: iterative — задача за задачей как есть; complete — возможность доводится
+// до конца во всех слоях из layers, прежде чем браться за следующую. newTasks: agent — агент сам дописывает задачи
+// и планирует на пустом бэклоге; human — задачи ставит только человек, на пустом бэклоге цикл останавливается
+export const DELIVERY_MODES = ['iterative', 'complete'] as const;
+export type DeliveryMode = (typeof DELIVERY_MODES)[number];
+export const CONTENT_SCOPES = ['none', 'sample', 'full'] as const;
+export type ContentScope = (typeof CONTENT_SCOPES)[number];
+export const CONTENT_SCOPE_LABELS: Record<ContentScope, { label: string; prompt: string }> = {
+  none: {
+    label: 'Не нужно',
+    prompt: 'наполнение не нужно: достаточно механики и пустых состояний интерфейса',
+  },
+  sample: {
+    label: 'Для проверки',
+    prompt:
+      'немного примеров данных и контента, чтобы возможность было видно и можно было проверить руками',
+  },
+  full: {
+    label: 'Как для релиза',
+    prompt:
+      'полное наполнение в разумных пределах: весь контент, данные и тексты, без которых возможность не готова к пользователям',
+  },
+};
+export const NEW_TASK_SOURCES = ['agent', 'human'] as const;
+export type NewTaskSource = (typeof NEW_TASK_SOURCES)[number];
+export const DEFAULT_DELIVERY_LAYERS = [
+  'Логика и данные на сервере',
+  'Контракты и API между частями',
+  'Интерфейс: окна, кнопки, пустые состояния, загрузка и ошибки',
+  'Наполнение данными',
+  'Проверка работы целиком (интерфейс — в браузере)',
+];
+export const workflowSchema = z
+  .object({
+    delivery: z.enum(DELIVERY_MODES),
+    layers: z.array(z.string().trim().min(1).max(200)).min(1).max(12),
+    content: z.enum(CONTENT_SCOPES),
+    newTasks: z.enum(NEW_TASK_SOURCES),
+  })
+  .default({
+    delivery: 'iterative',
+    layers: DEFAULT_DELIVERY_LAYERS,
+    content: 'sample',
+    newTasks: 'agent',
+  });
+export type WorkflowSettings = z.infer<typeof workflowSchema>;
+export const DEFAULT_WORKFLOW: WorkflowSettings = {
+  delivery: 'iterative',
+  layers: DEFAULT_DELIVERY_LAYERS,
+  content: 'sample',
+  newTasks: 'agent',
+};
+
+// Браузер (Claude in Chrome) в сессиях: tagged — задачам с меткой, у которой он включён; always — всем задачам
+// и починкам; never — никому, даже с меткой
+export const BROWSER_MODES = ['tagged', 'always', 'never'] as const;
+export type BrowserMode = (typeof BROWSER_MODES)[number];
+export const browserSchema = z.object({ mode: z.enum(BROWSER_MODES) }).default({ mode: 'tagged' });
+export type BrowserSettings = z.infer<typeof browserSchema>;
+export const DEFAULT_BROWSER: BrowserSettings = { mode: 'tagged' };
+
 // Проверка новых задач после итерации: дешёвая модель профиля «Отчёт» сверяет их с фокусом проекта,
 // заблокированными задачами и своими правилами человека
 export const BACKLOG_REVIEW_ACTIONS = ['block', 'flag'] as const;
@@ -520,6 +581,8 @@ export const projectConfigSchema = z.object({
   docs: docsSchema,
   memory: memorySchema,
   review: codeReviewSchema,
+  workflow: workflowSchema,
+  browser: browserSchema,
   // Какие задачи агент заводит сам при планировании и разбиении; уже стоящие в бэклоге делаются как есть
   focus: z
     .array(z.enum(TASK_FOCUS_KINDS))
