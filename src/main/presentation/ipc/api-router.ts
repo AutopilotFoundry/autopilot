@@ -8,6 +8,7 @@ import type {
   EnvironmentInfo,
   TelegramLink,
 } from '@shared/api';
+import { ASSIST_FIELDS, assistChoiceSchema } from '@shared/assist';
 import {
   attachmentFileSchema,
   attachmentsText,
@@ -20,7 +21,7 @@ import {
 import { projectConfigSchema, REVIEW_SCOPES } from '@shared/project-config';
 import { reportRangeSchema } from '@shared/report';
 
-import type { ChatService } from '../../modules/chat';
+import type { AssistService, ChatService } from '../../modules/chat';
 import type { IterationRepositoryPort } from '../../modules/iteration';
 import type { LegacyImportModule } from '../../modules/legacy-import';
 import type { LoopSupervisor } from '../../modules/loop';
@@ -58,6 +59,7 @@ export interface ApiRouterDeps {
   insights: InsightsService;
   review: ReviewService;
   chat: ChatService;
+  assist: AssistService;
   diffs: IterationDiffQuery;
   desktop: DesktopActions;
 }
@@ -66,6 +68,17 @@ export interface ApiRouterDeps {
 type Handlers = { [C in ApiChannel]: (input: unknown) => ApiOutput<C> | Promise<ApiOutput<C>> };
 
 const projectRef = z.object({ projectId: z.string().min(1) });
+// Подсказка ИИ работает с подключённым проектом или с черновиком мастера: папкой и конфигурацией
+const assistTarget = z.union([
+  projectRef,
+  z.object({ rootDir: z.string().min(1), config: projectConfigSchema }),
+]);
+const assistBase = z.object({
+  requestId: z.string().min(1).max(64),
+  target: assistTarget,
+  wish: z.string().max(4000).default(''),
+  choice: assistChoiceSchema,
+});
 const legacyPaths = z.object({ sourceDir: z.string().min(1), rootDir: z.string().min(1) });
 
 // Вызовы окна и CLI. Каждый вход проверяется схемой: окно — недоверенная сторона, как и любой клиент.
@@ -347,6 +360,20 @@ export class ApiRouter {
           })
           .parse(input);
         return this.deps.review.review(parsed.iterationId, parsed.decision, parsed.comment || null);
+      },
+      'assist.field': async (input: unknown) => {
+        const parsed = assistBase
+          .extend({
+            field: z.enum(ASSIST_FIELDS),
+            current: z.string().max(20_000),
+          })
+          .parse(input);
+        return this.deps.assist.field(parsed);
+      },
+      'assist.setup': async (input: unknown) => this.deps.assist.setup(assistBase.parse(input)),
+      'assist.cancel': (input: unknown) => {
+        this.deps.assist.cancel(z.object({ requestId: z.string().min(1) }).parse(input).requestId);
+        return null;
       },
       'chat.state': async (input: unknown) =>
         this.deps.chat.state(projectRef.parse(input).projectId),

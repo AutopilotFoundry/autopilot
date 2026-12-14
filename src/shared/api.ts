@@ -1,3 +1,10 @@
+import type {
+  AssistAnswer,
+  AssistChoice,
+  AssistField,
+  AssistSetupAnswer,
+  AssistTarget,
+} from './assist';
 import type { ChatState } from './chat';
 import type {
   AgentEvent,
@@ -257,6 +264,23 @@ export interface ApiContract {
     };
     output: { record: IterationRecord; note: string };
   };
+  // Подсказки ИИ: черновик поля или быстрая настройка нового проекта; requestId — чтобы остановить
+  'assist.field': {
+    input: {
+      requestId: string;
+      target: AssistTarget;
+      field: AssistField;
+      current: string;
+      wish: string;
+      choice: AssistChoice;
+    };
+    output: AssistAnswer;
+  };
+  'assist.setup': {
+    input: { requestId: string; target: AssistTarget; wish: string; choice: AssistChoice };
+    output: AssistSetupAnswer;
+  };
+  'assist.cancel': { input: { requestId: string }; output: null };
   // Обсуждение проекта с агентом
   'chat.state': { input: { projectId: string }; output: ChatState };
   'chat.send': { input: { projectId: string; text: string }; output: ChatState };

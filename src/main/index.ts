@@ -87,6 +87,7 @@ async function bootstrap(): Promise<void> {
     insights: autopilot.report.insights,
     review: autopilot.loop.review,
     chat: autopilot.chat.service,
+    assist: autopilot.chat.assist,
     diffs: new IterationDiffQuery(
       autopilot.iterations.repository,
       autopilot.projects.service,
