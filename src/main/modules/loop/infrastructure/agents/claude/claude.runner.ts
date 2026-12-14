@@ -14,6 +14,19 @@ import { runCliSession } from '../cli-session';
 
 import { ClaudeStreamParser } from './claude-stream.parser';
 
+// Сессия только для чтения: без правки файлов и без команд, которые меняют репозиторий
+const READ_ONLY_DENIED = [
+  'Edit',
+  'Write',
+  'NotebookEdit',
+  'Bash(git commit:*)',
+  'Bash(git push:*)',
+  'Bash(git reset:*)',
+  'Bash(git checkout:*)',
+  'Bash(rm:*)',
+  'Bash(mv:*)',
+];
+
 // Claude Code: `claude -p` с потоком stream-json, промпт на stdin
 export class ClaudeRunner implements AgentRunnerPort {
   public readonly label = 'Claude Code';
@@ -45,8 +58,13 @@ export class ClaudeRunner implements AgentRunnerPort {
       ...tools,
       ...request.addDirs.flatMap(dir => ['--add-dir', dir]),
       ...(request.subagents.length > 0 ? ['--agents', agentsJson(request.subagents)] : []),
-      ...(request.deniedPaths.length > 0 || request.deniedCommands.length > 0
-        ? ['--disallowedTools', ...deniedRules(request.deniedPaths), ...request.deniedCommands]
+      ...(request.deniedPaths.length > 0 || request.deniedCommands.length > 0 || request.readOnly
+        ? [
+            '--disallowedTools',
+            ...deniedRules(request.deniedPaths),
+            ...request.deniedCommands,
+            ...(request.readOnly ? READ_ONLY_DENIED : []),
+          ]
         : []),
       ...request.extraArgs,
     ];

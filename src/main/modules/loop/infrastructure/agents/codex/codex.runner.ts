@@ -42,7 +42,9 @@ export class CodexRunner implements AgentRunnerPort {
       request.model,
       '-c',
       `model_reasoning_effort="${REASONING_EFFORT[request.effort] ?? 'medium'}"`,
-      '--dangerously-bypass-approvals-and-sandbox',
+      ...(request.readOnly
+        ? ['--sandbox', 'read-only']
+        : ['--dangerously-bypass-approvals-and-sandbox']),
       '--skip-git-repo-check',
       '--cd',
       request.cwd,
