@@ -1,0 +1,61 @@
+import { ArrowUpCircle, X } from 'lucide-react';
+import { useState } from 'react';
+
+import { isNewerVersion } from '@shared/version';
+
+import { call } from '../lib/api';
+import { useUpdate } from '../lib/queries';
+
+// Карточка в боковой панели: вышла новая версия — ссылка на релиз. Скрывается до следующей версии
+export function UpdateNotice() {
+  const update = useUpdate();
+  const [hidden, setHidden] = useState<string | null>(readHidden);
+  const state = update.data;
+  if (!state?.latest || !isNewerVersion(state.latest, state.current) || hidden === state.latest)
+    return null;
+  return (
+    <div className="mx-2 mb-1 flex items-start gap-2.5 rounded-lg border border-ink/40 bg-ink-soft px-3 py-2.5">
+      <ArrowUpCircle className="mt-0.5 size-4 shrink-0 text-ink" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] font-medium">Вышла версия {state.latest}</p>
+        <p className="text-[12px] text-text-3">У тебя {state.current}</p>
+        <button
+          type="button"
+          onClick={() => void call('app.openRelease', null)}
+          className="mt-1 text-[12.5px] font-medium text-ink hover:underline">
+          Открыть релиз
+        </button>
+      </div>
+      <button
+        type="button"
+        aria-label="Скрыть до следующей версии"
+        title="Скрыть до следующей версии"
+        onClick={() => {
+          setHidden(state.latest);
+          writeHidden(state.latest);
+        }}
+        className="inline-flex size-6 items-center justify-center rounded text-text-3 hover:text-text">
+        <X className="size-3.5" aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+// Скрытая версия помнится в этом окне между запусками; без хранилища карточка просто вернётся
+const HIDDEN_KEY = 'update.hidden';
+
+function readHidden(): string | null {
+  try {
+    return localStorage.getItem(HIDDEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeHidden(version: string | null): void {
+  try {
+    if (version) localStorage.setItem(HIDDEN_KEY, version);
+  } catch {
+    // Хранилище недоступно: скрытие действует до перезапуска окна
+  }
+}

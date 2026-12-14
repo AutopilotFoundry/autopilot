@@ -24,6 +24,7 @@ import { AutopilotWordmark } from './logo';
 import { PhaseDot } from './marks';
 import { ResizeHandle, usePane } from './resizable';
 import type { PaneOptions } from './resizable';
+import { UpdateNotice } from './update-notice';
 
 const SIDEBAR: PaneOptions = { initial: 244, min: 200, max: 420, collapsible: true };
 // Свёрнутая панель — полоса иконок: кнопки окна macOS и переходы остаются на месте
@@ -125,6 +126,7 @@ export function Shell() {
             ) : null}
             <LoadMore hasMore={revealed.hasMore} onMore={revealed.more} />
           </nav>
+          <UpdateNotice />
           <div className="flex flex-col gap-0.5 border-t border-line p-2">
             <Link
               to="/import"

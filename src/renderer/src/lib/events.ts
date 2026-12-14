@@ -71,6 +71,9 @@ export function connectLiveEvents(
       case 'notes':
         void client.invalidateQueries({ queryKey: keys.notes(event.projectId) });
         break;
+      case 'update':
+        client.setQueryData(keys.update, event.state);
+        break;
       case 'navigate':
         navigate(event.projectId);
         break;
