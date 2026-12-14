@@ -67,7 +67,9 @@ const BASIC: Section[] = [
     id: 'general',
     title: 'Проект',
     about: 'Название, идея и цели попадают в промпты.',
-    render: ({ config, patch }) => <GeneralEditor config={config} patch={patch} />,
+    render: ({ config, patch, rootDir }) => (
+      <GeneralEditor config={config} patch={patch} rootDir={rootDir} />
+    ),
   },
   {
     id: 'agent-kind',
@@ -131,7 +133,9 @@ const BASIC: Section[] = [
       ...config,
       loop: { ...config.loop, backlogReview: DEFAULT_LOOP_SETTINGS.backlogReview },
     }),
-    render: ({ config, patch }) => <BacklogReviewEditor config={config} patch={patch} />,
+    render: ({ config, patch, rootDir }) => (
+      <BacklogReviewEditor config={config} patch={patch} rootDir={rootDir} />
+    ),
   },
   {
     id: 'code-review',
@@ -139,7 +143,9 @@ const BASIC: Section[] = [
     about:
       'Независимый ревьюер раз в несколько итераций ищет дефекты в коммитах цикла; найденное цикл исправляет первым.',
     reset: config => ({ ...config, review: DEFAULT_CODE_REVIEW }),
-    render: ({ config, patch }) => <CodeReviewEditor config={config} patch={patch} />,
+    render: ({ config, patch, rootDir }) => (
+      <CodeReviewEditor config={config} patch={patch} rootDir={rootDir} />
+    ),
   },
   {
     id: 'docs',
