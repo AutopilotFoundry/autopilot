@@ -23,7 +23,7 @@ export function ChatHistory({ projectId, disabled }: { projectId: string; disabl
     keys.chatArchives(projectId),
   ]);
   const pick = (entry: ChatArchiveEntry): void => {
-    if (contextOf(entry) >= HEAVY_CONTEXT) {
+    if (entry.contextTokens === null || entry.contextTokens >= HEAVY_CONTEXT) {
       setHeavy(entry);
       return;
     }
@@ -97,11 +97,12 @@ export function ChatHistory({ projectId, disabled }: { projectId: string; disabl
         }}>
         {heavy ? (
           <>
-            Контекст этого разговора — {heavy.contextTokens === null ? 'не меньше ' : ''}~
-            {thousands(contextOf(heavy))} тыс. токенов. Первое же сообщение заново загрузит его
-            целиком: кэш прежней сессии к этому времени истёк, поэтому оно обойдётся заметно дороже
-            обычного, а каждое следующее перечитывает тот же объём. Если нужна только суть — дешевле
-            начать новый разговор и пересказать её.
+            {heavy.contextTokens === null
+              ? 'Размер контекста этого разговора неизвестен: он может быть очень большим.'
+              : `Контекст этого разговора — ~${thousands(heavy.contextTokens)} тыс. токенов.`}{' '}
+            Первое же сообщение заново загрузит его целиком: кэш прежней сессии к этому времени
+            истёк, поэтому оно обойдётся заметно дороже обычного, а каждое следующее перечитывает
+            тот же объём. Если нужна только суть — дешевле начать новый разговор и пересказать её.
           </>
         ) : null}
       </ConfirmDialog>
@@ -109,19 +110,15 @@ export function ChatHistory({ projectId, disabled }: { projectId: string; disabl
   );
 }
 
+// Размер неизвестен у разговора без стенограммы сессии: показывается честно, без оценки
 function ContextLabel({ entry }: { entry: ChatArchiveEntry }) {
-  const tokens = contextOf(entry);
-  const heavy = tokens >= HEAVY_CONTEXT;
+  if (entry.contextTokens === null) return <span className="text-warn">контекст неизвестен</span>;
+  const heavy = entry.contextTokens >= HEAVY_CONTEXT;
   return (
     <span className={heavy ? 'text-warn' : undefined}>
-      контекст {entry.contextTokens === null ? '≥' : ''}~{thousands(tokens)} тыс.
+      контекст ~{thousands(entry.contextTokens)} тыс.
     </span>
   );
-}
-
-// Разговор старше учёта токенов: оценка снизу по числу сообщений (без прочитанного агентом кода)
-function contextOf(entry: ChatArchiveEntry): number {
-  return entry.contextTokens ?? entry.messages * 2_000;
 }
 
 function thousands(tokens: number): string {

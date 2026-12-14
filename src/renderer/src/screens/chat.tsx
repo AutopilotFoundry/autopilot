@@ -3,7 +3,7 @@ import { Check, CircleStop, ListChecks, MessageSquarePlus, Send, Settings2, X } 
 import { useEffect, useRef, useState } from 'react';
 
 import { parseBacklog } from '@shared/backlog';
-import type { ChatMessage, ChatProposal } from '@shared/chat';
+import type { ChatMessage, ChatProposal, ChatState } from '@shared/chat';
 
 import {
   AttachBar,
@@ -43,9 +43,17 @@ export function ChatScreen() {
     bottom.current?.scrollIntoView({ block: 'end' });
   }, [count, state?.draft, state?.busy]);
 
+  const [confirmCold, setConfirmCold] = useState(false);
   const ready = (text.trim().length > 0 || attachments.items.length > 0) && !attachments.uploading;
   const submit = (): void => {
     if (!ready || state?.busy) return;
+    if (state && coldContext(state)) {
+      setConfirmCold(true);
+      return;
+    }
+    deliver();
+  };
+  const deliver = (): void => {
     send.mutate(
       { projectId, text, attachments: attachments.items.map(item => item.file) },
       {
@@ -146,6 +154,29 @@ export function ChatScreen() {
         </div>
       </div>
       <ConfirmDialog
+        open={confirmCold}
+        onOpenChange={setConfirmCold}
+        tone="primary"
+        title="Разговор большой и давно молчит"
+        confirmLabel="Всё равно отправить"
+        busy={send.isPending}
+        secondary={{
+          label: 'Новый разговор',
+          onClick: () => {
+            setConfirmCold(false);
+            reset.mutate({ projectId });
+          },
+        }}
+        onConfirm={() => {
+          setConfirmCold(false);
+          deliver();
+        }}>
+        Контекст этого разговора — ~{Math.round((state.contextTokens ?? 0) / 1000)} тыс. токенов, а
+        последний ответ был больше {COLD_MINUTES} минут назад: кэш сессии, скорее всего, истёк. Это
+        сообщение заново загрузит весь контекст и обойдётся заметно дороже обычного. Если нужна
+        только суть — дешевле начать новый разговор и пересказать её.
+      </ConfirmDialog>
+      <ConfirmDialog
         open={confirmReset}
         onOpenChange={setConfirmReset}
         tone="primary"
@@ -161,6 +192,16 @@ export function ChatScreen() {
       </ConfirmDialog>
     </div>
   );
+}
+
+// Предупреждать перед отправкой: контекст большой, а кэш сессии к этому времени, скорее всего, истёк
+const COLD_CONTEXT = 50_000;
+const COLD_MINUTES = 30;
+
+function coldContext(state: ChatState): boolean {
+  const last = state.messages.at(-1);
+  if (state.contextTokens === null || state.contextTokens < COLD_CONTEXT || !last) return false;
+  return Date.now() - new Date(last.at).getTime() > COLD_MINUTES * 60_000;
 }
 
 function Intro() {
