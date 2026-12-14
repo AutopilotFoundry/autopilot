@@ -1,12 +1,14 @@
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { ArrowLeft, ArrowRight, RotateCcw } from 'lucide-react';
+import { RotateCcw, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import {
+  DEFAULT_BROWSER,
   DEFAULT_CODE_REVIEW,
   DEFAULT_LOOP_SETTINGS,
   DEFAULT_MEMORY,
   DEFAULT_TAG_RULES,
+  DEFAULT_WORKFLOW,
   projectConfigSchema,
   TASK_FOCUS_KINDS,
 } from '@shared/project-config';
@@ -35,17 +37,22 @@ import { ConfirmDialog } from '../components/confirm';
 import { ResizeHandle, usePane } from '../components/resizable';
 import type { PaneOptions } from '../components/resizable';
 import { CopyFromProject, PresetPicker, VariablesEditor } from '../components/settings-extras';
-import { Banner, Button } from '../components/ui';
+import { Banner, Button, Input } from '../components/ui';
+import { BrowserEditor, WorkflowEditor } from '../components/workflow-editors';
 import { errorText } from '../lib/api';
 import { keys, useAction, useProject } from '../lib/queries';
 import { scrollToElement } from '../lib/scroll';
+import {
+  matchesSettings,
+  PROJECT_SETTINGS_SECTIONS,
+  PROJECT_SETTINGS_TABS,
+  sectionTab,
+} from '../lib/settings-index';
+import type { ProjectSettingsTab } from '../lib/settings-index';
 
 type Patch = (change: (current: ProjectConfig) => ProjectConfig) => void;
 
-interface Section {
-  id: string;
-  title: string;
-  about: string;
+interface SectionView {
   // Сброс раздела к значениям по умолчанию, если у раздела они есть
   reset?: (config: ProjectConfig) => ProjectConfig;
   render: (props: {
@@ -56,79 +63,30 @@ interface Section {
   }) => React.ReactNode;
 }
 
-const BASIC: Section[] = [
-  {
-    id: 'mode',
-    title: 'Режим работы',
-    about: 'Готовые сочетания моделей и порогов экономии. Выбор меняет модели и пороги ниже.',
-    render: ({ config, patch }) => <PresetPicker config={config} patch={patch} />,
-  },
-  {
-    id: 'general',
-    title: 'Проект',
-    about: 'Название, идея и цели попадают в промпты.',
+// Содержимое разделов; названия, вкладки и слова для поиска — в lib/settings-index
+const VIEWS: Record<string, SectionView> = {
+  mode: { render: ({ config, patch }) => <PresetPicker config={config} patch={patch} /> },
+  general: {
     render: ({ config, patch, rootDir }) => (
       <GeneralEditor config={config} patch={patch} rootDir={rootDir} />
     ),
   },
-  {
-    id: 'agent-kind',
-    title: 'Агент',
-    about: 'Кто делает задачи и кто подменяет его при лимите подписки.',
-    render: ({ config, patch }) => <AgentPicker config={config} patch={patch} />,
+  repos: {
+    render: ({ config, patch, rootDir }) => (
+      <ReposEditor config={config} patch={patch} rootDir={rootDir} />
+    ),
   },
-  {
-    id: 'models',
-    title: 'Модели',
-    about: 'Модель и усилие по видам сессий.',
-    reset: config => ({
-      ...config,
-      models: defaultModelsFor(config.agent.provider, config.models),
-    }),
-    render: ({ config, patch }) => <ModelsEditor config={config} patch={patch} />,
+  docs: { render: ({ config, patch }) => <DocsEditor config={config} patch={patch} /> },
+  variables: { render: ({ config, patch }) => <VariablesEditor config={config} patch={patch} /> },
+  workflow: {
+    reset: config => ({ ...config, workflow: DEFAULT_WORKFLOW }),
+    render: ({ config, patch }) => <WorkflowEditor config={config} patch={patch} />,
   },
-  {
-    id: 'tags',
-    title: 'Метки задач',
-    about:
-      'Метка в начале задачи, например [ui], меняет профиль, модель у любого агента очереди или включает браузер.',
-    reset: config => ({ ...config, tagRules: DEFAULT_TAG_RULES }),
-    render: ({ config, patch }) => <TagRulesEditor config={config} patch={patch} />,
-  },
-  {
-    id: 'protected',
-    title: 'Запретные файлы',
-    about: 'Пути, которые агенты не меняют или не трогают вовсе. По умолчанию запретов нет.',
-    reset: config => ({ ...config, protectedPaths: [] }),
-    render: ({ config, patch }) => <ProtectedPathsEditor config={config} patch={patch} />,
-  },
-  {
-    id: 'subagents',
-    title: 'Субагенты',
-    about:
-      'Помощники, которым агент поручает часть задачи: ревью, поиск, тесты. Модель — отдельно у каждого агента очереди.',
-    reset: config => ({ ...config, subagents: [] }),
-    render: ({ config, patch }) => <SubagentsEditor config={config} patch={patch} />,
-  },
-  {
-    id: 'limits',
-    title: 'Лимиты и расписание',
-    about: 'Сколько циклу можно потратить и когда работать.',
-    render: ({ config, patch }) => <LimitsEditor config={config} patch={patch} />,
-  },
-  {
-    id: 'focus',
-    title: 'Фокус задач',
-    about:
-      'Какие задачи агент заводит сам при планировании. Уже стоящие в бэклоге он делает как есть.',
+  focus: {
     reset: config => ({ ...config, focus: [...TASK_FOCUS_KINDS] }),
     render: ({ config, patch }) => <FocusEditor config={config} patch={patch} />,
   },
-  {
-    id: 'review',
-    title: 'Проверка бэклога',
-    about:
-      'Дешёвая модель сверяет задачи, которые агент дописал, с фокусом, blocked.md и твоими правилами.',
+  review: {
     reset: config => ({
       ...config,
       loop: { ...config.loop, backlogReview: DEFAULT_LOOP_SETTINGS.backlogReview },
@@ -137,55 +95,40 @@ const BASIC: Section[] = [
       <BacklogReviewEditor config={config} patch={patch} rootDir={rootDir} />
     ),
   },
-  {
-    id: 'code-review',
-    title: 'Ревью кода',
-    about:
-      'Независимый ревьюер раз в несколько итераций ищет дефекты в коммитах цикла; найденное цикл исправляет первым.',
+  'code-review': {
     reset: config => ({ ...config, review: DEFAULT_CODE_REVIEW }),
     render: ({ config, patch, rootDir }) => (
       <CodeReviewEditor config={config} patch={patch} rootDir={rootDir} />
     ),
   },
-  {
-    id: 'docs',
-    title: 'Документ проекта',
-    about:
-      'Агент время от времени сверяет общий документ с кодом, чтобы любая следующая сессия и любой агент начинали с верной картины.',
-    render: ({ config, patch }) => <DocsEditor config={config} patch={patch} />,
-  },
-  {
-    id: 'memory',
-    title: 'Память цикла',
-    about:
-      'decisions.md и analysis.md агент дописывает каждую итерацию: старшие записи цикл сам переносит в архив.',
+  memory: {
     reset: config => ({ ...config, memory: DEFAULT_MEMORY }),
     render: ({ config, patch }) => <MemoryEditor config={config} patch={patch} />,
   },
-  {
-    id: 'branch',
-    title: 'Ветки, пуш и слияние',
-    about:
-      'Куда цикл коммитит и можно ли агенту пушить и вливать в основные ветки. По умолчанию нельзя.',
-    render: ({ config, patch }) => <BranchEditor config={config} patch={patch} />,
+  'agent-kind': { render: ({ config, patch }) => <AgentPicker config={config} patch={patch} /> },
+  models: {
+    reset: config => ({
+      ...config,
+      models: defaultModelsFor(config.agent.provider, config.models),
+    }),
+    render: ({ config, patch }) => <ModelsEditor config={config} patch={patch} />,
   },
-  {
-    id: 'repos',
-    title: 'Репозитории и проверки',
-    about:
-      'После каждой итерации цикл проверяет репозитории с новыми коммитами: сначала библиотеки, потом приложения.',
-    render: ({ config, patch, rootDir }) => (
-      <ReposEditor config={config} patch={patch} rootDir={rootDir} />
-    ),
+  tags: {
+    reset: config => ({ ...config, tagRules: DEFAULT_TAG_RULES }),
+    render: ({ config, patch }) => <TagRulesEditor config={config} patch={patch} />,
   },
-];
-
-const ADVANCED: Section[] = [
-  {
-    id: 'loop',
-    title: 'Цикл',
-    about: 'Таймауты, паузы, починки, пороги экономии, отправка ветки и сон.',
-    // Основные настройки (лимиты, расписание, ветки) сброс расширенного раздела не трогает
+  browser: {
+    reset: config => ({ ...config, browser: DEFAULT_BROWSER }),
+    render: ({ config, patch }) => <BrowserEditor config={config} patch={patch} />,
+  },
+  subagents: {
+    reset: config => ({ ...config, subagents: [] }),
+    render: ({ config, patch }) => <SubagentsEditor config={config} patch={patch} />,
+  },
+  agent: { render: ({ config, patch }) => <AgentEditor config={config} patch={patch} /> },
+  limits: { render: ({ config, patch }) => <LimitsEditor config={config} patch={patch} /> },
+  loop: {
+    // Лимиты, расписание и ветки живут в своих разделах: сброс «Цикла» их не трогает
     reset: config => ({
       ...config,
       loop: {
@@ -197,29 +140,22 @@ const ADVANCED: Section[] = [
         branchPrefix: config.loop.branchPrefix,
         newBranchPerRun: config.loop.newBranchPerRun,
         backlogReview: config.loop.backlogReview,
+        pushBranch: config.loop.pushBranch,
+        agentPush: config.loop.agentPush,
+        agentMerge: config.loop.agentMerge,
       },
     }),
     render: ({ config, patch }) => <LoopTuningEditor config={config} patch={patch} />,
   },
-  {
-    id: 'variables',
-    title: 'Переменные промптов',
-    about: 'Свои подстановки {{имя}} для промптов задачи и починки.',
-    render: ({ config, patch }) => <VariablesEditor config={config} patch={patch} />,
+  branch: { render: ({ config, patch }) => <BranchEditor config={config} patch={patch} /> },
+  protected: {
+    reset: config => ({ ...config, protectedPaths: [] }),
+    render: ({ config, patch }) => <ProtectedPathsEditor config={config} patch={patch} />,
   },
-  {
-    id: 'agent',
-    title: 'Окружение агента',
-    about: 'Переменные окружения и дополнительные аргументы CLI агента.',
-    render: ({ config, patch }) => <AgentEditor config={config} patch={patch} />,
-  },
-  {
-    id: 'copy',
-    title: 'Скопировать из проекта',
-    about: 'Взять модели, цикл, метки или агента у другого проекта.',
+  copy: {
     render: ({ patch, projectId }) => <CopyFromProject projectId={projectId} patch={patch} />,
   },
-];
+};
 
 const NAV_PANE: PaneOptions = { initial: 200, min: 170, max: 360 };
 
@@ -227,24 +163,36 @@ export function ProjectSettingsScreen() {
   const { projectId } = useParams({ from: '/_app/projects/$projectId' });
   const search = useSearch({ from: '/_app/projects/$projectId/settings' });
   const navigate = useNavigate({ from: '/projects/$projectId/settings' });
-  const advanced = search.mode === 'advanced';
   const navPane = usePane('settings.nav', NAV_PANE);
   const project = useProject(projectId);
   const save = useAction('projects.updateConfig', () => [keys.project(projectId)]);
   const remove = useAction('projects.remove');
   const toHome = useNavigate();
   const [draft, setDraft] = useState<ProjectConfig | null>(null);
+  const [query, setQuery] = useState('');
   // Отключение оставляет папку .autopilot на диске, полное удаление отправляет её в корзину
   const [confirmRemove, setConfirmRemove] = useState<'detach' | 'purge' | null>(null);
   const config = project.data?.config ?? null;
+  // Вкладка из адреса; раздел из палитры или поиска открывает свою вкладку
+  const tab: ProjectSettingsTab = search.tab ?? sectionTab(search.section) ?? 'project';
+  const searching = query.trim().length > 0;
+  const sections = searching
+    ? PROJECT_SETTINGS_SECTIONS.filter(section => matchesSettings(section, query))
+    : PROJECT_SETTINGS_SECTIONS.filter(section => section.tab === tab);
   // Разделы появляются вместе с конфигурацией: до неё следить не за чем
-  const active = useActiveSection(
-    config ? (advanced ? ADVANCED : BASIC).map(section => `settings-${section.id}`) : [],
-  );
+  const active = useActiveSection(config ? sections.map(section => `settings-${section.id}`) : []);
 
   useEffect(() => {
     setDraft(null);
   }, [projectId]);
+
+  const loaded = config !== null;
+  // Переход к разделу по адресу: прокрутка после того, как вкладка отрисовалась
+  useEffect(() => {
+    if (!search.section || !loaded) return;
+    const target = document.getElementById(`settings-${search.section}`);
+    if (target) scrollToElement(target, 'smooth');
+  }, [search.section, loaded]);
 
   if (!project.data) return null;
   if (!config) {
@@ -257,172 +205,179 @@ export function ProjectSettingsScreen() {
       </div>
     );
   }
+  const data = project.data;
   const value = draft ?? config;
   const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(config);
   const patch: Patch = change => setDraft(change(value));
   // Черновик проверяется той же схемой, что и при записи: ошибка видна до сохранения и с названием поля
   const invalid = dirty ? configIssue(value) : null;
-  const running = project.data.status.phase !== 'stopped';
-  const sections = advanced ? ADVANCED : BASIC;
-  const switchMode = (mode: 'advanced' | undefined): void => {
-    void navigate({ search: { mode }, replace: true });
-    const top = document.getElementById('project-settings-top');
-    if (top) scrollToElement(top);
+  const running = data.status.phase !== 'stopped';
+  const openTab = (next: ProjectSettingsTab, section?: string): void => {
+    setQuery('');
+    void navigate({ search: { tab: next, section }, replace: true });
+    if (!section) {
+      const top = document.getElementById('project-settings-top');
+      if (top) scrollToElement(top);
+    }
   };
 
   return (
-    <div
-      id="project-settings-top"
-      className="mx-auto flex max-w-[1200px] px-8 py-6 max-lg:flex-col">
-      <nav
-        aria-label="Разделы настроек"
-        className="sticky top-6 flex shrink-0 flex-col gap-0.5 self-start max-lg:hidden"
-        style={{ width: navPane.size }}>
-        <div
-          className="mb-3 flex rounded-md border border-line bg-raised p-0.5"
-          role="group"
-          aria-label="Уровень настроек">
-          <button
-            type="button"
-            aria-pressed={!advanced}
-            onClick={() => switchMode(undefined)}
-            className="flex-1 rounded px-2 py-1 text-[12.5px] text-text-2 aria-pressed:bg-sunken aria-pressed:font-medium aria-pressed:text-text">
-            Основные
-          </button>
-          <button
-            type="button"
-            aria-pressed={advanced}
-            onClick={() => switchMode('advanced')}
-            className="flex-1 rounded px-2 py-1 text-[12.5px] text-text-2 aria-pressed:bg-sunken aria-pressed:font-medium aria-pressed:text-text">
-            Расширенные
-          </button>
+    <div id="project-settings-top" className="mx-auto flex max-w-[1200px] flex-col px-8 py-6">
+      <div className="sticky top-0 z-10 -mx-8 mb-6 flex flex-col gap-3 border-b border-line bg-surface/95 px-8 pt-1 pb-0 backdrop-blur">
+        <div className="flex items-center gap-3">
+          <div className="relative w-[min(420px,100%)]">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-text-3"
+              aria-hidden
+            />
+            <Input
+              value={query}
+              onChange={event => setQuery(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Escape') setQuery('');
+              }}
+              placeholder="Найти настройку: браузер, расписание, ревью…"
+              aria-label="Поиск по настройкам"
+              className="pl-9"
+            />
+          </div>
+          {searching ? (
+            <p className="text-[12.5px] text-text-3">
+              {sections.length > 0 ? `Найдено разделов: ${sections.length}` : 'Ничего не найдено'}
+            </p>
+          ) : null}
         </div>
-        {sections.map(section => (
-          <a
-            key={section.id}
-            href={`#settings-${section.id}`}
-            onClick={event => {
-              event.preventDefault();
-              const target = document.getElementById(`settings-${section.id}`);
-              if (target) scrollToElement(target, 'smooth');
-            }}
-            aria-current={active === section.id ? 'location' : undefined}
-            className="rounded-md border-l-2 border-transparent px-2.5 py-1.5 text-[13.5px] text-text-2 no-underline transition-colors hover:bg-raised hover:text-text aria-[current]:border-ink aria-[current]:bg-raised aria-[current]:font-medium aria-[current]:text-text">
-            {section.title}
-          </a>
-        ))}
-      </nav>
-      <ResizeHandle
-        pane={navPane}
-        label="Ширина меню настроек"
-        className="mx-5 self-stretch max-lg:hidden"
-      />
-      <div className="flex min-w-0 flex-1 flex-col gap-8 pb-28">
-        {running ? (
-          <Banner tone="info" title="Цикл работает">
-            Сохранённые настройки подхватятся со следующей итерации.
-          </Banner>
-        ) : null}
-        {advanced ? (
-          <button
-            type="button"
-            onClick={() => switchMode(undefined)}
-            className="flex items-center gap-1.5 self-start text-[13px] text-text-2 hover:text-text">
-            <ArrowLeft className="size-4" aria-hidden />
-            Основные настройки
-          </button>
-        ) : null}
-        {sections.map(section => (
-          <section
-            key={section.id}
-            id={`settings-${section.id}`}
-            aria-labelledby={`settings-${section.id}-title`}
-            className="scroll-mt-6 overflow-hidden rounded-xl border border-line bg-surface">
-            <header className="flex items-start justify-between gap-4 border-b border-line bg-sunken/60 px-6 py-4">
-              <div className="min-w-0">
-                <h2 id={`settings-${section.id}-title`} className="text-[16px] font-semibold">
-                  {section.title}
-                </h2>
-                <p className="mt-1 max-w-[72ch] text-[13px] leading-relaxed text-text-2">
-                  {section.about}
-                </p>
-              </div>
-              {section.reset ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon={RotateCcw}
-                  onClick={() => setDraft(section.reset ? section.reset(value) : value)}
-                  title="Вернуть значения по умолчанию в черновик">
-                  По умолчанию
-                </Button>
-              ) : null}
-            </header>
-            <div className="px-6 py-6">
-              {section.render({ config: value, patch, rootDir: project.data.rootDir, projectId })}
-            </div>
-          </section>
-        ))}
-        {!advanced ? (
-          <button
-            type="button"
-            onClick={() => switchMode('advanced')}
-            className="flex items-center justify-between rounded-lg border border-line bg-raised px-5 py-4 text-left transition-colors hover:border-line-strong">
-            <span>
-              <span className="block text-[14px] font-semibold">Расширенные настройки</span>
-              <span className="block text-[12.5px] text-text-3">
-                Таймауты и паузы, метки задач, переменные промптов, окружение агента, копирование из
-                другого проекта
-              </span>
-            </span>
-            <ArrowRight className="size-4 text-text-3" aria-hidden />
-          </button>
-        ) : (
-          <section
-            id="settings-danger"
-            aria-labelledby="settings-danger-title"
-            className="scroll-mt-6 rounded-lg border border-fail/30 p-5">
-            <h2 id="settings-danger-title" className="text-[15px] font-semibold">
-              Отключение и удаление
-            </h2>
-            <p className="mt-1 max-w-[70ch] text-[13px] leading-relaxed text-text-2">
-              <span className="font-medium text-text">Отключить</span> — проект пропадёт из
-              приложения вместе с историей итераций, отчётами и аналитикой. Папка .autopilot с
-              бэклогом, промптами, памятью и логами останется на диске: проект можно подключить
-              снова.
-            </p>
-            <p className="mt-2 max-w-[70ch] text-[13px] leading-relaxed text-text-2">
-              <span className="font-medium text-text">Удалить все данные</span> — то же, плюс папка
-              .autopilot уйдёт в корзину. Код репозиториев, коммиты и ветки цикла не трогаются.
-            </p>
-            {running ? (
-              <p className="mt-2 text-[13px] text-warn">Сначала останови цикл проекта.</p>
-            ) : null}
-            {remove.error ? (
-              <p className="mt-2 text-[13px] text-fail">{errorText(remove.error)}</p>
-            ) : null}
-            <div className="mt-4 flex gap-2">
-              <Button
-                variant="danger"
-                disabled={running}
-                onClick={() => setConfirmRemove('detach')}>
-                Отключить проект
-              </Button>
-              <Button variant="danger" disabled={running} onClick={() => setConfirmRemove('purge')}>
-                Удалить все данные проекта
-              </Button>
-            </div>
-          </section>
-        )}
-        <p className="text-[12.5px] text-text-3">
-          Файл настроек: <span className="font-mono">{project.data.loopDir}/config.json</span> ·{' '}
-          <Link
-            to="/projects/$projectId/files"
-            params={{ projectId }}
-            className="text-ink hover:underline">
-            промпты
-          </Link>
-        </p>
+        <div role="tablist" aria-label="Группы настроек" className="flex gap-1 overflow-x-auto">
+          {PROJECT_SETTINGS_TABS.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={!searching && tab === item.id}
+              onClick={() => openTab(item.id)}
+              className="-mb-px shrink-0 border-b-2 border-transparent px-3 py-2 text-[13.5px] whitespace-nowrap text-text-2 transition-colors hover:text-text aria-selected:border-ink aria-selected:font-medium aria-selected:text-text">
+              {item.title}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="flex max-lg:flex-col">
+        <nav
+          aria-label="Разделы вкладки"
+          className="sticky top-32 flex shrink-0 flex-col gap-0.5 self-start max-lg:hidden"
+          style={{ width: navPane.size }}>
+          {sections.map(section => (
+            <a
+              key={section.id}
+              href={`#settings-${section.id}`}
+              onClick={event => {
+                event.preventDefault();
+                const target = document.getElementById(`settings-${section.id}`);
+                if (target) scrollToElement(target, 'smooth');
+              }}
+              aria-current={active === section.id ? 'location' : undefined}
+              className="rounded-md border-l-2 border-transparent px-2.5 py-1.5 text-[13.5px] text-text-2 no-underline transition-colors hover:bg-raised hover:text-text aria-[current]:border-ink aria-[current]:bg-raised aria-[current]:font-medium aria-[current]:text-text">
+              {section.title}
+            </a>
+          ))}
+        </nav>
+        <ResizeHandle
+          pane={navPane}
+          label="Ширина меню настроек"
+          className="mx-5 self-stretch max-lg:hidden"
+        />
+        <div className="flex min-w-0 flex-1 flex-col gap-8 pb-28">
+          {running ? (
+            <Banner tone="info" title="Цикл работает">
+              Сохранённые настройки подхватятся со следующей итерации.
+            </Banner>
+          ) : null}
+          {sections.map(section => {
+            const view = VIEWS[section.id];
+            const danger = section.id === 'danger';
+            return (
+              <section
+                key={section.id}
+                id={`settings-${section.id}`}
+                aria-labelledby={`settings-${section.id}-title`}
+                className={`scroll-mt-36 overflow-hidden rounded-xl border bg-surface ${danger ? 'border-fail/30' : 'border-line'}`}>
+                <header className="flex items-start justify-between gap-4 border-b border-line bg-sunken/60 px-6 py-4">
+                  <div className="min-w-0">
+                    {searching ? (
+                      <p className="mb-0.5 text-[11.5px] tracking-wide text-text-3 uppercase">
+                        {PROJECT_SETTINGS_TABS.find(item => item.id === section.tab)?.title}
+                      </p>
+                    ) : null}
+                    <h2 id={`settings-${section.id}-title`} className="text-[16px] font-semibold">
+                      {section.title}
+                    </h2>
+                    <p className="mt-1 max-w-[72ch] text-[13px] leading-relaxed text-text-2">
+                      {section.about}
+                    </p>
+                  </div>
+                  {view?.reset ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      icon={RotateCcw}
+                      onClick={() => setDraft(view.reset ? view.reset(value) : value)}
+                      title="Вернуть значения по умолчанию в черновик">
+                      По умолчанию
+                    </Button>
+                  ) : null}
+                </header>
+                <div className="px-6 py-6">
+                  {danger ? (
+                    <>
+                      <p className="mt-1 max-w-[70ch] text-[13px] leading-relaxed text-text-2">
+                        <span className="font-medium text-text">Отключить</span> — проект пропадёт
+                        из приложения вместе с историей итераций, отчётами и аналитикой. Папка
+                        .autopilot с бэклогом, промптами, памятью и логами останется на диске:
+                        проект можно подключить снова.
+                      </p>
+                      <p className="mt-2 max-w-[70ch] text-[13px] leading-relaxed text-text-2">
+                        <span className="font-medium text-text">Удалить все данные</span> — то же,
+                        плюс папка .autopilot уйдёт в корзину. Код репозиториев, коммиты и ветки
+                        цикла не трогаются.
+                      </p>
+                      {running ? (
+                        <p className="mt-2 text-[13px] text-warn">Сначала останови цикл проекта.</p>
+                      ) : null}
+                      {remove.error ? (
+                        <p className="mt-2 text-[13px] text-fail">{errorText(remove.error)}</p>
+                      ) : null}
+                      <div className="mt-4 flex gap-2">
+                        <Button
+                          variant="danger"
+                          disabled={running}
+                          onClick={() => setConfirmRemove('detach')}>
+                          Отключить проект
+                        </Button>
+                        <Button
+                          variant="danger"
+                          disabled={running}
+                          onClick={() => setConfirmRemove('purge')}>
+                          Удалить все данные проекта
+                        </Button>
+                      </div>
+                    </>
+                  ) : (
+                    view?.render({ config: value, patch, rootDir: data.rootDir, projectId })
+                  )}
+                </div>
+              </section>
+            );
+          })}
+          <p className="text-[12.5px] text-text-3">
+            Файл настроек: <span className="font-mono">{data.loopDir}/config.json</span> ·{' '}
+            <Link
+              to="/projects/$projectId/files"
+              params={{ projectId }}
+              className="text-ink hover:underline">
+              промпты
+            </Link>
+          </p>
+        </div>
       </div>
       {dirty ? (
         <div className="fixed right-8 bottom-6 left-[calc(var(--sidebar-w,244px)+2rem)] z-20 mx-auto flex max-w-[900px] items-center justify-between gap-4 rounded-xl border border-line bg-raised px-5 py-3 shadow-pop">
@@ -472,11 +427,11 @@ export function ProjectSettingsScreen() {
         {confirmRemove === 'purge' ? (
           <>
             История итераций, отчёты и журнал удалятся из приложения насовсем. Папка{' '}
-            <span className="font-mono">{project.data.loopDir}</span> с бэклогом, промптами, памятью
-            и логами уйдёт в корзину — оттуда её можно вернуть. Код и ветки репозиториев останутся.
+            <span className="font-mono">{data.loopDir}</span> с бэклогом, промптами, памятью и
+            логами уйдёт в корзину — оттуда её можно вернуть. Код и ветки репозиториев останутся.
           </>
         ) : (
-          <>История итераций удалится из приложения. Файлы в {project.data.loopDir} останутся.</>
+          <>История итераций удалится из приложения. Файлы в {data.loopDir} останутся.</>
         )}
       </ConfirmDialog>
     </div>
