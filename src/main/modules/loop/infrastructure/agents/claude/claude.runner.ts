@@ -85,9 +85,9 @@ export class ClaudeRunner implements AgentRunnerPort {
       request.effort,
       '--output-format',
       'json',
-      // Пересказ стоит центы: потолок не даст ему стать дорогим
+      // Потолок из запроса: короткий ответ не станет дорогим
       '--max-budget-usd',
-      String(SUMMARY_BUDGET_USD),
+      String(request.maxBudgetUsd),
       '--tools',
       '',
       '--strict-mcp-config',
@@ -98,10 +98,13 @@ export class ClaudeRunner implements AgentRunnerPort {
     const result = await this.processes.run(this.binary(), args, {
       cwd: request.cwd,
       input: request.prompt,
-      timeoutMs: 180_000,
+      timeoutMs: request.timeoutMs,
     });
     const parsed = completionSchema.safeParse(parseJson(result.output));
+    // Без JSON итога ответ — сообщение CLI (лимит, ошибка): его разбирает вызывающий; оборванный ответ — ошибка
+    if (result.timedOut) throw new Error(`Claude не ответил за ${request.timeoutMs / 1000} с`);
     if (!parsed.success) return { text: result.output.trim(), costUsd: null };
+    if (parsed.data.is_error) throw new Error(parsed.data.result.trim() || 'Claude вернул ошибку');
     return { text: parsed.data.result.trim(), costUsd: parsed.data.total_cost_usd ?? null };
   }
 
@@ -114,9 +117,11 @@ export class ClaudeRunner implements AgentRunnerPort {
   }
 }
 
-const SUMMARY_BUDGET_USD = 0.25;
-
-const completionSchema = z.object({ result: z.string(), total_cost_usd: z.number().optional() });
+const completionSchema = z.object({
+  result: z.string(),
+  is_error: z.boolean().optional(),
+  total_cost_usd: z.number().optional(),
+});
 
 function parseJson(text: string): unknown {
   try {

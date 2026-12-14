@@ -61,8 +61,10 @@ export class CustomRunner implements AgentRunnerPort {
     const result = await this.processes.run(this.agent.command, args, {
       cwd: request.cwd,
       input: request.prompt,
-      timeoutMs: 180_000,
+      timeoutMs: request.timeoutMs,
     });
+    if (result.timedOut)
+      throw new Error(`${this.label} не ответил за ${request.timeoutMs / 1000} с`);
     return { text: result.output.trim(), costUsd: null };
   }
 

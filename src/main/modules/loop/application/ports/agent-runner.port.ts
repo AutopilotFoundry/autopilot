@@ -71,7 +71,14 @@ export interface CompletionRequest {
   model: string;
   effort: string;
   cwd: string;
+  // Долгие ответы (сжатие большого файла памяти) получают свой срок и потолок расхода
+  timeoutMs: number;
+  maxBudgetUsd: number;
 }
+
+// Срок и потолок короткого ответа по умолчанию: пересказ и проверка бэклога стоят центы
+export const COMPLETION_TIMEOUT_MS = 180_000;
+export const COMPLETION_BUDGET_USD = 0.25;
 
 export interface CompletionResult {
   text: string;

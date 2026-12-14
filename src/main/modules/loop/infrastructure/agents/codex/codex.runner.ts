@@ -1,3 +1,7 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import type { ProcessRunner } from '../../../../../platform/process/process-runner';
 import type {
   AgentRunnerPort,
@@ -73,6 +77,8 @@ export class CodexRunner implements AgentRunnerPort {
 
   // Только чтение и без подтверждений: агент отвечает текстом, последний ответ — в stdout
   public async complete(request: CompletionRequest): Promise<CompletionResult> {
+    const dir = await mkdtemp(join(tmpdir(), 'autopilot-codex-'));
+    const answerPath = join(dir, 'answer.md');
     const args = [
       'exec',
       '--model',
@@ -82,14 +88,24 @@ export class CodexRunner implements AgentRunnerPort {
       '--sandbox',
       'read-only',
       '--skip-git-repo-check',
+      '--output-last-message',
+      answerPath,
       '-',
     ];
-    const result = await this.processes.run(this.binary(), args, {
-      cwd: request.cwd,
-      input: request.prompt,
-      timeoutMs: 180_000,
-    });
-    return { text: result.output.trim(), costUsd: null };
+    try {
+      const result = await this.processes.run(this.binary(), args, {
+        cwd: request.cwd,
+        input: request.prompt,
+        timeoutMs: request.timeoutMs,
+      });
+      if (result.timedOut) throw new Error(`Codex не ответил за ${request.timeoutMs / 1000} с`);
+      // Ответ — только последнее сообщение модели; общий вывод с ходом работы и stderr — для разбора ошибки и лимита
+      const answer = await readFile(answerPath, 'utf8').catch(() => '');
+      if (result.code !== 0 || !answer.trim()) return { text: result.output.trim(), costUsd: null };
+      return { text: answer.trim(), costUsd: null };
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   }
 
   public async version(): Promise<string | null> {
