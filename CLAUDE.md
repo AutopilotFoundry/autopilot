@@ -111,7 +111,17 @@ bin/autopilot.mjs      # CLI: list, status, start, stop [--now|--revert], note [
   по которым `AgentSessionService` обрывает команду у любого агента, и правила `Bash(git push:*)` для Claude.
   Отправку ветки после запуска делает сам цикл (`loop.pushBranch`).
 - Память цикла (`config.memory.compactTokens`, по умолчанию 12 000, 0 — выключено): `MemoryCompactor` (модуль
-  report) после законченной итерации сжимает разросшиеся decisions/analysis через `InsightsService.compact`.
+  report) после законченной итерации переносит старшие записи разросшихся decisions/analysis в `.autopilot/archive`
+  (`InsightsService.rotate`, `MemoryRotationPolicy`), модель не участвует. Архив и файл подряд — неизменная история, поэтому
+  отметки отчёта (`file_marks`) считаются по ней. Агент получает `memoryArchiveAddendum`: искать в архиве поиском.
+- Лимит подписки (`LimitPolicy`): сначала событие агента (`rate_limit_event` у Claude), затем тексты ошибок сессии
+  (итог с ошибкой, error, stderr, строки вне потока; не весь вывод), у своего CLI — `limitPattern` и `limitExitCodes`.
+  Время сброса разбирается из текста, ожидание идёт до него. Сессия с ошибкой за секунды без действий — «агент недоступен».
+  Лимиты агентов хранятся по `agentKey`, не по месту в очереди.
+- Независимое ревью (`config.review`): `CodeReviewService` — итерация вида `review` раз в N итераций с коммитами,
+  по кнопке (`loop.reviewOnce`: в идущем цикле — перед следующей итерацией) или разовым запуском. Ревьюер
+  (`CodeReviewPolicy.reviewer`, auto — агент другого провайдера) пишет JSON находок в logs, его правки откатываются,
+  находки не ниже `minSeverity` встают задачами `[review]` в начало бэклога. Неудачей цикла ревью не считается.
 - Документация (`config.docs`: `scope` auto или listed, `files`, `optimize`, `everyIterations`, по умолчанию 10):
   раз в N итераций промпт получает `docsUpkeepAddendum`. Смена агента добавляет его файл (`withAgentDocs`).
 
