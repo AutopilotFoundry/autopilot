@@ -190,6 +190,8 @@ export interface ApiContract {
   'loop.cancelStop': { input: { projectId: string }; output: LoopStatus };
   'loop.skipPause': { input: { projectId: string }; output: LoopStatus };
   'loop.planOnce': { input: { projectId: string; allowDirty: boolean }; output: LoopStatus };
+  // Независимое ревью: в идущем цикле — перед следующей итерацией, в стоящем — разовым запуском
+  'loop.reviewOnce': { input: { projectId: string; allowDirty: boolean }; output: LoopStatus };
   'loop.abortIteration': { input: { projectId: string }; output: LoopStatus };
   // Поправить агента на ходу: сессия останавливается и продолжается с указанием человека
   'loop.steer': {

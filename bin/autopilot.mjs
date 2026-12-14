@@ -36,6 +36,7 @@ const HELP = `autopilot — пульт автономного цикла Claude 
                                  --revert: немедленно, правки итерации откатываются)
   autopilot skip <проект>        прервать текущую итерацию, цикл продолжится
   autopilot plan <проект> [--dirty]    одна сессия планирования
+  autopilot review <проект>            независимое ревью кода с прошлого ревью
   autopilot note <проект> <текст> [--always|--plan]  указание агенту: следующей итерации, пока не отменю
                                  (--always) или при планировании (--plan); без текста — показать очередь
   autopilot steer <проект> <текст>     поправить агента на ходу: сессия продолжится с указанием
@@ -194,6 +195,12 @@ async function main() {
       const project = await findProject(positional[0]);
       await request('loop.planOnce', { projectId: project.id, allowDirty: flags.has('--dirty') });
       console.log(`${project.name}: сессия планирования запущена`);
+      return;
+    }
+    case 'review': {
+      const project = await findProject(positional[0]);
+      await request('loop.reviewOnce', { projectId: project.id, allowDirty: false });
+      console.log(`${project.name}: ревью кода запущено или поставлено перед следующей итерацией`);
       return;
     }
     case 'log': {

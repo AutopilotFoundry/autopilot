@@ -185,6 +185,10 @@ export class ApiRouter {
         const parsed = projectRef.extend({ allowDirty: z.boolean().default(false) }).parse(input);
         return loops.planOnce(parsed.projectId, parsed.allowDirty);
       },
+      'loop.reviewOnce': async (input: unknown) => {
+        const parsed = projectRef.extend({ allowDirty: z.boolean().default(false) }).parse(input);
+        return loops.reviewOnce(parsed.projectId, parsed.allowDirty);
+      },
       'loop.abortIteration': (input: unknown) =>
         loops.abortIteration(projectRef.parse(input).projectId),
       'loop.steer': async (input: unknown) => {
