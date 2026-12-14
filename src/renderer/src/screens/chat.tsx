@@ -84,11 +84,18 @@ export function ChatScreen() {
           <AttachDropZone attachments={attachments}>
             <Textarea
               rows={3}
+              // Вкладка обсуждения открывается ради разговора: поле ввода сразу в фокусе
+              autoFocus
               value={text}
               placeholder="Что строим дальше? Например: разбей задачу про оплату на части. Скриншот или файл — ⌘V или перетащи"
               onChange={event => setText(event.target.value)}
               onKeyDown={event => {
-                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                // Shift+Enter (или ⌘Enter) отправляет, Enter переносит строку; ввод через IME не прерывается
+                if (
+                  event.key === 'Enter' &&
+                  !event.nativeEvent.isComposing &&
+                  (event.shiftKey || event.metaKey || event.ctrlKey)
+                ) {
                   event.preventDefault();
                   submit();
                 }
@@ -99,7 +106,8 @@ export function ChatScreen() {
           <div className="flex items-center justify-between gap-3">
             <p className="text-[12px] text-text-3">
               Агент читает код, файлы цикла и твои вложения, но ничего не меняет сам: бэклог,
-              настройки и указания применяются кнопкой. <Kbd>⌘</Kbd> <Kbd>Enter</Kbd> — отправить
+              настройки и указания применяются кнопкой. <Kbd>Shift</Kbd> <Kbd>Enter</Kbd> —
+              отправить
             </p>
             <div className="flex shrink-0 gap-2">
               <Button
