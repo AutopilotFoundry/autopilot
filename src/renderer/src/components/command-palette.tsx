@@ -88,12 +88,23 @@ export function CommandPalette({
           label: 'Спланировать задачи',
           run: () => void call('loop.planOnce', { projectId, allowDirty: false }),
         });
-      list.push({
-        id: 'review',
-        group: current.name,
-        label: stopped ? 'Ревью кода' : 'Ревью кода перед следующей итерацией',
-        run: () => void call('loop.reviewOnce', { projectId, allowDirty: false }),
-      });
+      list.push(
+        {
+          id: 'review',
+          group: current.name,
+          label: stopped
+            ? 'Ревью новых коммитов'
+            : 'Ревью новых коммитов перед следующей итерацией',
+          run: () => void call('loop.reviewOnce', { projectId, allowDirty: false, scope: 'new' }),
+        },
+        {
+          id: 'review-project',
+          group: current.name,
+          label: stopped ? 'Ревью всего проекта' : 'Ревью всего проекта перед следующей итерацией',
+          run: () =>
+            void call('loop.reviewOnce', { projectId, allowDirty: false, scope: 'project' }),
+        },
+      );
     }
     for (const project of projects) {
       list.push({

@@ -15,8 +15,11 @@ import { useState } from 'react';
 
 import type { ProjectDetails } from '@shared/api';
 import type { LoopStatus, SteerMode } from '@shared/loop';
+import { reviewerQueue } from '@shared/project-config';
+import type { ReviewScopeKind } from '@shared/project-config';
 
 import { AttachBar, AttachDropZone, useAttachments } from '../components/attachments';
+import { agentTitle } from '../components/config-editors';
 import { ConfirmDialog } from '../components/confirm';
 import { JournalDock } from '../components/journal-dock';
 import { OutcomeMark, PhaseDot } from '../components/marks';
@@ -205,14 +208,32 @@ function Instrument({ details }: { details: ProjectDetails }) {
 }
 
 // Что сделает решающая кнопка: по настройкам проекта, чтобы человек видел последствия до нажатия
+const REVIEW_SCOPE_OPTIONS: { scope: ReviewScopeKind; title: string; about: string }[] = [
+  {
+    scope: 'new',
+    title: 'Новые коммиты',
+    about:
+      'Всё, чего ещё не видел ревьюер: после прошлого ревью, а в первый раз — от ответвления от main (в самой main — весь репозиторий)',
+  },
+  {
+    scope: 'project',
+    title: 'Весь проект',
+    about: 'Аудит целиком: архитектура, ключевые модули и рискованные места. Дольше и дороже',
+  },
+];
+
 function ActionDescription({
   kind,
   project,
   status,
+  reviewScope,
+  onReviewScope,
 }: {
   kind: 'start' | 'plan' | 'review' | 'stop';
   project: ProjectDetails | null;
   status: LoopStatus;
+  reviewScope: ReviewScopeKind;
+  onReviewScope: (scope: ReviewScopeKind) => void;
 }) {
   const config = project?.config ?? null;
   if (kind === 'stop') {
@@ -228,20 +249,47 @@ function ActionDescription({
     );
   }
   if (kind === 'review') {
+    const queue = config ? reviewerQueue(config) : [];
+    const first = queue[0];
     return (
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-2" role="radiogroup" aria-label="Что ревьюить">
+          {REVIEW_SCOPE_OPTIONS.map(option => (
+            <label
+              key={option.scope}
+              className="flex cursor-pointer gap-2.5 rounded-lg border border-line p-3 has-checked:border-ink has-checked:bg-ink-soft">
+              <input
+                type="radio"
+                name="review-scope"
+                className="mt-1"
+                checked={reviewScope === option.scope}
+                onChange={() => onReviewScope(option.scope)}
+              />
+              <span className="flex flex-col gap-0.5">
+                <span className="font-medium text-text">{option.title}</span>
+                <span className="text-[12.5px] text-text-3">{option.about}</span>
+              </span>
+            </label>
+          ))}
+        </div>
         <p>
           {status.phase === 'stopped'
-            ? 'Одна сессия независимого ревьюера: он просмотрит коммиты с прошлого ревью и найдёт дефекты. Код он не меняет, после ревью цикл остановится.'
-            : 'Ревью пройдёт перед следующей итерацией: текущая доработает, затем ревьюер просмотрит коммиты с прошлого ревью.'}
+            ? 'Пройдёт одна итерация ревью, затем цикл остановится.'
+            : 'Текущая итерация доработает, ревью пройдёт перед следующей.'}{' '}
+          Код ревьюер не меняет; находки не ниже порога встанут задачами [review] в начало бэклога.
         </p>
-        <p className="text-text-3">
-          Находки не ниже порога из настроек встанут задачами [review] в начало бэклога — цикл
-          исправит их первыми.
-          {config
-            ? ` Ревьюер — ${config.review.reviewer === 'auto' ? 'агент другого провайдера, если он есть в очереди' : `агент №${config.review.reviewer + 1} очереди`}${config.review.model ? `, модель ${config.review.model}` : ''}.`
-            : ''}
-        </p>
+        {first ? (
+          <p className="text-text-3">
+            Ревьюит {agentTitle(first.setup)} ({first.model}, усилие {first.effort})
+            {queue.length > 1
+              ? `; при лимите — ${queue
+                  .slice(1)
+                  .map(entry => `${agentTitle(entry.setup)} (${entry.model})`)
+                  .join(', затем ')}`
+              : ''}
+            . Меняется в настройках проекта, раздел «Ревью кода».
+          </p>
+        ) : null}
       </div>
     );
   }
@@ -329,6 +377,7 @@ function LoopControls({
   const [stashConfirm, setStashConfirm] = useState(false);
   // Решающие действия сначала описываются в диалоге: что именно произойдёт и когда цикл остановится
   const [confirm, setConfirm] = useState<'start' | 'plan' | 'review' | 'stop' | null>(null);
+  const [reviewScope, setReviewScope] = useState<ReviewScopeKind>('new');
   const project = useProject(projectId);
   const start = useAction('loop.start');
   const plan = useAction('loop.planOnce');
@@ -351,7 +400,8 @@ function LoopControls({
       },
     };
     if (kind === 'plan') plan.mutate({ projectId, allowDirty }, options);
-    else if (kind === 'review') review.mutate({ projectId, allowDirty }, options);
+    else if (kind === 'review')
+      review.mutate({ projectId, allowDirty, scope: reviewScope }, options);
     else start.mutate({ projectId, allowDirty }, options);
   };
 
@@ -375,7 +425,7 @@ function LoopControls({
           busy={review.isPending}
           disabled={disabled || status.phase === 'stopping'}
           onClick={() => setConfirm('review')}
-          title="Независимый ревьюер просмотрит коммиты с прошлого ревью; находки станут задачами">
+          title="Независимый ревьюер проверит новые коммиты или весь проект; находки станут задачами">
           Ревью
         </Button>
         {!active ? (
@@ -523,7 +573,13 @@ function LoopControls({
           else if (kind) launch(kind, false);
         }}>
         {confirm ? (
-          <ActionDescription kind={confirm} project={project.data ?? null} status={status} />
+          <ActionDescription
+            kind={confirm}
+            project={project.data ?? null}
+            status={status}
+            reviewScope={reviewScope}
+            onReviewScope={setReviewScope}
+          />
         ) : null}
       </ConfirmDialog>
       <ConfirmDialog
