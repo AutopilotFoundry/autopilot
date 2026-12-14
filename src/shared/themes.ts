@@ -1,8 +1,8 @@
 // Темы оформления: id хранится в настройках, CSS переключает токены по data-theme. dark — какими рисовать
 // системные элементы окна (полосы прокрутки, меню); system — следовать системе
 export const THEMES = [
-  { id: 'emerald', label: 'Изумруд', about: 'Глубокий зелёный и серебро', scheme: 'dark' },
   { id: 'system', label: 'Как в системе', about: 'Светлая днём, тёмная ночью', scheme: 'system' },
+  { id: 'emerald', label: 'Изумруд', about: 'Графит и изумруд Слизерина', scheme: 'dark' },
   { id: 'light', label: 'Светлая', about: 'Графит и бумага самописца', scheme: 'light' },
   { id: 'dark', label: 'Тёмная', about: 'Нейтральный графит', scheme: 'dark' },
   { id: 'autopilot', label: 'Огонь', about: 'Тёплый графит и пламя', scheme: 'dark' },

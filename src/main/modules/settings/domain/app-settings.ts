@@ -65,7 +65,7 @@ export const DEFAULT_APP_SETTINGS: StoredAppSettings = {
   notifyOnStop: true,
   notifyRunReport: true,
   keepRunningInTray: true,
-  theme: 'emerald',
+  theme: 'system',
   digest: { enabled: false, time: '09:00', withSummary: false, webhookUrl: null },
   miniWindow: { enabled: false, alwaysOnTop: true },
   telegram: {
