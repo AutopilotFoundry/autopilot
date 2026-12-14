@@ -1,20 +1,26 @@
-import { mkdir, readFile, rename } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 
 import { chatMessageSchema } from '@shared/chat';
+import type { ChatArchiveEntry } from '@shared/chat';
 
 import { isMissingFile, writeFileAtomic } from '../../../platform/files/atomic-write';
+import { DomainError } from '../../../shared/domain-error';
 import type { Project } from '../../project';
 import type { ChatStorePort, StoredChat } from '../application/ports/chat-store.port';
 
 const CHAT_FILE = 'chat.json';
 const ARCHIVE_DIR = 'chat-archive';
+// Имя файла архива: только так, без путей — id из интерфейса не выведет за папку архива
+const ARCHIVE_FILE = /^chat-[\w-]+\.json$/;
+const EMPTY_CHAT = { sessionId: null, sessionAgent: null, contextTokens: null, messages: [] };
 
 const storedSchema = z.object({
   // Сессия агента, которую можно продолжить (Claude --resume), и агент, чья она
   sessionId: z.string().nullable().default(null),
   sessionAgent: z.string().nullable().default(null),
+  contextTokens: z.number().nullable().default(null),
   messages: z.array(chatMessageSchema).default([]),
 });
 
@@ -26,7 +32,7 @@ export class ChatStore implements ChatStorePort {
       throw error;
     });
     const parsed = storedSchema.safeParse(safeJson(content));
-    return parsed.success ? parsed.data : { sessionId: null, sessionAgent: null, messages: [] };
+    return parsed.success ? parsed.data : EMPTY_CHAT;
   }
 
   public async write(project: Project, chat: StoredChat): Promise<void> {
@@ -43,6 +49,51 @@ export class ChatStore implements ChatStorePort {
         if (!isMissingFile(error)) throw error;
       },
     );
+  }
+
+  // Архив новыми сверху. Файлы читаются целиком: их немного, а заголовок и размер нужны из содержимого
+  public async archives(project: Project): Promise<ChatArchiveEntry[]> {
+    const dir = join(project.loopDir, ARCHIVE_DIR);
+    const names = await readdir(dir).catch((error: unknown) => {
+      if (isMissingFile(error)) return [];
+      throw error;
+    });
+    const files = names
+      .filter(name => ARCHIVE_FILE.test(name))
+      .sort()
+      .reverse();
+    const entries = await Promise.all(
+      files.map(async (name): Promise<ChatArchiveEntry | null> => {
+        const parsed = storedSchema.safeParse(
+          safeJson(await readFile(join(dir, name), 'utf8').catch(() => '')),
+        );
+        if (!parsed.success || parsed.data.messages.length === 0) return null;
+        const { messages, contextTokens } = parsed.data;
+        const first = messages.find(message => message.role === 'user');
+        return {
+          id: name,
+          title: (first?.text ?? 'Без сообщений').split('\n')[0]?.slice(0, 160) ?? '',
+          messages: messages.length,
+          startedAt: messages[0]?.at ?? null,
+          lastAt: messages.at(-1)?.at ?? null,
+          contextTokens,
+        };
+      }),
+    );
+    return entries.filter((entry): entry is ChatArchiveEntry => entry !== null);
+  }
+
+  public async restore(project: Project, archiveId: string, stamp: string): Promise<void> {
+    if (!ARCHIVE_FILE.test(archiveId))
+      throw new DomainError('chat-archive-missing', 'Такого разговора в архиве нет');
+    const source = join(project.loopDir, ARCHIVE_DIR, archiveId);
+    const current = await this.read(project);
+    if (current.messages.length > 0) await this.archive(project, stamp);
+    await rename(source, this.path(project)).catch((error: unknown) => {
+      if (isMissingFile(error))
+        throw new DomainError('chat-archive-missing', 'Такого разговора в архиве нет');
+      throw error;
+    });
   }
 
   private path(project: Project): string {

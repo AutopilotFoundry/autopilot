@@ -397,6 +397,12 @@ export class ApiRouter {
       },
       'chat.reset': async (input: unknown) =>
         this.deps.chat.reset(projectRef.parse(input).projectId),
+      'chat.archives': async (input: unknown) =>
+        this.deps.chat.archives(projectRef.parse(input).projectId),
+      'chat.restore': async (input: unknown) => {
+        const parsed = projectRef.extend({ archiveId: z.string().min(1).max(200) }).parse(input);
+        return this.deps.chat.restore(parsed.projectId, parsed.archiveId);
+      },
       'chat.resolve': async (input: unknown) => {
         const parsed = projectRef
           .extend({

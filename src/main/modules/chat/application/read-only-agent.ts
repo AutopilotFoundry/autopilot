@@ -29,6 +29,8 @@ export interface ReadOnlyAnswer {
   texts: string[];
   sessionId: string | null;
   costUsd: number | null;
+  // Контекст сессии на её самом большом запросе; null — агент токены не сообщает
+  contextTokens: number | null;
   aborted: boolean;
   // Почему ответа нет: лимит подписки или ошибка; null — ответ есть или его остановили
   failure: string | null;
@@ -78,7 +80,13 @@ export class ReadOnlyAgent {
       onSpawn: () => undefined,
     });
     const agent = `${runner.label}, ${request.model}`;
-    const base = { texts, sessionId: result.sessionId, costUsd: result.costUsd, agent };
+    const base = {
+      texts,
+      sessionId: result.sessionId,
+      costUsd: result.costUsd,
+      contextTokens: result.tokens?.peakContext ?? null,
+      agent,
+    };
     if (result.aborted)
       return { ...base, answer: '', aborted: true, failure: null, limited: false };
     const limit = result.limit?.text ?? this.limits.detect(result.errorText);

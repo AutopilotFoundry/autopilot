@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
-import type { ChatMessage, ChatProposal, ChatState } from '@shared/chat';
+import type { ChatArchiveEntry, ChatMessage, ChatProposal, ChatState } from '@shared/chat';
 import { attachmentsText } from '@shared/loop';
 import type { AgentEvent } from '@shared/loop';
 import { agentChain, agentKey } from '@shared/project-config';
@@ -59,6 +59,7 @@ export class ChatService {
     const turn = this.live.get(projectId);
     return {
       messages: chat.messages,
+      contextTokens: chat.contextTokens,
       busy: turn !== undefined,
       activity: turn?.activity ?? null,
       draft: turn?.draft ?? null,
@@ -106,6 +107,20 @@ export class ChatService {
       throw new DomainError('chat-busy', 'Агент ещё отвечает: останови его, потом начни заново');
     const project = await this.deps.projects.get(projectId);
     await this.deps.store.archive(project, this.deps.clock.now().toISOString());
+    await this.publish(projectId);
+    return this.state(projectId);
+  }
+
+  public async archives(projectId: string): Promise<ChatArchiveEntry[]> {
+    return this.deps.store.archives(await this.deps.projects.get(projectId));
+  }
+
+  // Вернуться к прежнему разговору: Claude продолжит его сессию, остальные агенты получат историю в промпте
+  public async restore(projectId: string, archiveId: string): Promise<ChatState> {
+    if (this.live.has(projectId))
+      throw new DomainError('chat-busy', 'Агент ещё отвечает: останови его, потом переключайся');
+    const project = await this.deps.projects.get(projectId);
+    await this.deps.store.restore(project, archiveId, this.deps.clock.now().toISOString());
     await this.publish(projectId);
     return this.state(projectId);
   }
@@ -214,6 +229,7 @@ export class ChatService {
         ...fresh,
         sessionId: reply.sessionId,
         sessionAgent: reply.sessionId ? key : null,
+        contextTokens: reply.contextTokens ?? fresh.contextTokens,
       });
       await this.appendAssistant(project, {
         text: extracted.text,

@@ -52,8 +52,22 @@ export const chatMessageSchema = z.object({
 });
 export type ChatMessage = z.infer<typeof chatMessageSchema>;
 
+// Прежний разговор из архива: по нему можно вернуться к обсуждению
+export interface ChatArchiveEntry {
+  id: string;
+  // Первое сообщение человека — по нему разговор узнаётся
+  title: string;
+  messages: number;
+  startedAt: string | null;
+  lastAt: string | null;
+  // Контекст сессии агента на последнем ответе; null — разговор старше учёта токенов
+  contextTokens: number | null;
+}
+
 export interface ChatState {
   messages: ChatMessage[];
+  // Контекст сессии агента на последнем ответе: столько он перечитывает на каждом сообщении
+  contextTokens: number | null;
   // Агент сейчас отвечает
   busy: boolean;
   // Последнее действие агента во время ответа: инструмент и его аргумент

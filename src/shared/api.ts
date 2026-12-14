@@ -5,7 +5,7 @@ import type {
   AssistSetupAnswer,
   AssistTarget,
 } from './assist';
-import type { ChatState } from './chat';
+import type { ChatArchiveEntry, ChatState } from './chat';
 import type {
   AgentEvent,
   AgentNote,
@@ -302,6 +302,8 @@ export interface ApiContract {
   };
   'chat.stop': { input: { projectId: string }; output: null };
   'chat.reset': { input: { projectId: string }; output: ChatState };
+  'chat.archives': { input: { projectId: string }; output: ChatArchiveEntry[] };
+  'chat.restore': { input: { projectId: string; archiveId: string }; output: ChatState };
   'chat.resolve': {
     input: { projectId: string; messageId: string; index: number; action: 'apply' | 'dismiss' };
     output: ChatState;
