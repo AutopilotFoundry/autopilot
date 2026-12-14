@@ -1,3 +1,4 @@
+import type { ChatState } from './chat';
 import type {
   AgentEvent,
   AgentNote,
@@ -255,6 +256,15 @@ export interface ApiContract {
       comment: string | null;
     };
     output: { record: IterationRecord; note: string };
+  };
+  // Обсуждение проекта с агентом
+  'chat.state': { input: { projectId: string }; output: ChatState };
+  'chat.send': { input: { projectId: string; text: string }; output: ChatState };
+  'chat.stop': { input: { projectId: string }; output: null };
+  'chat.reset': { input: { projectId: string }; output: ChatState };
+  'chat.resolve': {
+    input: { projectId: string; messageId: string; index: number; action: 'apply' | 'dismiss' };
+    output: ChatState;
   };
   'files.stats': { input: { projectId: string }; output: PromptStats };
   'files.compact': {

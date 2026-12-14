@@ -124,15 +124,15 @@ export function Field({
   htmlFor?: string;
 }) {
   return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={htmlFor} className="text-[13px] font-medium text-text">
+    <div className="flex flex-col gap-2">
+      <label htmlFor={htmlFor} className="text-[13.5px] font-medium text-text">
         {label}
       </label>
       {children}
       {error ? (
-        <p className="text-[12.5px] text-fail">{error}</p>
+        <p className="text-[12.5px] leading-relaxed text-fail">{error}</p>
       ) : hint ? (
-        <p className="text-[12.5px] leading-snug text-text-3">{hint}</p>
+        <p className="max-w-[60ch] text-[12.5px] leading-relaxed text-text-3">{hint}</p>
       ) : null}
     </div>
   );
@@ -153,9 +153,13 @@ export function Switch({
 }) {
   return (
     <div className="flex items-start justify-between gap-6">
-      <label htmlFor={id} className="flex flex-col gap-0.5">
+      <label htmlFor={id} className="flex flex-col gap-1">
         <span className="text-[13.5px] font-medium">{label}</span>
-        {description ? <span className="text-[12.5px] text-text-3">{description}</span> : null}
+        {description ? (
+          <span className="max-w-[72ch] text-[12.5px] leading-relaxed text-text-3">
+            {description}
+          </span>
+        ) : null}
       </label>
       <button
         id={id}

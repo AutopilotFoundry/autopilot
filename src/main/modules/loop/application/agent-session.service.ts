@@ -229,6 +229,7 @@ export class AgentSessionService {
           addDirs: config.repos
             .map(repo => project.repoDir(repo))
             .filter(dir => dir !== project.workDir),
+          readOnly: false,
           env: this.sessionEnv(config, setup),
           extraArgs: setup.extraArgs,
           maxBudgetUsd: config.loop.maxSessionCostUsd > 0 ? config.loop.maxSessionCostUsd : null,

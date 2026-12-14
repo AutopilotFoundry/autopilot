@@ -16,6 +16,8 @@ export interface AgentSessionRequest {
   // Запрещённые команды правилами Claude (Bash(git push:*)); остальных агентов обрывает сторож событий
   deniedCommands: string[];
   addDirs: string[];
+  // Сессия только читает (обсуждение проекта): Claude без инструментов правки, Codex в песочнице read-only
+  readOnly: boolean;
   env: Record<string, string>;
   extraArgs: string[];
   // Потолок расхода одной сессии; его соблюдает Claude Code, другие агенты лимит не поддерживают

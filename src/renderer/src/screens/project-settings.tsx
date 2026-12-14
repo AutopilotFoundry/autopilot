@@ -231,6 +231,10 @@ export function ProjectSettingsScreen() {
   // Отключение оставляет папку .autopilot на диске, полное удаление отправляет её в корзину
   const [confirmRemove, setConfirmRemove] = useState<'detach' | 'purge' | null>(null);
   const config = project.data?.config ?? null;
+  // Разделы появляются вместе с конфигурацией: до неё следить не за чем
+  const active = useActiveSection(
+    config ? (advanced ? ADVANCED : BASIC).map(section => `settings-${section.id}`) : [],
+  );
 
   useEffect(() => {
     setDraft(null);
@@ -296,7 +300,8 @@ export function ProjectSettingsScreen() {
               const target = document.getElementById(`settings-${section.id}`);
               if (target) scrollToElement(target, 'smooth');
             }}
-            className="rounded-md px-2.5 py-1.5 text-[13.5px] text-text-2 no-underline transition-colors hover:bg-raised hover:text-text">
+            aria-current={active === section.id ? 'location' : undefined}
+            className="rounded-md border-l-2 border-transparent px-2.5 py-1.5 text-[13.5px] text-text-2 no-underline transition-colors hover:bg-raised hover:text-text aria-[current]:border-ink aria-[current]:bg-raised aria-[current]:font-medium aria-[current]:text-text">
             {section.title}
           </a>
         ))}
@@ -306,7 +311,7 @@ export function ProjectSettingsScreen() {
         label="Ширина меню настроек"
         className="mx-5 self-stretch max-lg:hidden"
       />
-      <div className="flex min-w-0 flex-1 flex-col gap-12 pb-28">
+      <div className="flex min-w-0 flex-1 flex-col gap-8 pb-28">
         {running ? (
           <Banner tone="info" title="Цикл работает">
             Сохранённые настройки подхватятся со следующей итерации.
@@ -326,11 +331,16 @@ export function ProjectSettingsScreen() {
             key={section.id}
             id={`settings-${section.id}`}
             aria-labelledby={`settings-${section.id}-title`}
-            className="scroll-mt-6">
-            <div className="flex items-start justify-between gap-4">
-              <h2 id={`settings-${section.id}-title`} className="text-[15px] font-semibold">
-                {section.title}
-              </h2>
+            className="scroll-mt-6 overflow-hidden rounded-xl border border-line bg-surface">
+            <header className="flex items-start justify-between gap-4 border-b border-line bg-sunken/60 px-6 py-4">
+              <div className="min-w-0">
+                <h2 id={`settings-${section.id}-title`} className="text-[16px] font-semibold">
+                  {section.title}
+                </h2>
+                <p className="mt-1 max-w-[72ch] text-[13px] leading-relaxed text-text-2">
+                  {section.about}
+                </p>
+              </div>
               {section.reset ? (
                 <Button
                   size="sm"
@@ -341,9 +351,10 @@ export function ProjectSettingsScreen() {
                   По умолчанию
                 </Button>
               ) : null}
+            </header>
+            <div className="px-6 py-6">
+              {section.render({ config: value, patch, rootDir: project.data.rootDir, projectId })}
             </div>
-            <p className="mt-0.5 mb-4 max-w-[70ch] text-[13px] text-text-2">{section.about}</p>
-            {section.render({ config: value, patch, rootDir: project.data.rootDir, projectId })}
           </section>
         ))}
         {!advanced ? (
@@ -480,4 +491,30 @@ function configIssue(config: ProjectConfig): string | null {
         ? `не больше ${String(issue.maximum)}`
         : issue.message;
   return `Не сохранится: ${path ? `${path} — ` : ''}${message}`;
+}
+
+// Раздел, который сейчас читают: верхний из видимых в окне. Меню подсвечивает его, чтобы длинный экран не терялся
+function useActiveSection(ids: string[]): string | null {
+  const [active, setActive] = useState<string | null>(null);
+  const key = ids.join(',');
+  useEffect(() => {
+    const visible = new Map<string, number>();
+    const observer = new IntersectionObserver(
+      entries => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) visible.set(entry.target.id, entry.boundingClientRect.top);
+          else visible.delete(entry.target.id);
+        }
+        const top = [...visible.entries()].sort((a, b) => a[1] - b[1])[0];
+        if (top) setActive(top[0].replace(/^settings-/, ''));
+      },
+      { rootMargin: '0px 0px -55% 0px' },
+    );
+    for (const id of key.split(',').filter(Boolean)) {
+      const element = document.getElementById(id);
+      if (element) observer.observe(element);
+    }
+    return () => observer.disconnect();
+  }, [key]);
+  return active;
 }

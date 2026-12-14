@@ -1319,7 +1319,7 @@ function NumberFields({
 }) {
   const id = useId();
   return (
-    <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-x-6 gap-y-5">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-x-8 gap-y-7">
       {fields.map(field => (
         <Field key={field.key} label={field.label} hint={field.hint} htmlFor={`${id}-${field.key}`}>
           <div className="flex items-center gap-2">

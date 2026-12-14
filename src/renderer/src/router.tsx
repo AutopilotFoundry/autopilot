@@ -15,6 +15,7 @@ import { useTheme } from './lib/use-theme';
 import { AnalyticsScreen } from './screens/analytics';
 import { AppSettingsScreen } from './screens/app-settings';
 import { BacklogScreen } from './screens/backlog';
+import { ChatScreen } from './screens/chat';
 import { FilesScreen } from './screens/files';
 import { HomeScreen } from './screens/home';
 import { ImportLegacyScreen } from './screens/import-legacy';
@@ -78,6 +79,12 @@ export const backlogRoute = createRoute({
   component: BacklogScreen,
 });
 
+export const chatRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: '/chat',
+  component: ChatScreen,
+});
+
 export const filesRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: '/files',
@@ -113,6 +120,7 @@ const routeTree = rootRoute.addChildren([
     settingsRoute,
     projectRoute.addChildren([
       overviewRoute,
+      chatRoute,
       reportRoute,
       analyticsRoute,
       backlogRoute,

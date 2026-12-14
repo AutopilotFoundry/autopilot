@@ -65,6 +65,9 @@ export function connectLiveEvents(
           void client.invalidateQueries({ queryKey: keys.file(event.projectId, key) });
         refreshSummaries(event.projectId);
         break;
+      case 'chat':
+        client.setQueryData(keys.chat(event.projectId), event.state);
+        break;
       case 'notes':
         void client.invalidateQueries({ queryKey: keys.notes(event.projectId) });
         break;
