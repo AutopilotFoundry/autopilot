@@ -170,18 +170,39 @@ export const DEFAULT_DELIVERY_LAYERS = [
   'Наполнение данными',
   'Проверка работы целиком (интерфейс — в браузере)',
 ];
+export const DEFAULT_ACCEPTANCE_ASPECTS = [
+  'Интерфейс: всё доступно и протыкивается, понятно без подсказок, в едином стиле с остальным',
+  'Состояния интерфейса: пусто, загрузка, ошибка, нет прав',
+  'Логика: корректность, крайние случаи, ошибки ввода',
+  'Надёжность и безопасность: права, гонки, повторные действия, сохранение состояния',
+  'Производительность: без лишних запросов и тормозов на типичных объёмах',
+];
 export const workflowSchema = z
   .object({
     delivery: z.enum(DELIVERY_MODES),
     layers: z.array(z.string().trim().min(1).max(200)).min(1).max(12),
     content: z.enum(CONTENT_SCOPES),
     newTasks: z.enum(NEW_TASK_SOURCES),
+    // Приёмка в режиме complete: агент сдаёт законченную возможность, независимый приёмщик проверяет её целиком.
+    // criteria — эталон и критерии проекта своими словами (с чем сверять, что обязательно); пусто — только слои
+    acceptance: z
+      .object({
+        enabled: z.boolean(),
+        // Аспекты, по которым приёмщик оценивает возможность помимо полноты слоёв
+        aspects: z
+          .array(z.string().trim().min(1).max(200))
+          .max(12)
+          .default(DEFAULT_ACCEPTANCE_ASPECTS),
+        criteria: z.string().max(4000),
+      })
+      .default({ enabled: true, aspects: DEFAULT_ACCEPTANCE_ASPECTS, criteria: '' }),
   })
   .default({
     delivery: 'iterative',
     layers: DEFAULT_DELIVERY_LAYERS,
     content: 'sample',
     newTasks: 'agent',
+    acceptance: { enabled: true, aspects: DEFAULT_ACCEPTANCE_ASPECTS, criteria: '' },
   });
 export type WorkflowSettings = z.infer<typeof workflowSchema>;
 export const DEFAULT_WORKFLOW: WorkflowSettings = {
@@ -189,7 +210,11 @@ export const DEFAULT_WORKFLOW: WorkflowSettings = {
   layers: DEFAULT_DELIVERY_LAYERS,
   content: 'sample',
   newTasks: 'agent',
+  acceptance: { enabled: true, aspects: DEFAULT_ACCEPTANCE_ASPECTS, criteria: '' },
 };
+
+// Метка задач, которые вернул приёмщик: недостающее в сданной возможности
+export const ACCEPTANCE_TAG = 'acceptance';
 
 // Браузер (Claude in Chrome) в сессиях: tagged — задачам с меткой, у которой он включён; always — всем задачам
 // и починкам; never — никому, даже с меткой
