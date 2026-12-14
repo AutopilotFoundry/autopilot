@@ -82,6 +82,7 @@ export function iterationTitle(record: {
   if (record.task) return { text: record.task, known: true };
   if (record.kind === 'plan') return { text: 'Планирование задач', known: false };
   if (record.kind === 'review') return { text: 'Ревью кода', known: false };
+  if (record.kind === 'acceptance') return { text: 'Приёмка возможности', known: false };
   const repos = [...new Set(record.commits.map(commit => commit.repo))];
   return {
     text: repos.length > 0 ? `Коммиты в ${repos.join(', ')}` : 'Задача не записана',

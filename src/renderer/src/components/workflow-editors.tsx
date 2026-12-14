@@ -4,6 +4,7 @@ import { useId, useState } from 'react';
 import {
   CONTENT_SCOPE_LABELS,
   CONTENT_SCOPES,
+  DEFAULT_ACCEPTANCE_ASPECTS,
   DEFAULT_DELIVERY_LAYERS,
 } from '@shared/project-config';
 import type {
@@ -17,11 +18,11 @@ import type {
 
 import { call, errorText } from '../lib/api';
 
-import { Button, Field, IconButton, Input } from './ui';
+import { Button, Field, IconButton, Input, Switch, Textarea } from './ui';
 
 type Patch = (change: (config: ProjectConfig) => ProjectConfig) => void;
 
-const MAX_LAYERS = 12;
+const MAX_ITEMS = 12;
 
 // Выбор одного варианта карточками: название и что он значит на деле
 function ChoiceCards<T extends string>({
@@ -91,19 +92,85 @@ const CONTENT_ABOUT: Record<ContentScope, string> = {
   full: 'Всё нужное для пользователей, в разумных пределах',
 };
 
-// Как цикл ведёт работу: доводка возможностей до конца, из чего состоит «готово», кто ставит новые задачи
+// Редактируемый список строк: слои «готово», аспекты приёмки. Пустым он не бывает
+function TextList({
+  label,
+  items,
+  defaults,
+  placeholder,
+  onChange,
+}: {
+  label: string;
+  items: string[];
+  defaults: string[];
+  placeholder: string;
+  onChange: (items: string[]) => void;
+}) {
+  const id = useId();
+  const [draft, setDraft] = useState('');
+  const add = (): void => {
+    const clean = draft.trim();
+    if (!clean || items.includes(clean) || items.length >= MAX_ITEMS) return;
+    onChange([...items, clean]);
+    setDraft('');
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <ol className="flex flex-col gap-1.5" aria-label={label}>
+        {items.map((item, index) => (
+          <li
+            key={item}
+            className="flex items-center gap-2 rounded-md border border-line bg-raised py-1 pr-1 pl-3 text-[13px]">
+            <span className="w-4 shrink-0 text-text-3">{index + 1}</span>
+            <span className="min-w-0 flex-1">{item}</span>
+            <IconButton
+              icon={Trash2}
+              label={`Убрать «${item}»`}
+              disabled={items.length <= 1}
+              onClick={() => onChange(items.filter(entry => entry !== item))}
+            />
+          </li>
+        ))}
+      </ol>
+      <div className="flex gap-2">
+        <Input
+          id={id}
+          value={draft}
+          aria-label={`${label}: добавить`}
+          placeholder={placeholder}
+          onChange={event => setDraft(event.target.value)}
+          onKeyDown={event => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              add();
+            }
+          }}
+        />
+        <Button icon={Plus} disabled={!draft.trim() || items.length >= MAX_ITEMS} onClick={add}>
+          Добавить
+        </Button>
+      </div>
+      {items.join('\n') !== defaults.join('\n') ? (
+        <button
+          type="button"
+          className="self-start text-[12.5px] text-ink hover:underline"
+          onClick={() => onChange(defaults)}>
+          Вернуть по умолчанию
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+// Как цикл ведёт работу: доводка возможностей до конца, из чего состоит «готово», приёмка, кто ставит задачи
 export function WorkflowEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
   const id = useId();
   const workflow = config.workflow;
-  const [draft, setDraft] = useState('');
+  const acceptance = workflow.acceptance;
   const set = (change: Partial<WorkflowSettings>): void =>
     patch(current => ({ ...current, workflow: { ...current.workflow, ...change } }));
-  const addLayer = (): void => {
-    const clean = draft.trim();
-    if (!clean || workflow.layers.includes(clean) || workflow.layers.length >= MAX_LAYERS) return;
-    set({ layers: [...workflow.layers, clean] });
-    setDraft('');
-  };
+  const setAcceptance = (change: Partial<WorkflowSettings['acceptance']>): void =>
+    set({ acceptance: { ...acceptance, ...change } });
   return (
     <div className="flex flex-col gap-6">
       <Field label="Как делать задачи">
@@ -118,58 +185,18 @@ export function WorkflowEditor({ config, patch }: { config: ProjectConfig; patch
         <>
           <Field
             label="Что значит «готово»"
-            hint="Слои, которые агент доводит у каждой возможности. Неприменимые к задаче он пропускает: у библиотеки нет окна"
-            htmlFor={`${id}-layer`}>
-            <div className="flex flex-col gap-2">
-              <ol className="flex flex-col gap-1.5">
-                {workflow.layers.map((layer, index) => (
-                  <li
-                    key={layer}
-                    className="flex items-center gap-2 rounded-md border border-line bg-raised py-1 pr-1 pl-3 text-[13px]">
-                    <span className="w-4 shrink-0 text-text-3">{index + 1}</span>
-                    <span className="min-w-0 flex-1">{layer}</span>
-                    <IconButton
-                      icon={Trash2}
-                      label={`Убрать «${layer}»`}
-                      disabled={workflow.layers.length <= 1}
-                      onClick={() =>
-                        set({ layers: workflow.layers.filter(item => item !== layer) })
-                      }
-                    />
-                  </li>
-                ))}
-              </ol>
-              <div className="flex gap-2">
-                <Input
-                  id={`${id}-layer`}
-                  value={draft}
-                  placeholder="Например: звуки и анимации, локализация, запись в журнал"
-                  onChange={event => setDraft(event.target.value)}
-                  onKeyDown={event => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault();
-                      addLayer();
-                    }
-                  }}
-                />
-                <Button
-                  icon={Plus}
-                  disabled={!draft.trim() || workflow.layers.length >= MAX_LAYERS}
-                  onClick={addLayer}>
-                  Добавить
-                </Button>
-              </div>
-              {workflow.layers.join('\n') !== DEFAULT_DELIVERY_LAYERS.join('\n') ? (
-                <button
-                  type="button"
-                  className="self-start text-[12.5px] text-ink hover:underline"
-                  onClick={() => set({ layers: DEFAULT_DELIVERY_LAYERS })}>
-                  Вернуть слои по умолчанию
-                </button>
-              ) : null}
-            </div>
+            hint="Слои, которые агент доводит у каждой возможности. Неприменимые к задаче он пропускает: у библиотеки нет окна">
+            <TextList
+              label="Слои"
+              items={workflow.layers}
+              defaults={DEFAULT_DELIVERY_LAYERS}
+              placeholder="Например: звуки и анимации, локализация, запись в журнал"
+              onChange={layers => set({ layers })}
+            />
           </Field>
-          <Field label="Наполнение" hint="Сколько контента и данных агент добавляет к возможности">
+          <Field
+            label="Наполнение"
+            hint="Сколько контента и данных агент добавляет к возможности. «Не нужно» — только механика">
             <ChoiceCards
               label="Наполнение"
               value={workflow.content}
@@ -181,6 +208,42 @@ export function WorkflowEditor({ config, patch }: { config: ProjectConfig; patch
               onChange={content => set({ content })}
             />
           </Field>
+          <div className="flex flex-col gap-5 rounded-lg border border-line bg-raised p-4">
+            <Switch
+              id={`${id}-acceptance`}
+              checked={acceptance.enabled}
+              onChange={enabled => setAcceptance({ enabled })}
+              label="Приёмка возможностей"
+              description="Закончив возможность, агент сдаёт её. Независимый приёмщик (очередь ревьюеров из «Ревью кода») проверяет слои, аспекты и твои критерии, при браузере протыкивает интерфейс. Недостающее возвращается задачами первыми в бэклог. Одна сессия на каждую сдачу"
+            />
+            {acceptance.enabled ? (
+              <>
+                <Field
+                  label="Аспекты качества"
+                  hint="По каждому приёмщик выносит суждение: интерфейс, логика, надёжность — что важно в этом проекте">
+                  <TextList
+                    label="Аспекты"
+                    items={acceptance.aspects}
+                    defaults={DEFAULT_ACCEPTANCE_ASPECTS}
+                    placeholder="Например: доступность с клавиатуры, мобильная вёрстка"
+                    onChange={aspects => setAcceptance({ aspects })}
+                  />
+                </Field>
+                <Field
+                  label="Эталон и критерии"
+                  hint="С чем сверять и что обязательно: оригинал, который повторяете, макеты, ТЗ, пути к документации. Пусто — только слои и аспекты"
+                  htmlFor={`${id}-criteria`}>
+                  <Textarea
+                    id={`${id}-criteria`}
+                    rows={4}
+                    value={acceptance.criteria}
+                    placeholder="Например: сверяй с макетами в docs/design и с поведением в docs/spec.md; окно должно открываться из главного меню"
+                    onChange={event => setAcceptance({ criteria: event.target.value })}
+                  />
+                </Field>
+              </>
+            ) : null}
+          </div>
         </>
       ) : null}
       <Field label="Кто ставит новые задачи">
@@ -193,8 +256,8 @@ export function WorkflowEditor({ config, patch }: { config: ProjectConfig; patch
       </Field>
       {workflow.newTasks === 'human' ? (
         <p className="text-[12.5px] leading-relaxed text-text-3">
-          Ревью кода по-прежнему ставит свои находки в бэклог, если включено. Кнопка «Спланировать
-          задачи» тоже работает: это твоё решение.
+          Ревью кода и приёмка по-прежнему ставят найденное в бэклог, если включены. Кнопка
+          «Спланировать задачи» тоже работает: это твоё решение.
         </p>
       ) : null}
     </div>
