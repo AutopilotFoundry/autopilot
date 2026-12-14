@@ -36,10 +36,10 @@
   --shadow: 0 1px 2px rgb(40 32 16 / 0.06), 0 4px 14px rgb(40 32 16 / 0.06);
   --shadow-pop: 0 2px 6px rgb(40 32 16 / 0.1), 0 16px 40px rgb(40 32 16 / 0.14);
   /* Знак приложения: изумрудная плитка и серебряная буква во всех темах, кроме огненной */
-  --brand-from: #2e8a55;
-  --brand-to: #1a472a;
+  --brand-from: #38a868;
+  --brand-to: #1a5a33;
   --brand-glyph: #d9dcda;
-  --brand-letter: #2a623d;
+  --brand-letter: #1f8a52;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -73,7 +73,7 @@
     --focus: #a3b1ea;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 14px rgb(0 0 0 / 0.25);
     --shadow-pop: 0 2px 6px rgb(0 0 0 / 0.35), 0 18px 44px rgb(0 0 0 / 0.45);
-    --brand-letter: #b8bfbb;
+    --brand-letter: #4cc985;
   }
 }
 
@@ -108,7 +108,7 @@
   --focus: #a3b1ea;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 14px rgb(0 0 0 / 0.25);
   --shadow-pop: 0 2px 6px rgb(0 0 0 / 0.35), 0 18px 44px rgb(0 0 0 / 0.45);
-  --brand-letter: #b8bfbb;
+  --brand-letter: #4cc985;
 }
 
 /* Основная тема «Изумруд»: нейтральный чёткий графит без цветной дымки, и на нём доминирует изумруд Слизерина —
@@ -126,13 +126,13 @@
   --grid-strong: #2d3235;
   --line: #272b2e;
   --line-strong: #363c40;
-  --text: #eceeee;
-  --text-2: #aeb3b6;
+  --text: #f2f4f3;
+  --text-2: #b8bdc0;
   --text-3: #8a9094;
-  --ink: #25804e;
-  --ink-soft: #15301f;
-  --ink-text: #f3f6f4;
-  --ok: #5fc4b6;
+  --ink: #36b06b;
+  --ink-soft: #1a3d29;
+  --ink-text: #04130a;
+  --ok: #62d0c1;
   --ok-soft: #12302d;
   --fail: #e5675a;
   --fail-soft: #3a1d1a;
@@ -142,10 +142,10 @@
   --plan-soft: #27243d;
   --idle: #868c90;
   --idle-soft: #1f2325;
-  --focus: #4cc085;
+  --focus: #5ad493;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 14px rgb(0 0 0 / 0.3);
   --shadow-pop: 0 2px 6px rgb(0 0 0 / 0.4), 0 18px 44px rgb(0 20 10 / 0.55);
-  --brand-letter: #3fae6e;
+  --brand-letter: #4cc985;
 }
 
 /* Огненная тема: тёплый графит корпуса и огонь знака вместо синих чернил. Оранжевый — только акцент
