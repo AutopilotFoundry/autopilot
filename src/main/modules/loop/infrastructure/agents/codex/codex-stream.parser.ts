@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import type { AgentEvent, AgentEventKind } from '@shared/loop';
 
+import type { SessionTokens } from '../../../application/ports/agent-runner.port';
 import type { AgentOutputParser } from '../cli-session';
 import { LineBuffer } from '../cli-session';
 
@@ -27,7 +28,16 @@ const item = z.discriminatedUnion('type', [
 const line = z.discriminatedUnion('type', [
   z.object({ type: z.literal('thread.started') }),
   z.object({ type: z.literal('item.completed'), item: z.unknown() }),
-  z.object({ type: z.literal('turn.completed') }),
+  z.object({
+    type: z.literal('turn.completed'),
+    usage: z
+      .object({
+        input_tokens: z.number().default(0),
+        cached_input_tokens: z.number().default(0),
+        output_tokens: z.number().default(0),
+      })
+      .optional(),
+  }),
   z.object({ type: z.literal('turn.failed'), error: z.object({ message: z.string() }) }),
   z.object({ type: z.literal('error'), message: z.string() }),
 ]);
@@ -58,9 +68,14 @@ export class CodexStreamParser implements AgentOutputParser {
   public readonly errors: string[] = [];
   // Ответ хода — последнее сообщение агента
   public answer: string | null = null;
+  // Codex сообщает токены за ход; модель — та, с которой цикл запустил сессию. Стоимость он не сообщает
+  public tokens: SessionTokens | null = null;
   private readonly lines: LineBuffer;
 
-  public constructor(private readonly emit: (event: AgentEvent) => void) {
+  public constructor(
+    private readonly emit: (event: AgentEvent) => void,
+    private readonly model: string,
+  ) {
     this.lines = new LineBuffer(text => this.handle(text));
   }
 
@@ -94,6 +109,7 @@ export class CodexStreamParser implements AgentOutputParser {
       case 'turn.completed':
         this.finished = true;
         this.usage.turns = (this.usage.turns ?? 0) + 1;
+        if (entry.usage) this.countTurn(entry.usage);
         return;
       case 'turn.failed':
         this.finished = true;
@@ -151,5 +167,30 @@ export class CodexStreamParser implements AgentOutputParser {
 
   private publish(event: Draft): void {
     this.emit({ ...event, seq: 0 });
+  }
+
+  private countTurn(usage: {
+    input_tokens: number;
+    cached_input_tokens: number;
+    output_tokens: number;
+  }): void {
+    const previous = this.tokens?.models[0];
+    // input_tokens у Codex включает прочитанное из кэша: свежий вход — разница
+    const fresh = Math.max(usage.input_tokens - usage.cached_input_tokens, 0);
+    this.tokens = {
+      models: [
+        {
+          model: this.model,
+          inputTokens: (previous?.inputTokens ?? 0) + fresh,
+          outputTokens: (previous?.outputTokens ?? 0) + usage.output_tokens,
+          cacheReadTokens: (previous?.cacheReadTokens ?? 0) + usage.cached_input_tokens,
+          cacheWriteTokens: 0,
+          costUsd: null,
+        },
+      ],
+      peakContext: Math.max(this.tokens?.peakContext ?? 0, usage.input_tokens),
+      contextWindow: null,
+      requests: (this.tokens?.requests ?? 0) + 1,
+    };
   }
 }

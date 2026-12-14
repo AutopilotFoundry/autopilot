@@ -6,6 +6,7 @@ import type {
   AgentLimitSignal,
   AgentSessionRequest,
   AgentSessionResult,
+  SessionTokens,
 } from '../../application/ports/agent-runner.port';
 
 import { AgentLogWriter } from './agent-log';
@@ -25,6 +26,8 @@ export interface AgentOutputParser {
   readonly errors: string[];
   // Итоговый ответ агента целиком, без обрезки событий журнала; null — агент итог не выделяет
   readonly answer: string | null;
+  // Токены сессии по моделям; null — агент их не сообщает
+  readonly tokens: SessionTokens | null;
 }
 
 export interface CliSession {
@@ -107,6 +110,7 @@ export async function runCliSession(
     errorText: [...parser.errors, ...stderr].join('\n').slice(-MAX_ERROR_TEXT),
     costUsd: parser.usage.costUsd,
     turns: parser.usage.turns,
+    tokens: parser.tokens,
   };
 }
 

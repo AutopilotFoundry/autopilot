@@ -94,6 +94,8 @@ class PlainTextParser implements AgentOutputParser {
   public readonly errors: string[] = [];
   // Ответ своего CLI — его вывод, отдельно итог он не сообщает
   public readonly answer = null;
+  // Свой CLI токены не сообщает
+  public readonly tokens = null;
   private readonly lines: LineBuffer;
 
   public constructor(emit: (event: AgentEvent) => void) {

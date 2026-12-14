@@ -114,6 +114,30 @@ export interface IterationReview {
   at: string;
 }
 
+// Расход токенов одной модели: у Claude в итерации бывает несколько (основная, субагенты, быстрая модель CLI)
+export const modelUsageSchema = z.object({
+  model: z.string(),
+  inputTokens: z.number(),
+  outputTokens: z.number(),
+  cacheReadTokens: z.number(),
+  cacheWriteTokens: z.number(),
+  // null — агент не сообщил стоимость по модели
+  costUsd: z.number().nullable(),
+});
+export type ModelUsage = z.infer<typeof modelUsageSchema>;
+
+// Расход итерации по всем её сессиям (задача, починки, поправки): модели суммируются, пик контекста — наибольший
+export const iterationUsageSchema = z.object({
+  models: z.array(modelUsageSchema),
+  // Наибольший контекст одного запроса: вход, прочитанное и записанное в кэш. null — агент не сообщает
+  peakContext: z.number().nullable(),
+  // Окно контекста основной модели, если агент его сообщает
+  contextWindow: z.number().nullable(),
+  requests: z.number(),
+  sessions: z.number(),
+});
+export type IterationUsage = z.infer<typeof iterationUsageSchema>;
+
 export interface IterationRecord {
   id: string;
   projectId: string;
@@ -132,6 +156,7 @@ export interface IterationRecord {
   failedBranch: string | null;
   costUsd: number | null;
   turns: number | null;
+  usage: IterationUsage | null;
   review: IterationReview | null;
   // Агент, который на деле работал (запасной при лимите основного)
   agent: string | null;

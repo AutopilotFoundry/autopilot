@@ -58,7 +58,7 @@ export class CodexRunner implements AgentRunnerPort {
         binary: this.binary(),
         args,
         input: request.prompt,
-        parser: emit => new CodexStreamParser(emit),
+        parser: emit => new CodexStreamParser(emit, request.model),
       },
       request,
     );

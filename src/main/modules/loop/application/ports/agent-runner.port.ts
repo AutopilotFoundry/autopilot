@@ -1,4 +1,4 @@
-import type { AgentEvent } from '@shared/loop';
+import type { AgentEvent, ModelUsage } from '@shared/loop';
 import type { AgentSetup, ProjectConfig, SessionSubagent } from '@shared/project-config';
 
 export interface AgentSessionRequest {
@@ -50,6 +50,15 @@ export interface AgentSessionResult {
   // Расход сообщает не каждый агент
   costUsd: number | null;
   turns: number | null;
+  // Токены сессии по моделям; null — агент их не сообщает
+  tokens: SessionTokens | null;
+}
+
+export interface SessionTokens {
+  models: ModelUsage[];
+  peakContext: number | null;
+  contextWindow: number | null;
+  requests: number;
 }
 
 export interface AgentLimitSignal {
