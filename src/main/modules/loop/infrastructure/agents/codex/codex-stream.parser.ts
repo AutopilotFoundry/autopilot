@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { AgentEvent, AgentEventKind } from '@shared/loop';
 
 import type { AgentOutputParser } from '../cli-session';
-import { clip, LineBuffer } from '../cli-session';
+import { LineBuffer } from '../cli-session';
 
 // События `codex exec --json`: из потока берутся завершённые элементы и итог хода; остальное пропускается
 const item = z.discriminatedUnion('type', [
@@ -40,7 +40,7 @@ function draft(
   tool: string | null = null,
   isError = false,
 ): Draft {
-  return { at: new Date().toISOString(), kind, text: clip(text), tool, isError };
+  return { at: new Date().toISOString(), kind, text, tool, isError };
 }
 
 export class CodexStreamParser implements AgentOutputParser {

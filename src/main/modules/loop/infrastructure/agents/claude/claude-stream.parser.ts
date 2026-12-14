@@ -65,19 +65,13 @@ export interface ParsedUsage {
 
 type Draft = Omit<AgentEvent, 'seq' | 'at'>;
 
-const MAX_TEXT = 4000;
-
-function clip(text: string): string {
-  return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}…` : text;
-}
-
 function draft(
   kind: AgentEventKind,
   text: string,
   tool: string | null = null,
   isError = false,
 ): Draft {
-  return { kind, text: clip(text), tool, isError };
+  return { kind, text, tool, isError };
 }
 
 // Короткая подпись вызова инструмента: команда, путь или шаблон поиска

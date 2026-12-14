@@ -141,6 +141,15 @@ export interface IterationRecord {
 export type AgentEventKind =
   'text' | 'tool' | 'tool-result' | 'system' | 'result' | 'stderr' | 'loop';
 
+// Событие для журнала и показа: длинный текст обрезается. Логика (запреты команд, ответ чата) видит событие целиком
+export const MAX_AGENT_EVENT_TEXT = 4000;
+
+export function clipAgentEvent<T extends { text: string }>(event: T): T {
+  return event.text.length > MAX_AGENT_EVENT_TEXT
+    ? { ...event, text: `${event.text.slice(0, MAX_AGENT_EVENT_TEXT)}…` }
+    : event;
+}
+
 export interface AgentEvent {
   seq: number;
   at: string;

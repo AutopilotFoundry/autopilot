@@ -1,3 +1,4 @@
+import { clipAgentEvent } from '@shared/loop';
 import type { AgentEvent, LoopEvent } from '@shared/loop';
 import {
   agentChain,
@@ -251,7 +252,7 @@ export class AgentSessionService {
               type: 'agent',
               projectId: project.id,
               iterationId: iteration.id,
-              event,
+              event: clipAgentEvent(event),
             });
           },
           onSpawn: pid => {

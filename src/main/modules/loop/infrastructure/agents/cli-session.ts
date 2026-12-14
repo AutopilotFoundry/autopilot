@@ -1,3 +1,4 @@
+import { clipAgentEvent } from '@shared/loop';
 import type { AgentEvent } from '@shared/loop';
 
 import type { ProcessRunner } from '../../../../platform/process/process-runner';
@@ -45,7 +46,7 @@ export async function runCliSession(
   const emit = (event: AgentEvent): void => {
     seq += 1;
     const numbered = { ...event, seq };
-    log.write(numbered);
+    log.write(clipAgentEvent(numbered));
     request.onEvent(numbered);
   };
   const parser = session.parser(emit);
@@ -73,7 +74,7 @@ export async function runCliSession(
           seq: 0,
           at: new Date().toISOString(),
           kind: 'stderr',
-          text: clip(text),
+          text,
           tool: null,
           isError: true,
         });
@@ -109,14 +110,9 @@ export async function runCliSession(
   };
 }
 
-const MAX_TEXT = 4000;
 const MAX_ERROR_TEXT = 8000;
 // Сколько ждать выхода процесса после итога сессии
 const EXIT_GRACE_MS = 60_000;
-
-export function clip(text: string): string {
-  return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}…` : text;
-}
 
 // Деление потока на строки: кусок stdout может оборваться посреди строки
 export class LineBuffer {

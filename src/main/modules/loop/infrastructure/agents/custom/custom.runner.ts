@@ -10,7 +10,7 @@ import type {
   CompletionResult,
 } from '../../../application/ports/agent-runner.port';
 import type { AgentOutputParser } from '../cli-session';
-import { clip, LineBuffer, runCliSession } from '../cli-session';
+import { LineBuffer, runCliSession } from '../cli-session';
 
 // Любой CLI агент: команда из конфигурации проекта, аргументы с подстановками {model}, {effort}, {cwd}.
 // Промпт приходит на stdin, каждая строка stdout становится сообщением в ленте сессии
@@ -107,7 +107,7 @@ class PlainTextParser implements AgentOutputParser {
           seq: 0,
           at: new Date().toISOString(),
           kind: 'text',
-          text: clip(line),
+          text: line,
           tool: null,
           isError: false,
         });
