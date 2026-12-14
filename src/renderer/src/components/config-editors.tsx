@@ -138,6 +138,69 @@ export function agentTitle(agent: Pick<AgentSetup, 'provider' | 'custom'>): stri
   return agent.custom?.name || agent.custom?.command || AGENT_TEXT.custom.name;
 }
 
+// Как свой CLI сообщает о лимите: без этого цикл узнаёт лимит по встроенным текстам Claude и Codex
+// и по сессии, упавшей за секунды без единого действия
+export function CustomLimitFields({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: Pick<CustomAgent, 'limitPattern' | 'limitExitCodes'>;
+  onChange: (change: Pick<CustomAgent, 'limitPattern' | 'limitExitCodes'>) => void;
+}) {
+  const [pattern, setPattern] = useState(value.limitPattern);
+  const [codes, setCodes] = useState(value.limitExitCodes.join(' '));
+  const patternValid = isValidPattern(pattern);
+  const parsedCodes = codes
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map(Number);
+  const codesValid = parsedCodes.every(code => Number.isInteger(code) && code >= 1 && code <= 255);
+  return (
+    <div className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-3">
+      <Field
+        label="Текст лимита"
+        htmlFor={`${id}-limit-pattern`}
+        hint="Регулярное выражение по последним строкам вывода и stderr, например rate limit|quota exceeded"
+        error={patternValid ? null : 'Неверное регулярное выражение'}>
+        <Input
+          id={`${id}-limit-pattern`}
+          className="font-mono text-[13px]"
+          value={pattern}
+          placeholder="quota exceeded"
+          onChange={event => {
+            setPattern(event.target.value);
+            if (isValidPattern(event.target.value))
+              onChange({ limitPattern: event.target.value, limitExitCodes: value.limitExitCodes });
+          }}
+        />
+      </Field>
+      <Field
+        label="Коды выхода лимита"
+        htmlFor={`${id}-limit-codes`}
+        hint="Через пробел; пусто — код не учитывается"
+        error={codesValid ? null : 'Коды — целые от 1 до 255'}>
+        <Input
+          id={`${id}-limit-codes`}
+          className="font-mono text-[13px]"
+          value={codes}
+          placeholder="75"
+          onChange={event => {
+            setCodes(event.target.value);
+            const next = event.target.value
+              .split(/[\s,]+/)
+              .filter(Boolean)
+              .map(Number);
+            if (next.every(code => Number.isInteger(code) && code >= 1 && code <= 255))
+              onChange({ limitPattern: value.limitPattern, limitExitCodes: next.slice(0, 10) });
+          }}
+        />
+      </Field>
+    </div>
+  );
+}
+
 // Свой CLI: выбор из библиотеки приложения или команда вручную; общий для основного и запасных агентов
 function CustomAgentFields({
   custom,
@@ -166,7 +229,13 @@ function CustomAgentFields({
             onChange={event => {
               const preset = presets.find(item => item.id === event.target.value);
               if (preset)
-                onChange({ name: preset.name, command: preset.command, args: preset.args });
+                onChange({
+                  name: preset.name,
+                  command: preset.command,
+                  args: preset.args,
+                  limitPattern: preset.limitPattern,
+                  limitExitCodes: preset.limitExitCodes,
+                });
             }}>
             <option value="">Вручную</option>
             {presets.map(preset => (
@@ -221,11 +290,24 @@ function CustomAgentFields({
           />
         </Field>
       </div>
+      <CustomLimitFields
+        // Выбор из библиотеки меняет значения целиком: поля начинаются заново с ними
+        key={chosen?.id ?? 'manual'}
+        id={id}
+        value={custom}
+        onChange={change => onChange({ ...custom, ...change })}
+      />
     </div>
   );
 }
 
-const NEW_CUSTOM_AGENT: CustomAgent = { name: null, command: '', args: ['{model}'] };
+const NEW_CUSTOM_AGENT: CustomAgent = {
+  name: null,
+  command: '',
+  args: ['{model}'],
+  limitPattern: '',
+  limitExitCodes: [],
+};
 
 // Запасной агент на месте основного и наоборот: каждый уносит свои модели, команду и аргументы
 function swapWithPrimary(config: ProjectConfig, index: number): ProjectConfig {

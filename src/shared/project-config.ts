@@ -262,12 +262,25 @@ export const AGENT_PROVIDERS = ['claude', 'codex', 'custom'] as const;
 export const agentProviderSchema = z.enum(AGENT_PROVIDERS);
 export type AgentProvider = z.infer<typeof agentProviderSchema>;
 
+// Как свой CLI сообщает о лимите подписки: регулярное выражение по последним строкам вывода и stderr и коды
+// выхода. Встроенные тексты лимитов Claude и Codex проверяются всегда, эти — в дополнение
+export const customLimitFields = {
+  limitPattern: z
+    .string()
+    .trim()
+    .max(400)
+    .refine(pattern => isValidPattern(pattern), 'Неверное регулярное выражение')
+    .default(''),
+  limitExitCodes: z.array(z.number().int().min(1).max(255)).max(10).default([]),
+};
+
 // Свой CLI: команда и аргументы с подстановками {model}, {effort}, {cwd}; промпт приходит на stdin, ответ — stdout
 export const customAgentSchema = z.object({
   // Имя для журнала, уведомлений и очереди; без него агент зовётся командой
   name: z.string().trim().max(40).nullable().default(null),
   command: z.string().trim().min(1),
   args: z.array(z.string()),
+  ...customLimitFields,
 });
 export type CustomAgent = z.infer<typeof customAgentSchema>;
 

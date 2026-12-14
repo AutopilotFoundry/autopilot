@@ -129,6 +129,9 @@ export interface CustomAgentPreset {
   id: string;
   name: string;
   command: string;
+  // Как CLI сообщает о лимите подписки: регулярное выражение по выводу и коды выхода
+  limitPattern: string;
+  limitExitCodes: number[];
   args: string[];
 }
 

@@ -5,7 +5,12 @@ import { useEffect, useState } from 'react';
 
 import type { AppSettings, CustomAgentPreset } from '@shared/api';
 
-import { AGENT_TEXT, probeText, useCommandProbe } from '../components/config-editors';
+import {
+  AGENT_TEXT,
+  CustomLimitFields,
+  probeText,
+  useCommandProbe,
+} from '../components/config-editors';
 import { ScreenHeader } from '../components/shell';
 import { TelegramSection } from '../components/telegram-settings';
 import { Banner, Button, Field, IconButton, Input, Kbd, Switch } from '../components/ui';
@@ -405,6 +410,8 @@ function CustomAgentsLibrary({
               name: `Агент ${agents.length + 1}`,
               command: '',
               args: ['{model}'],
+              limitPattern: '',
+              limitExitCodes: [],
             },
           ])
         }>
@@ -459,6 +466,9 @@ function CustomAgentRow({
           onChange={event => onChange({ args: event.target.value.split(/\s+/).filter(Boolean) })}
         />
       </Field>
+      <div className="col-span-3">
+        <CustomLimitFields id={`preset-${agent.id}`} value={agent} onChange={onChange} />
+      </div>
       <IconButton
         icon={Trash2}
         label={`Убрать агента ${agent.name}`}
