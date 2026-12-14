@@ -21,6 +21,7 @@ import type {
 } from './loop';
 import type { Check, ProjectConfig, ReviewScopeKind } from './project-config';
 import type { ProjectReport, ReportRange } from './report';
+import type { ThemeId } from './themes';
 
 export interface ProjectSummary {
   id: string;
@@ -128,7 +129,7 @@ export interface AppSettings {
   notifyRunReport: boolean;
   keepRunningInTray: boolean;
   // autopilot — фирменная тёмная тема с огненным акцентом знака
-  theme: 'emerald' | 'system' | 'light' | 'dark' | 'autopilot';
+  theme: ThemeId;
   digest: DigestSettings;
   // Задан ли токен Telegram бота; сам токен в окно не отдаётся
   telegramTokenSet: boolean;

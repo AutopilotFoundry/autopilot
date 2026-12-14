@@ -4,7 +4,8 @@
 /* Мир «самописца»: корпус прибора графитовый, лента — бумага с сеткой часов, чернила кодируют состояния.
    Словарь состояний один на всё приложение: готово, откат, починка, план, пусто, оборвано, идёт, лимит */
 
-:root {
+:root,
+[data-theme='light'] {
   color-scheme: light;
   --housing: #e4e4e1;
   --surface: #f2f2f0;
@@ -75,7 +76,8 @@
   }
 }
 
-:root[data-theme='dark'] {
+:root[data-theme='dark'],
+[data-theme='dark'] {
   color-scheme: dark;
   --housing: #141414;
   --surface: #1a1a19;
@@ -109,7 +111,8 @@
 
 /* Основная тема «Изумруд»: глубокий зелёный корпус и серебро текста. Изумрудный — акцент (выбор, главные кнопки,
    фокус); «готово» уходит в салатовый, а «план» в холодный сиреневый, чтобы состояния не сливались с акцентом */
-:root[data-theme='emerald'] {
+:root[data-theme='emerald'],
+[data-theme='emerald'] {
   color-scheme: dark;
   --housing: #08120d;
   --surface: #0d1a13;
@@ -144,7 +147,8 @@
 
 /* Огненная тема: тёплый графит корпуса и огонь знака вместо синих чернил. Оранжевый — только акцент
    (выбор, главные кнопки, фокус), чтобы не утомлять; «внимание» уходит в жёлтый, чтобы не спорить с акцентом */
-:root[data-theme='autopilot'] {
+:root[data-theme='autopilot'],
+[data-theme='autopilot'] {
   color-scheme: dark;
   --housing: #100e0d;
   --surface: #171412;
@@ -178,6 +182,234 @@
   --brand-to: #e0400a;
   --brand-glyph: #0a0a0d;
   --brand-letter: #ff8a2a;
+}
+
+/* Полночь: ночное небо и бирюза. Бирюза — акцент, «план» уходит в лавандовый */
+:root[data-theme='midnight'],
+[data-theme='midnight'] {
+  color-scheme: dark;
+  --housing: #070b16;
+  --surface: #0b1120;
+  --raised: #111a2e;
+  --sunken: #090e1b;
+  --paper: #0f1729;
+  --grid: #17223a;
+  --grid-strong: #1f2d4a;
+  --line: #172238;
+  --line-strong: #263655;
+  --text: #e2e8f5;
+  --text-2: #a5b1c9;
+  --text-3: #7884a0;
+  --ink: #2dd4bf;
+  --ink-soft: #0c3533;
+  --ink-text: #021412;
+  --ok: #7ee08f;
+  --ok-soft: #15301d;
+  --fail: #f26d6d;
+  --fail-soft: #3a1a1e;
+  --warn: #f0c35a;
+  --warn-soft: #332a12;
+  --plan: #b3a4f7;
+  --plan-soft: #241f45;
+  --idle: #76819a;
+  --idle-soft: #18203a;
+  --focus: #5eead4;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 14px rgb(0 0 0 / 0.3);
+  --shadow-pop: 0 2px 6px rgb(0 0 0 / 0.4), 0 18px 44px rgb(0 0 0 / 0.5);
+  --brand-from: #22d3ee;
+  --brand-to: #0e3a6b;
+  --brand-glyph: #e6f7ff;
+  --brand-letter: #5eead4;
+}
+
+/* Аметист: фиолетовые сумерки. Розово-сиреневый акцент; «план» становится голубым, чтобы не спорить с ним */
+:root[data-theme='amethyst'],
+[data-theme='amethyst'] {
+  color-scheme: dark;
+  --housing: #110b18;
+  --surface: #170f21;
+  --raised: #1f152c;
+  --sunken: #140d1c;
+  --paper: #1d1429;
+  --grid: #2a1e3a;
+  --grid-strong: #36284a;
+  --line: #281d36;
+  --line-strong: #3d2d52;
+  --text: #ece4f5;
+  --text-2: #b9a9cc;
+  --text-3: #8f7fa6;
+  --ink: #e879f9;
+  --ink-soft: #3b1442;
+  --ink-text: #1a0420;
+  --ok: #6fd49b;
+  --ok-soft: #163325;
+  --fail: #f7707e;
+  --fail-soft: #3d1820;
+  --warn: #f2c05a;
+  --warn-soft: #362b13;
+  --plan: #8ab4ff;
+  --plan-soft: #1b2642;
+  --idle: #8a7f99;
+  --idle-soft: #231b2e;
+  --focus: #f0abfc;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 14px rgb(0 0 0 / 0.3);
+  --shadow-pop: 0 2px 6px rgb(0 0 0 / 0.4), 0 18px 44px rgb(0 0 0 / 0.5);
+  --brand-from: #c084fc;
+  --brand-to: #4c1d95;
+  --brand-glyph: #faf5ff;
+  --brand-letter: #e879f9;
+}
+
+/* Терминал: чёрный экран и янтарный люминофор. Янтарь — акцент, «внимание» уходит в оранжевый */
+:root[data-theme='terminal'],
+[data-theme='terminal'] {
+  color-scheme: dark;
+  --housing: #050505;
+  --surface: #0a0a09;
+  --raised: #11110f;
+  --sunken: #080807;
+  --paper: #0e0d0a;
+  --grid: #1a1812;
+  --grid-strong: #24211a;
+  --line: #1a1916;
+  --line-strong: #2b2922;
+  --text: #f2e6c9;
+  --text-2: #b8ab8c;
+  --text-3: #857b66;
+  --ink: #ffb000;
+  --ink-soft: #3a2800;
+  --ink-text: #140c00;
+  --ok: #8bdc65;
+  --ok-soft: #1a3312;
+  --fail: #ff5f56;
+  --fail-soft: #3b1513;
+  --warn: #ff8a3d;
+  --warn-soft: #3a1f0e;
+  --plan: #9cb4ff;
+  --plan-soft: #1b2140;
+  --idle: #7d776a;
+  --idle-soft: #1a1915;
+  --focus: #ffc94d;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 14px rgb(0 0 0 / 0.3);
+  --shadow-pop: 0 2px 6px rgb(0 0 0 / 0.4), 0 18px 44px rgb(0 0 0 / 0.5);
+  --brand-from: #ffb000;
+  --brand-to: #7a3e00;
+  --brand-glyph: #120a00;
+  --brand-letter: #ffb000;
+}
+
+/* Пергамент: старая бумага и чернила. Бордовый — акцент, всё остальное тёплое и приглушённое */
+:root[data-theme='parchment'],
+[data-theme='parchment'] {
+  color-scheme: light;
+  --housing: #e8dcc2;
+  --surface: #f1e7d0;
+  --raised: #f8f1df;
+  --sunken: #e4d6b8;
+  --paper: #fbf3df;
+  --grid: #ecdfbf;
+  --grid-strong: #dccb9f;
+  --line: #d6c6a1;
+  --line-strong: #bba67a;
+  --text: #2b2116;
+  --text-2: #5a4a36;
+  --text-3: #6c5c46;
+  --ink: #8b2c2c;
+  --ink-soft: #f1d9d2;
+  --ink-text: #fff8ec;
+  --ok: #3f7d3a;
+  --ok-soft: #dde9cf;
+  --fail: #b23a2a;
+  --fail-soft: #f4d8cf;
+  --warn: #9c6a12;
+  --warn-soft: #f2e2c2;
+  --plan: #5a4b9c;
+  --plan-soft: #e4def2;
+  --idle: #8a7d6a;
+  --idle-soft: #e6dcc6;
+  --focus: #8b2c2c;
+  --shadow: 0 1px 2px rgb(30 30 40 / 0.06), 0 4px 14px rgb(30 30 40 / 0.07);
+  --shadow-pop: 0 2px 6px rgb(30 30 40 / 0.1), 0 16px 40px rgb(30 30 40 / 0.15);
+  --brand-from: #9b3a2a;
+  --brand-to: #4a1d12;
+  --brand-glyph: #f8f1df;
+  --brand-letter: #8b2c2c;
+}
+
+/* Сакура: утро и розовый цвет. Розовый — акцент, «готово» зелёное, как листья */
+:root[data-theme='sakura'],
+[data-theme='sakura'] {
+  color-scheme: light;
+  --housing: #f6e9ec;
+  --surface: #fbf2f4;
+  --raised: #fffafb;
+  --sunken: #f2e3e7;
+  --paper: #fff5f7;
+  --grid: #f6dfe5;
+  --grid-strong: #ecc6d0;
+  --line: #ecd8dd;
+  --line-strong: #d6b6bf;
+  --text: #2b1d22;
+  --text-2: #5f4950;
+  --text-3: #74606a;
+  --ink: #d6336c;
+  --ink-soft: #fbe1ea;
+  --ink-text: #ffffff;
+  --ok: #2f8f5b;
+  --ok-soft: #dcf1e3;
+  --fail: #c23b2b;
+  --fail-soft: #f8e1dc;
+  --warn: #b06d12;
+  --warn-soft: #f8ecd8;
+  --plan: #6d5bd0;
+  --plan-soft: #e9e4fa;
+  --idle: #8f8488;
+  --idle-soft: #efe5e8;
+  --focus: #d6336c;
+  --shadow: 0 1px 2px rgb(30 30 40 / 0.06), 0 4px 14px rgb(30 30 40 / 0.07);
+  --shadow-pop: 0 2px 6px rgb(30 30 40 / 0.1), 0 16px 40px rgb(30 30 40 / 0.15);
+  --brand-from: #f08aae;
+  --brand-to: #c2255c;
+  --brand-glyph: #ffffff;
+  --brand-letter: #d6336c;
+}
+
+/* Ледник: холодный свет и лёд. Глубокий бирюзовый — акцент, корпус голубовато-серый */
+:root[data-theme='glacier'],
+[data-theme='glacier'] {
+  color-scheme: light;
+  --housing: #e3eaef;
+  --surface: #eef3f6;
+  --raised: #f9fbfc;
+  --sunken: #e2e9ee;
+  --paper: #f4f8fa;
+  --grid: #e0e9ef;
+  --grid-strong: #c9d6df;
+  --line: #d3dde4;
+  --line-strong: #b3c2cd;
+  --text: #17232b;
+  --text-2: #46555f;
+  --text-3: #5d6c77;
+  --ink: #0e7490;
+  --ink-soft: #d5eef4;
+  --ink-text: #ffffff;
+  --ok: #1f8a57;
+  --ok-soft: #dcf1e5;
+  --fail: #c23b2b;
+  --fail-soft: #f8e1dc;
+  --warn: #a86a0c;
+  --warn-soft: #f6ebd5;
+  --plan: #5b55c9;
+  --plan-soft: #e6e5f8;
+  --idle: #85929b;
+  --idle-soft: #e4eaee;
+  --focus: #0e7490;
+  --shadow: 0 1px 2px rgb(30 30 40 / 0.06), 0 4px 14px rgb(30 30 40 / 0.07);
+  --shadow-pop: 0 2px 6px rgb(30 30 40 / 0.1), 0 16px 40px rgb(30 30 40 / 0.15);
+  --brand-from: #38bdf8;
+  --brand-to: #0c4a6e;
+  --brand-glyph: #f0f9ff;
+  --brand-letter: #0e7490;
 }
 
 @theme inline {

@@ -2,6 +2,9 @@ import { z } from 'zod';
 
 import type { AppSettings } from '@shared/api';
 import { customLimitFields } from '@shared/project-config';
+import { THEMES } from '@shared/themes';
+
+const THEME_IDS_TUPLE = [THEMES[0].id, ...THEMES.slice(1).map(theme => theme.id)] as const;
 
 export const TELEGRAM_ITERATION_EVENTS = ['all', 'failures', 'off'] as const;
 const CHAT_ID = /^-?\d{1,20}$/;
@@ -15,7 +18,7 @@ export const appSettingsSchema = z.object({
   notifyOnStop: z.boolean(),
   notifyRunReport: z.boolean(),
   keepRunningInTray: z.boolean(),
-  theme: z.enum(['emerald', 'system', 'light', 'dark', 'autopilot']),
+  theme: z.enum(THEME_IDS_TUPLE),
   digest: z.object({
     enabled: z.boolean(),
     time: timeSchema,

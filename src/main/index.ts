@@ -13,6 +13,7 @@ import 'reflect-metadata';
 
 import type { AppSettings, EnvironmentInfo } from '@shared/api';
 import { API_INVOKE_CHANNEL, LOOP_EVENT_CHANNEL } from '@shared/ipc';
+import { themeScheme } from '@shared/themes';
 
 import { createApp } from './app';
 import type { AutopilotApp } from './app';
@@ -321,7 +322,7 @@ function fatal(error: unknown): void {
   app.exit(1);
 }
 
-// Изумрудная и огненная темы тёмные: системные элементы окна (полосы прокрутки, меню) рисуются в тёмном
+// Системные элементы окна (полосы прокрутки, меню) рисуются в схеме темы: тёмной, светлой или как в системе
 function nativeThemeOf(theme: AppSettings['theme']): 'system' | 'light' | 'dark' {
-  return theme === 'autopilot' || theme === 'emerald' ? 'dark' : theme;
+  return themeScheme(theme);
 }
