@@ -91,7 +91,8 @@ export const ITERATION_OUTCOMES = [
 ] as const;
 export type IterationOutcome = (typeof ITERATION_OUTCOMES)[number];
 
-export type IterationKind = 'task' | 'plan' | 'review';
+// acceptance — приёмка сданной возможности независимым приёмщиком
+export type IterationKind = 'task' | 'plan' | 'review' | 'acceptance';
 
 export interface IterationCommit {
   repo: string;

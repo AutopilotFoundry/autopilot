@@ -237,7 +237,7 @@ export class CodeReviewService {
   }
 
   // Ревьюер не пишет код: коммиты уходят в ветку -failed-N-review, правки — в stash, бэклог возвращается
-  private async undoReviewerEdits(
+  public async undoReviewerEdits(
     context: RunContext,
     heads: RepoHead[],
     backlogBefore: string,
@@ -264,7 +264,7 @@ export class CodeReviewService {
   }
 
   // Находки встают перед первой задачей бэклога в порядке важности: цикл исправит их первыми
-  private async prependTasks(
+  public async prependTasks(
     context: RunContext,
     tasks: { title: string; body: string; tags: string[] }[],
   ): Promise<void> {
@@ -283,7 +283,7 @@ export class CodeReviewService {
     context.publishFiles(['backlog']);
   }
 
-  private async captureHeads(project: Project): Promise<RepoHead[]> {
+  public async captureHeads(project: Project): Promise<RepoHead[]> {
     return Promise.all(
       project.config.repos.map(async repo => {
         const dir = project.repoDir(repo);

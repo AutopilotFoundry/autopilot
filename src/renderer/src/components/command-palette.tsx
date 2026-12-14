@@ -6,12 +6,15 @@ import { useMemo, useState } from 'react';
 import type { ProjectSummary } from '@shared/api';
 
 import { call } from '../lib/api';
+import { PROJECT_SETTINGS_SECTIONS, PROJECT_SETTINGS_TABS } from '../lib/settings-index';
 
 interface Command {
   id: string;
   label: string;
   group: string;
   hint?: string;
+  // Слова для поиска, которых не видно в строке: описание настройки, названия полей
+  keywords?: string;
   run: () => void;
 }
 
@@ -81,6 +84,22 @@ export function CommandPalette({
           run: () => void navigate({ to: '/projects/$projectId/settings', params: { projectId } }),
         },
       );
+      for (const section of PROJECT_SETTINGS_SECTIONS) {
+        const tab = PROJECT_SETTINGS_TABS.find(item => item.id === section.tab)?.title ?? '';
+        list.push({
+          id: `setting-${section.id}`,
+          group: 'Настройки проекта',
+          label: section.title,
+          hint: `${tab} · ${section.about}`,
+          keywords: section.keywords,
+          run: () =>
+            void navigate({
+              to: '/projects/$projectId/settings',
+              params: { projectId },
+              search: { tab: section.tab, section: section.id },
+            }),
+        });
+      }
       if (stopped)
         list.push({
           id: 'plan',
@@ -147,9 +166,16 @@ export function CommandPalette({
   const needle = query.trim().toLowerCase();
   const shown = needle
     ? commands.filter(command =>
-        `${command.label} ${command.group} ${command.hint ?? ''}`.toLowerCase().includes(needle),
+        needle
+          .split(/\s+/)
+          .every(word =>
+            `${command.label} ${command.group} ${command.hint ?? ''} ${command.keywords ?? ''}`
+              .toLowerCase()
+              .includes(word),
+          ),
       )
-    : commands;
+    : // Без запроса разделы настроек не показываются: их много, они нужны поиском
+      commands.filter(command => !command.id.startsWith('setting-'));
   const selected = Math.min(active, Math.max(shown.length - 1, 0));
 
   const execute = (command: Command | undefined): void => {
@@ -191,7 +217,7 @@ export function CommandPalette({
                   execute(shown[selected]);
                 }
               }}
-              placeholder="Проект, экран или действие"
+              placeholder="Проект, экран, действие или настройка"
               aria-label="Команда"
               className="h-12 flex-1 bg-transparent text-[14.5px] placeholder:text-text-3 focus:outline-none"
             />

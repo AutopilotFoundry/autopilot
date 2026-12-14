@@ -126,6 +126,43 @@ export class ClaudeRunner implements AgentRunnerPort {
     return { text: parsed.data.result.trim(), costUsd: parsed.data.total_cost_usd ?? null };
   }
 
+  // Видит ли headless сессия расширение Claude in Chrome: короткий ход дешёвой модели с одним вызовом инструмента
+  // вкладок. Сессии цикла запускаются так же, поэтому ответ верен и для них
+  public async checkBrowser(cwd: string): Promise<{ connected: boolean; detail: string }> {
+    const result = await this.processes.run(
+      this.binary(),
+      [
+        '-p',
+        '--model',
+        'haiku',
+        '--effort',
+        'low',
+        '--chrome',
+        '--output-format',
+        'json',
+        '--max-budget-usd',
+        '0.1',
+        '--allowedTools',
+        'mcp__claude-in-chrome__tabs_context_mcp',
+      ],
+      {
+        cwd,
+        input:
+          'Вызови mcp__claude-in-chrome__tabs_context_mcp один раз. Если вызов удался, ответь ровно CONNECTED. Иначе ответь ERROR: и дословный текст ошибки инструмента.',
+        timeoutMs: 120_000,
+      },
+    );
+    if (result.timedOut) return { connected: false, detail: 'Claude не ответил за 2 минуты' };
+    const parsed = completionSchema.safeParse(parseJson(result.output));
+    const text = parsed.success ? parsed.data.result.trim() : result.output.trim();
+    if (parsed.success && !parsed.data.is_error && /^CONNECTED\b/.test(text))
+      return {
+        connected: true,
+        detail: 'Расширение на связи: сессии цикла смогут открыть браузер',
+      };
+    return { connected: false, detail: text.replace(/^ERROR:\s*/, '') || 'Claude не ответил' };
+  }
+
   public async version(): Promise<string | null> {
     const result = await this.processes.run(this.binary(), ['--version'], {
       cwd: process.cwd(),

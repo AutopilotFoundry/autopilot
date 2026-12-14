@@ -311,6 +311,8 @@ export interface ApiContract {
   'app.environment': { input: null; output: EnvironmentInfo };
   // Запускается ли команда своего агента: версия или null
   'app.probeAgent': { input: { command: string }; output: { version: string | null } };
+  // Видит ли Claude Code расширение Claude in Chrome из фоновой сессии, как в цикле
+  'app.checkBrowser': { input: null; output: { connected: boolean; detail: string } };
   'app.pickFolder': { input: { title: string }; output: string | null };
   'app.openPath': { input: { path: string }; output: null };
 }

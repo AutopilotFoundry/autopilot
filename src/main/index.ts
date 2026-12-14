@@ -233,6 +233,9 @@ function desktopActions(autopilot: AutopilotApp) {
     probeAgent(command: string): Promise<string | null> {
       return autopilot.loop.agents.probe(command);
     },
+    checkBrowser(): Promise<{ connected: boolean; detail: string }> {
+      return autopilot.loop.agents.claude.checkBrowser(app.getPath('userData'));
+    },
     async environment(): Promise<EnvironmentInfo> {
       const { agents } = autopilot.loop;
       const presets = autopilot.settings.get().customAgents;

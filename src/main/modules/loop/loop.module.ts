@@ -9,6 +9,7 @@ import type { IterationModule } from '../iteration';
 import type { ProjectModule } from '../project';
 import type { SettingsRepository } from '../settings';
 
+import { AcceptanceService } from './application/acceptance.service';
 import { AgentCompletionService } from './application/agent-completion.service';
 import { AgentSessionService } from './application/agent-session.service';
 import { CodeReviewService } from './application/code-review.service';
@@ -19,6 +20,7 @@ import { ProtectedPathsGuard } from './application/protected-paths.guard';
 import { ReviewService } from './application/review.service';
 import { RollbackService } from './application/rollback.service';
 import { VerificationService } from './application/verification.service';
+import { AcceptancePolicy } from './domain/polices/acceptance.policy';
 import { AgentProfilePolicy } from './domain/polices/agent-profile.policy';
 import { BacklogArchivePolicy } from './domain/polices/backlog-archive.policy';
 import { BacklogReviewPolicy } from './domain/polices/backlog-review.policy';
@@ -82,6 +84,14 @@ export function createLoopModule(deps: LoopModuleDeps) {
     rollback,
     policy: new CodeReviewPolicy(),
   });
+  const acceptance = new AcceptanceService({
+    iterations: deps.iterations.repository,
+    files: deps.projects.files,
+    sessions,
+    review: codeReview,
+    reviewers: new CodeReviewPolicy(),
+    policy: new AcceptancePolicy(),
+  });
   const iterationRunner = new IterationRunner({
     iterations: deps.iterations.repository,
     files: deps.projects.files,
@@ -119,6 +129,7 @@ export function createLoopModule(deps: LoopModuleDeps) {
       verification,
       iterationRunner,
       codeReview,
+      acceptance,
       journal: new RunJournalRepository(deps.dataSource),
       foreignLoops: new ProcessForeignLoopDetector(deps.processes),
       branches,

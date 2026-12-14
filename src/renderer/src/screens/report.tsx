@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { Check, Copy, GitBranch, GitCommitHorizontal, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 
+import { parseBacklog } from '@shared/backlog';
 import type { ProjectReport, ReportRange } from '@shared/report';
 
 import { MarkdownText } from '../components/markdown-text';
@@ -102,6 +103,10 @@ export function ReportScreen() {
 }
 
 function ReportBody({ report }: { report: ProjectReport }) {
+  // blocked.md — задачи "- [!]": название и причина, как у сделанных
+  const blockedTasks = parseBacklog(report.blocked).map(task =>
+    [task.title, task.body].filter(Boolean).join(' — '),
+  );
   if (report.iterations === 0) {
     return (
       <div className="rounded-lg border border-dashed border-line px-6 py-10 text-center">
@@ -137,7 +142,7 @@ function ReportBody({ report }: { report: ProjectReport }) {
           value={String(report.outcomes['backlog-updated'])}
           mark={<OutcomeMark outcome="backlog-updated" size={10} />}
         />
-        <Readout label="агент работал" value={duration(report.workMs)} />
+        <Readout label="в работе" value={duration(report.workMs)} />
         {report.costUsd > 0 ? <Readout label="расход" value={usd(report.costUsd)} /> : null}
       </Readouts>
 
@@ -169,18 +174,11 @@ function ReportBody({ report }: { report: ProjectReport }) {
             {report.doneTasks.length === 0 ? (
               <p className="text-[13px] text-text-3">Задач с коммитами нет</p>
             ) : (
-              <ul className="flex flex-col gap-1.5">
-                {report.doneTasks.map((task, index) => (
-                  <li
-                    key={`${task}-${index}`}
-                    className="flex gap-2.5 text-[13.5px] leading-relaxed">
-                    <span className="mt-1.5">
-                      <OutcomeMark outcome="committed" size={10} />
-                    </span>
-                    {task}
-                  </li>
-                ))}
-              </ul>
+              <Collapsible
+                items={report.doneTasks}
+                limit={12}
+                render={(task, index) => <DoneTask key={`${task}-${index}`} task={task} />}
+              />
             )}
           </section>
           <section aria-labelledby="commits-title">
@@ -223,14 +221,27 @@ function ReportBody({ report }: { report: ProjectReport }) {
               <SectionTitle>
                 <span id="branches-title">Ветки на проверку</span>
               </SectionTitle>
-              <ul className="flex flex-col gap-1">
-                {report.branches.map(branch => (
-                  <BranchRow key={branch} branch={branch} />
-                ))}
-              </ul>
+              <Collapsible
+                items={[...report.branches].reverse()}
+                limit={5}
+                render={branch => <BranchRow key={branch} branch={branch} />}
+              />
             </section>
           ) : null}
-          <MemorySection id="blocked" title="Заблокировано" text={report.blocked} />
+          {blockedTasks.length > 0 ? (
+            <section aria-labelledby="blocked-title">
+              <SectionTitle>
+                <span id="blocked-title">Заблокировано</span>
+              </SectionTitle>
+              <Collapsible
+                items={blockedTasks}
+                limit={6}
+                render={(task, index) => (
+                  <DoneTask key={`${task}-${index}`} task={task} outcome="rolled-back" />
+                )}
+              />
+            </section>
+          ) : null}
           <MemorySection id="decisions" title="Решения агента" text={report.decisions} />
           <MemorySection id="analysis" title="Разборы" text={report.analysis} />
           <section aria-labelledby="next-title">
@@ -244,6 +255,70 @@ function ReportBody({ report }: { report: ProjectReport }) {
           </section>
         </div>
       </div>
+    </>
+  );
+}
+
+// Задача бэклога в отчёте: название до « — » крупно, остальное (DoD, файлы, репозитории) раскрывается по клику
+function DoneTask({
+  task,
+  outcome = 'committed',
+}: {
+  task: string;
+  outcome?: 'committed' | 'rolled-back';
+}) {
+  const [open, setOpen] = useState(false);
+  const cut = task.search(/ — |\. |: | \(/);
+  const title = (cut > 0 ? task.slice(0, cut) : task).replaceAll('`', '');
+  const details = cut > 0 ? task.slice(cut).replace(/^( — |\. |: )/, '') : '';
+  return (
+    <li className="flex gap-2.5 text-[13.5px] leading-snug">
+      <span className="mt-1">
+        <OutcomeMark outcome={outcome} size={10} />
+      </span>
+      <div className="min-w-0">
+        {details ? (
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            className="text-left hover:text-ink">
+            {title}
+          </button>
+        ) : (
+          <span>{title}</span>
+        )}
+        {open ? (
+          <p className="mt-1 text-[12.5px] leading-relaxed break-words text-text-3">{details}</p>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+// Длинный список показывает первые limit строк и кнопку «ещё»
+function Collapsible<T>({
+  items,
+  limit,
+  render,
+}: {
+  items: T[];
+  limit: number;
+  render: (item: T, index: number) => React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const shown = open ? items : items.slice(0, limit);
+  return (
+    <>
+      <ul className="flex flex-col gap-2">{shown.map(render)}</ul>
+      {items.length > limit ? (
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          className="mt-2 self-start text-[12.5px] text-ink hover:underline">
+          {open ? 'Свернуть' : `Ещё ${items.length - limit}`}
+        </button>
+      ) : null}
     </>
   );
 }

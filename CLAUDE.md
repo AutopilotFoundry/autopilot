@@ -135,6 +135,18 @@ bin/autopilot.mjs      # CLI: list, status, start, stop [--now|--revert], note [
   у каждого своя модель ревью (`review.models`, иначе профиль «Планирование»). Ревьюер пишет JSON находок в logs, его
   правки откатываются, находки не ниже `minSeverity` встают задачами `[review]` в начало бэклога; отметка двигается
   после разборчивого отчёта. Неудачей цикла ревью не считается.
+- Ход работы (`config.workflow`): `delivery` iterative или complete — во втором `workflowAddendum` требует довести
+  возможность во всех слоях `layers` с наполнением `content` (none, sample, full) и ставить недоделанное следующими
+  задачами. `newTasks: human` — агент задач не заводит, а `LoopEngine` завершает запуск на пустом бэклоге.
+  Приёмка (`workflow.acceptance`, только в complete): агент сдаёт возможность файлом `.autopilot/handoff.json`,
+  `AcceptanceService` сразу после итерации запускает итерацию вида `acceptance` у очереди ревьюеров (с браузером,
+  если `browser.mode` не never); приёмщик сверяет слои, `aspects` и `criteria` проекта и пишет вердикт в logs;
+  правки откатываются, недостающее встаёт задачами `[acceptance]` с названием возможности в начало бэклога.
+- Браузер (`config.browser.mode`): tagged — по меткам, always — задачам и починкам, never — никому. Ответ инструмента
+  «extension is not connected» даёт одно предупреждение и уведомление за запуск; `app.checkBrowser` проверяет связь
+  короткой сессией haiku с `--chrome`.
+- Настройки проекта разбиты на вкладки; разделы, вкладки и слова для поиска лежат в `renderer/src/lib/settings-index.ts`,
+  по ним ищут поле экрана и командная палитра.
 - Документация (`config.docs`: `scope` auto или listed, `files`, `optimize`, `everyIterations`, по умолчанию 10):
   раз в N итераций промпт получает `docsUpkeepAddendum`. Смена агента добавляет его файл (`withAgentDocs`).
 

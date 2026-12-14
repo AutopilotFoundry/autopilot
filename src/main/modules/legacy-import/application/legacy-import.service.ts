@@ -3,12 +3,14 @@ import { dirname, join, relative, resolve } from 'node:path';
 import type { LegacyImportPreview } from '@shared/api';
 import type { IterationRecord, LoopFileKey } from '@shared/loop';
 import {
+  DEFAULT_BROWSER,
   DEFAULT_CODE_REVIEW,
   DEFAULT_DOCS,
   DEFAULT_LOOP_SETTINGS,
   DEFAULT_MEMORY,
   DEFAULT_MODELS,
   DEFAULT_TAG_RULES,
+  DEFAULT_WORKFLOW,
   TASK_FOCUS_KINDS,
 } from '@shared/project-config';
 import type { Check, ProjectConfig, RepoConfig } from '@shared/project-config';
@@ -136,6 +138,8 @@ export class LegacyImportService {
       protectedPaths: [],
       memory: DEFAULT_MEMORY,
       review: DEFAULT_CODE_REVIEW,
+      workflow: DEFAULT_WORKFLOW,
+      browser: DEFAULT_BROWSER,
       docs: DEFAULT_DOCS,
       focus: [...TASK_FOCUS_KINDS],
       variables: {},

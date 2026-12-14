@@ -40,6 +40,7 @@ export interface DesktopActions {
   openPath(path: string): Promise<void>;
   environment(): Promise<EnvironmentInfo>;
   probeAgent(command: string): Promise<string | null>;
+  checkBrowser(): Promise<{ connected: boolean; detail: string }>;
   applyTheme(theme: AppSettings['theme']): void;
   toggleMini(): void;
   openDataFolder(): Promise<void>;
@@ -435,6 +436,7 @@ export class ApiRouter {
           z.object({ command: z.string().trim().min(1).max(500) }).parse(input).command,
         ),
       }),
+      'app.checkBrowser': async () => desktop.checkBrowser(),
       'app.setTelegramToken': async (input: unknown) =>
         settings.setTelegramToken(
           z.object({ token: z.string().trim().min(20).max(200).nullable() }).parse(input).token,

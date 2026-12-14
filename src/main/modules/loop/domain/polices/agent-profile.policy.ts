@@ -17,7 +17,8 @@ export interface AgentProfile {
   tags: string[];
 }
 
-// Выбор модели и инструментов сессии: планирование, когда открытых задач нет; метки задачи меняют профиль и браузер
+// Выбор модели и инструментов сессии: планирование, когда открытых задач нет; метки задачи меняют профиль и браузер.
+// Браузер решает режим проекта: tagged — по меткам, always — задачам и починкам, never — никогда
 export class AgentProfilePolicy {
   public select(config: ProjectConfig, backlog: string, requested: SessionMode): AgentProfile {
     const open = firstOpenTask(backlog);
@@ -31,10 +32,11 @@ export class AgentProfilePolicy {
       for (const rule of config.tagRules) {
         if (!tags.includes(rule.tag)) continue;
         if (rule.profile) profile = rule.profile;
-        if (rule.chrome) chrome = true;
+        if (rule.chrome && config.browser.mode === 'tagged') chrome = true;
         for (const item of rule.models) tagModels.set(item.agent, item);
       }
     }
+    if (config.browser.mode === 'always' && (mode === 'task' || mode === 'fix')) chrome = true;
     const models = [...tagModels.values()];
     const { model, effort } = sessionModel(primaryAgent(config), profile, models);
     return {

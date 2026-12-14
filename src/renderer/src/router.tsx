@@ -11,6 +11,7 @@ import { LOOP_FILE_KEYS } from '@shared/loop';
 import { reportRangeSchema } from '@shared/report';
 
 import { Shell } from './components/shell';
+import { PROJECT_SETTINGS_TAB_IDS } from './lib/settings-index';
 import { useTheme } from './lib/use-theme';
 import { AnalyticsScreen } from './screens/analytics';
 import { AppSettingsScreen } from './screens/app-settings';
@@ -109,7 +110,10 @@ export const projectSettingsRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: '/settings',
   component: ProjectSettingsScreen,
-  validateSearch: z.object({ mode: z.enum(['advanced']).optional() }),
+  validateSearch: z.object({
+    tab: z.enum(PROJECT_SETTINGS_TAB_IDS).optional(),
+    section: z.string().optional(),
+  }),
 });
 
 const routeTree = rootRoute.addChildren([
