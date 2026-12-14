@@ -35,6 +35,7 @@ const TABS = [
   { to: '/projects/$projectId/report', label: 'Отчёт', exact: false },
   { to: '/projects/$projectId/analytics', label: 'Аналитика', exact: false },
   { to: '/projects/$projectId/backlog', label: 'Бэклог', exact: false },
+  { to: '/projects/$projectId/chat', label: 'Обсуждение', exact: false },
   { to: '/projects/$projectId/files', label: 'Файлы и промпты', exact: false },
   { to: '/projects/$projectId/settings', label: 'Настройки', exact: false },
 ] as const;
