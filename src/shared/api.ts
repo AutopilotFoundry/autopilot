@@ -118,7 +118,8 @@ export interface AppSettings {
   // В конце запуска — уведомление с короткой сводкой (без модели, бесплатно)
   notifyRunReport: boolean;
   keepRunningInTray: boolean;
-  theme: 'system' | 'light' | 'dark';
+  // autopilot — фирменная тёмная тема с огненным акцентом знака
+  theme: 'system' | 'light' | 'dark' | 'autopilot';
   digest: DigestSettings;
   // Задан ли токен Telegram бота; сам токен в окно не отдаётся
   telegramTokenSet: boolean;

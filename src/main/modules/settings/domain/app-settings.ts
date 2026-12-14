@@ -15,7 +15,7 @@ export const appSettingsSchema = z.object({
   notifyOnStop: z.boolean(),
   notifyRunReport: z.boolean(),
   keepRunningInTray: z.boolean(),
-  theme: z.enum(['system', 'light', 'dark']),
+  theme: z.enum(['system', 'light', 'dark', 'autopilot']),
   digest: z.object({
     enabled: z.boolean(),
     time: timeSchema,

@@ -21,6 +21,7 @@ const THEMES: { theme: AppSettings['theme']; label: string }[] = [
   { theme: 'system', label: 'Как в системе' },
   { theme: 'light', label: 'Светлая' },
   { theme: 'dark', label: 'Тёмная' },
+  { theme: 'autopilot', label: 'Autopilot' },
 ];
 
 export function AppSettingsScreen() {

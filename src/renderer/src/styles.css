@@ -102,6 +102,40 @@
   --shadow-pop: 0 2px 6px rgb(0 0 0 / 0.35), 0 18px 44px rgb(0 0 0 / 0.45);
 }
 
+/* Фирменная тема: тёплый графит корпуса и огонь знака вместо синих чернил. Оранжевый — только акцент
+   (выбор, главные кнопки, фокус), чтобы не утомлять; «внимание» уходит в жёлтый, чтобы не спорить с акцентом */
+:root[data-theme='autopilot'] {
+  color-scheme: dark;
+  --housing: #100e0d;
+  --surface: #171412;
+  --raised: #1f1b18;
+  --sunken: #131110;
+  --paper: #221d18;
+  --grid: #2f2821;
+  --grid-strong: #3d342a;
+  --line: #2d2723;
+  --line-strong: #43392f;
+  --text: #ede7e0;
+  --text-2: #b7ada3;
+  --text-3: #8f857b;
+  --ink: #ff8a2a;
+  --ink-soft: #3a2414;
+  --ink-text: #140b04;
+  --ok: #5cc48c;
+  --ok-soft: #16301f;
+  --fail: #f0604c;
+  --fail-soft: #3b1a15;
+  --warn: #e6c34d;
+  --warn-soft: #342c12;
+  --plan: #c39af0;
+  --plan-soft: #2c2238;
+  --idle: #857b72;
+  --idle-soft: #262220;
+  --focus: #ffa252;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 14px rgb(0 0 0 / 0.3);
+  --shadow-pop: 0 2px 6px rgb(0 0 0 / 0.4), 0 18px 44px rgb(0 0 0 / 0.5);
+}
+
 @theme inline {
   --font-sans: 'Golos Text', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', monospace;
