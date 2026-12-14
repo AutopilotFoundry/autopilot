@@ -157,6 +157,9 @@ const VIEWS: Record<string, SectionView> = {
   },
 };
 
+// Раздел считается текущим, когда его верх ближе этого к шапке с вкладками
+const ACTIVE_OFFSET = 48;
+
 const NAV_PANE: PaneOptions = { initial: 200, min: 170, max: 360 };
 
 export function ProjectSettingsScreen() {
@@ -222,8 +225,10 @@ export function ProjectSettingsScreen() {
   };
 
   return (
-    <div id="project-settings-top" className="mx-auto flex max-w-[1200px] flex-col px-8 py-6">
-      <div className="sticky top-0 z-10 -mx-8 mb-6 flex flex-col gap-3 border-b border-line bg-surface/95 px-8 pt-1 pb-0 backdrop-blur">
+    <div id="project-settings-top" className="mx-auto flex max-w-[1200px] flex-col px-8 pb-6">
+      <div
+        id="project-settings-header"
+        className="sticky top-0 z-30 -mx-8 mb-6 flex flex-col gap-3 border-b border-line bg-surface px-8 pt-4 pb-0">
         <div className="flex items-center gap-3">
           <div className="relative w-[min(420px,100%)]">
             <Search
@@ -247,7 +252,10 @@ export function ProjectSettingsScreen() {
             </p>
           ) : null}
         </div>
-        <div role="tablist" aria-label="Группы настроек" className="flex gap-1 overflow-x-auto">
+        <div
+          role="tablist"
+          aria-label="Группы настроек"
+          className="flex gap-1 overflow-x-auto [scrollbar-width:none]">
           {PROJECT_SETTINGS_TABS.map(item => (
             <button
               key={item.id}
@@ -255,7 +263,7 @@ export function ProjectSettingsScreen() {
               role="tab"
               aria-selected={!searching && tab === item.id}
               onClick={() => openTab(item.id)}
-              className="-mb-px shrink-0 border-b-2 border-transparent px-3 py-2 text-[13.5px] whitespace-nowrap text-text-2 transition-colors hover:text-text aria-selected:border-ink aria-selected:font-medium aria-selected:text-text">
+              className="-mb-px shrink-0 rounded-t-md border-b-2 border-transparent px-3 py-2 outline-none focus-visible:bg-raised text-[13.5px] whitespace-nowrap text-text-2 transition-colors hover:text-text aria-selected:border-ink aria-selected:font-medium aria-selected:text-text">
               {item.title}
             </button>
           ))}
@@ -454,28 +462,37 @@ function configIssue(config: ProjectConfig): string | null {
   return `Не сохранится: ${path ? `${path} — ` : ''}${message}`;
 }
 
-// Раздел, который сейчас читают: верхний из видимых в окне. Меню подсвечивает его, чтобы длинный экран не терялся
+// Раздел, который сейчас читают: последний, чей верх уже дошёл до шапки с вкладками. Считается на каждом кадре
+// прокрутки, чтобы подсветка в меню не отставала от экрана
 function useActiveSection(ids: string[]): string | null {
   const [active, setActive] = useState<string | null>(null);
   const key = ids.join(',');
   useEffect(() => {
-    const visible = new Map<string, number>();
-    const observer = new IntersectionObserver(
-      entries => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) visible.set(entry.target.id, entry.boundingClientRect.top);
-          else visible.delete(entry.target.id);
-        }
-        const top = [...visible.entries()].sort((a, b) => a[1] - b[1])[0];
-        if (top) setActive(top[0].replace(/^settings-/, ''));
-      },
-      { rootMargin: '0px 0px -55% 0px' },
-    );
-    for (const id of key.split(',').filter(Boolean)) {
-      const element = document.getElementById(id);
-      if (element) observer.observe(element);
-    }
-    return () => observer.disconnect();
+    const list = key.split(',').filter(Boolean);
+    let frame = 0;
+    const measure = (): void => {
+      frame = 0;
+      const header = document.getElementById('project-settings-header');
+      const line = (header?.getBoundingClientRect().bottom ?? 0) + ACTIVE_OFFSET;
+      let current = list[0] ?? null;
+      for (const id of list) {
+        const element = document.getElementById(id);
+        if (element && element.getBoundingClientRect().top <= line) current = id;
+      }
+      setActive(current ? current.replace(/^settings-/, '') : null);
+    };
+    const schedule = (): void => {
+      if (frame === 0) frame = requestAnimationFrame(measure);
+    };
+    measure();
+    // Прокручивается не окно, а панель экрана: слушаем прокрутку любого предка в фазе перехвата
+    document.addEventListener('scroll', schedule, true);
+    window.addEventListener('resize', schedule);
+    return () => {
+      if (frame !== 0) cancelAnimationFrame(frame);
+      document.removeEventListener('scroll', schedule, true);
+      window.removeEventListener('resize', schedule);
+    };
   }, [key]);
   return active;
 }
