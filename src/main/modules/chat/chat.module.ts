@@ -5,7 +5,10 @@ import type { LoopModule } from '../loop';
 import { LimitPolicy } from '../loop';
 import type { ProjectModule } from '../project';
 
+import { AssistService } from './application/assist.service';
 import { ChatService } from './application/chat.service';
+import { ReadOnlyAgent } from './application/read-only-agent';
+import { AssistPolicy } from './domain/assist.policy';
 import { ChatPromptPolicy } from './domain/chat-prompt.policy';
 import { ChatProposalPolicy } from './domain/chat-proposal.policy';
 import { ChatStore } from './infrastructure/chat-store';
@@ -19,12 +22,12 @@ export interface ChatModuleDeps {
 }
 
 export function createChatModule(deps: ChatModuleDeps) {
+  const reader = new ReadOnlyAgent(deps.loop.agents, new LimitPolicy());
   const service = new ChatService({
     projects: deps.projects.service,
     files: deps.projects.files,
     iterations: deps.iterations.repository,
-    agents: deps.loop.agents,
-    limits: new LimitPolicy(),
+    reader,
     store: new ChatStore(),
     proposals: new ChatProposalPolicy(),
     prompts: new ChatPromptPolicy(),
@@ -32,7 +35,13 @@ export function createChatModule(deps: ChatModuleDeps) {
     clock: deps.clock,
     loopPhase: projectId => deps.loop.supervisor.status(projectId).phase,
   });
-  return { service };
+  const assist = new AssistService({
+    projects: deps.projects.service,
+    reader,
+    policy: new AssistPolicy(),
+    clock: deps.clock,
+  });
+  return { service, assist };
 }
 
 export type ChatModule = ReturnType<typeof createChatModule>;

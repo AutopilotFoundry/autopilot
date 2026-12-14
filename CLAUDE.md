@@ -65,6 +65,9 @@ bin/autopilot.mjs      # CLI: list, status, start, stop [--now|--revert], note [
     ход — `ChatPromptPolicy`. Изменения агент присылает блоками `autopilot-backlog`, `autopilot-config`,
     `autopilot-note` (`ChatProposalPolicy`); применяет их человек кнопкой, бэклог — с проверкой версии файла.
     Разговор — `.autopilot/chat.json`, прежние — `.autopilot/chat-archive`.
+    `AssistService` — подсказки ИИ в формах (`assist.field`: идея, цели, правила) и быстрая настройка нового проекта
+    (`assist.setup`, ответ по `assistSetupSchema`); агента и модель выбирает человек в окне подтверждения. Обе
+    функции и обсуждение идут через `ReadOnlyAgent`. Черновик мастера работает без записи проекта в базу.
 - `src/main/platform` — техника без правил: процессы (группа процессов на macOS и Linux, `taskkill /T` на Windows;
   оболочка — логин-оболочка или cmd.exe), git, база (TypeORM,
   better-sqlite3, миграции в `platform/database/migrations`), уведомления и блокировка сна, атомарная запись.

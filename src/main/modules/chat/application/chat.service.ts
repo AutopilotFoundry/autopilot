@@ -9,12 +9,12 @@ import type { Clock } from '../../../shared/clock';
 import { DomainError } from '../../../shared/domain-error';
 import type { EventBus } from '../../../shared/event-bus';
 import type { IterationRepositoryPort } from '../../iteration';
-import type { AgentRegistryPort, AgentSessionResult, LimitPolicy } from '../../loop';
 import type { LoopFilesPort, Project, ProjectService } from '../../project';
 import type { ChatPromptPolicy } from '../domain/chat-prompt.policy';
 import type { ChatProposalPolicy } from '../domain/chat-proposal.policy';
 
 import type { ChatStorePort, StoredChat } from './ports/chat-store.port';
+import type { ReadOnlyAgent, ReadOnlyWorkspace } from './read-only-agent';
 
 // Ответ собеседника длится не дольше этого: обсуждение не должно висеть часами
 const TURN_TIMEOUT_MS = 30 * 60_000;
@@ -27,8 +27,7 @@ export interface ChatServiceDeps {
   projects: ProjectService;
   files: LoopFilesPort;
   iterations: IterationRepositoryPort;
-  agents: AgentRegistryPort;
-  limits: LimitPolicy;
+  reader: ReadOnlyAgent;
   store: ChatStorePort;
   proposals: ChatProposalPolicy;
   prompts: ChatPromptPolicy;
@@ -175,80 +174,51 @@ export class ChatService {
     const context = await this.context(project);
     const failures: string[] = [];
     for (const setup of agentChain(project.config)) {
-      const runner = this.deps.agents.runnerFor(setup);
       const key = agentKey(setup);
       // Продолжить можно только сессию того же агента; агенты без продолжения не сообщают её id
       const resumeSessionId = chat.sessionAgent === key ? chat.sessionId : null;
       const { model, effort } = setup.models.plan;
-      const texts: string[] = [];
-      let final: string | null = null;
-      const result: AgentSessionResult = await runner.run({
-        cwd: project.workDir,
-        prompt: this.deps.prompts.prompt(context, history, message, resumeSessionId !== null),
-        resumeSessionId,
+      const reply = await this.deps.reader.ask(this.workspace(project, 'chat'), {
+        setup,
         model,
         effort,
-        chrome: false,
-        subagents: [],
-        deniedPaths: [],
-        deniedCommands: [],
-        addDirs: [
-          project.loopDir,
-          ...project.config.repos.map(repo => project.repoDir(repo)),
-        ].filter(dir => dir !== project.workDir),
-        readOnly: true,
-        env: { ...project.config.agent.env },
-        extraArgs: setup.extraArgs,
-        maxBudgetUsd: null,
-        logPath: join(
-          project.logsDir,
-          `chat-${this.deps.clock.now().toISOString().replace(/[:.]/g, '-')}.jsonl`,
-        ),
-        timeoutMs: TURN_TIMEOUT_MS,
+        prompt: this.deps.prompts.prompt(context, history, message, resumeSessionId !== null),
+        resumeSessionId,
         signal: turn.stop.signal,
+        timeoutMs: TURN_TIMEOUT_MS,
         onEvent: event => {
-          this.track(turn, event, texts);
-          if (event.kind === 'result' && !event.isError && event.text.trim()) final = event.text;
+          this.track(turn, event);
           this.publishSoon(project.id);
         },
-        onSpawn: () => undefined,
       });
-      if (result.aborted) {
+      if (reply.aborted) {
         await this.appendAssistant(project, {
-          text: texts.join('\n\n'),
+          text: reply.texts.join('\n\n'),
           error: 'Ответ остановлен',
-          agent: `${runner.label}, ${model}`,
-          costUsd: result.costUsd,
+          agent: reply.agent,
+          costUsd: reply.costUsd,
         });
         return;
       }
-      const limit = result.limit?.text ?? this.deps.limits.detect(result.errorText);
-      if (limit !== null) {
-        failures.push(`${runner.label}: лимит подписки, ${limit}`);
-        continue;
-      }
-      const answer = final ?? texts.join('\n\n');
-      if (!answer.trim()) {
-        failures.push(
-          `${runner.label}: пустой ответ${result.errorText ? ` — ${result.errorText.split('\n').pop() ?? ''}` : ''}`,
-        );
+      if (reply.failure !== null) {
+        failures.push(reply.failure);
         continue;
       }
       const backlog = await this.deps.files.read(project, 'backlog');
-      const extracted = this.deps.proposals.extract(answer);
+      const extracted = this.deps.proposals.extract(reply.answer);
       const fresh = await this.deps.store.read(project);
       await this.deps.store.write(project, {
         ...fresh,
-        sessionId: result.sessionId,
-        sessionAgent: result.sessionId ? key : null,
+        sessionId: reply.sessionId,
+        sessionAgent: reply.sessionId ? key : null,
       });
       await this.appendAssistant(project, {
         text: extracted.text,
         proposals: extracted.proposals.map(proposal =>
           proposal.kind === 'backlog' ? { ...proposal, baseMtimeMs: backlog.mtimeMs } : proposal,
         ),
-        agent: `${runner.label}, ${model}`,
-        costUsd: result.costUsd,
+        agent: reply.agent,
+        costUsd: reply.costUsd,
       });
       return;
     }
@@ -258,11 +228,23 @@ export class ChatService {
     });
   }
 
-  private track(turn: LiveTurn, event: AgentEvent, texts: string[]): void {
+  // Папки проекта для чтения и лог сессии в его logs
+  private workspace(project: Project, prefix: string): ReadOnlyWorkspace {
+    return {
+      workDir: project.workDir,
+      dirs: [project.loopDir, ...project.config.repos.map(repo => project.repoDir(repo))],
+      env: project.config.agent.env,
+      logPath: join(
+        project.logsDir,
+        `${prefix}-${this.deps.clock.now().toISOString().replace(/[:.]/g, '-')}.jsonl`,
+      ),
+    };
+  }
+
+  private track(turn: LiveTurn, event: AgentEvent): void {
     if (event.kind === 'tool') {
       turn.activity = `${event.tool ?? 'инструмент'} ${event.text}`.slice(0, MAX_ACTIVITY);
     } else if (event.kind === 'text' && event.text.trim()) {
-      texts.push(event.text.trim());
       turn.draft = event.text.trim();
       turn.activity = null;
     }

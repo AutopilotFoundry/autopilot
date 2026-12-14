@@ -3,6 +3,7 @@ import { Check, FolderOpen, GitFork } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import type { FolderInspection } from '@shared/api';
+import type { AssistSetup } from '@shared/assist';
 import {
   DEFAULT_CODE_REVIEW,
   DEFAULT_DOCS,
@@ -23,6 +24,7 @@ import {
 } from '../components/config-editors';
 import { Hint } from '../components/hint';
 import { MarkdownEditor } from '../components/markdown-editor';
+import { applySetup, QuickSetupCard, SetupSummary } from '../components/quick-setup';
 import { ScreenHeader } from '../components/shell';
 import { Banner, Button, Input } from '../components/ui';
 import { call, errorText } from '../lib/api';
@@ -80,6 +82,11 @@ export function NewProjectScreen() {
   const [fixPrompt, setFixPrompt] = useState('');
   const [backlog, setBacklog] = useState('');
   const create = useAction('projects.create');
+  // Итог быстрой настройки с ИИ: сводка остаётся над шагами, чтобы было видно, на чём поедет цикл
+  const [assisted, setAssisted] = useState<{
+    setup: AssistSetup;
+    meta: { agent: string; costUsd: number | null };
+  } | null>(null);
   const attach = useAction('projects.attach');
 
   useEffect(() => {
@@ -164,6 +171,10 @@ export function NewProjectScreen() {
               </li>
             ))}
           </ol>
+
+          {assisted && step > 0 ? (
+            <SetupSummary setup={assisted.setup} meta={assisted.meta} />
+          ) : null}
 
           {step === 0 ? (
             <section className="flex flex-col gap-5">
@@ -273,6 +284,35 @@ export function NewProjectScreen() {
                   </div>
                 )
               ) : null}
+              {config && inspection?.exists && !inspection.hasLoopConfig ? (
+                assisted ? (
+                  <>
+                    <SetupSummary setup={assisted.setup} meta={assisted.meta} />
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="primary" busy={create.isPending} onClick={submit}>
+                        Создать проект
+                      </Button>
+                      <Button onClick={() => setStep(1)}>Посмотреть и поправить по шагам</Button>
+                      <Button variant="ghost" onClick={() => setAssisted(null)}>
+                        Настроить заново
+                      </Button>
+                    </div>
+                    {create.error ? (
+                      <p className="text-[13px] text-fail">{errorText(create.error)}</p>
+                    ) : null}
+                  </>
+                ) : (
+                  <QuickSetupCard
+                    rootDir={inspection.path}
+                    config={config}
+                    onDone={(setup, meta) => {
+                      setConfig(current => (current ? applySetup(current, setup) : current));
+                      if (setup.backlog.trim()) setBacklog(`${setup.backlog.trim()}\n`);
+                      setAssisted({ setup, meta });
+                    }}
+                  />
+                )
+              ) : null}
             </section>
           ) : null}
 
@@ -289,7 +329,7 @@ export function NewProjectScreen() {
                   конкретнее цели, тем точнее задачи. Поправить их можно в любой момент.
                 </p>
               </Hint>
-              <GeneralEditor config={config} patch={patch} />
+              <GeneralEditor config={config} patch={patch} rootDir={inspection?.path} />
             </section>
           ) : null}
 

@@ -116,18 +116,24 @@ export function Field({
   error,
   children,
   htmlFor,
+  action,
 }: {
   label: string;
   hint?: ReactNode;
   error?: string | null;
   children: ReactNode;
   htmlFor?: string;
+  // Действие у подписи поля: например, «Сгенерировать с ИИ»
+  action?: ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-2">
-      <label htmlFor={htmlFor} className="text-[13.5px] font-medium text-text">
-        {label}
-      </label>
+      <div className="flex items-center justify-between gap-3">
+        <label htmlFor={htmlFor} className="text-[13.5px] font-medium text-text">
+          {label}
+        </label>
+        {action}
+      </div>
       {children}
       {error ? (
         <p className="text-[12.5px] leading-relaxed text-fail">{error}</p>

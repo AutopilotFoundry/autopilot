@@ -44,6 +44,7 @@ import { call } from '../lib/api';
 import { useEnvironment, useSettings } from '../lib/queries';
 import { useDebounced } from '../lib/use-debounced';
 
+import { AiFieldButton } from './ai-assist';
 import { Button, Field, IconButton, Input, Select, Switch, Textarea } from './ui';
 
 type Patch = (change: (config: ProjectConfig) => ProjectConfig) => void;
@@ -579,7 +580,7 @@ export function AgentPicker({ config, patch }: { config: ProjectConfig; patch: P
   );
 }
 
-const EFFORT_TEXT: Record<Effort, string> = {
+export const EFFORT_TEXT: Record<Effort, string> = {
   low: 'низкое',
   medium: 'среднее',
   high: 'высокое',
@@ -605,8 +606,18 @@ function isCheckKind(value: string): value is CheckKind {
   return CHECK_KINDS.some(option => option.kind === value);
 }
 
-export function GeneralEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
+// rootDir — папка проекта: с ней у идеи и целей появляется «Сгенерировать с ИИ»
+export function GeneralEditor({
+  config,
+  patch,
+  rootDir,
+}: {
+  config: ProjectConfig;
+  patch: Patch;
+  rootDir?: string;
+}) {
   const id = useId();
+  const target = rootDir ? { rootDir, config } : null;
   return (
     <div className="flex flex-col gap-5">
       <Field label="Название" htmlFor={`${id}-name`}>
@@ -619,6 +630,17 @@ export function GeneralEditor({ config, patch }: { config: ProjectConfig; patch:
       <Field
         label="Идея проекта"
         htmlFor={`${id}-idea`}
+        action={
+          target ? (
+            <AiFieldButton
+              field="idea"
+              target={target}
+              config={config}
+              value={config.idea}
+              onApply={idea => patch(current => ({ ...current, idea }))}
+            />
+          ) : null
+        }
         hint="Что строим и для кого. Попадает в промпт как {{idea}}: агент опирается на это при планировании.">
         <Textarea
           id={`${id}-idea`}
@@ -630,6 +652,17 @@ export function GeneralEditor({ config, patch }: { config: ProjectConfig; patch:
       <Field
         label="Цели и планка качества"
         htmlFor={`${id}-goals`}
+        action={
+          target ? (
+            <AiFieldButton
+              field="goals"
+              target={target}
+              config={config}
+              value={config.goals}
+              onApply={goals => patch(current => ({ ...current, goals }))}
+            />
+          ) : null
+        }
         hint="Куда двигаемся и что считается готовым. Подстановка {{goals}}.">
         <Textarea
           id={`${id}-goals`}
@@ -1846,7 +1879,15 @@ export function FocusEditor({ config, patch }: { config: ProjectConfig; patch: P
 }
 
 // Проверка новых задач после итерации: что сверять и что делать с отклонёнными
-export function BacklogReviewEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
+export function BacklogReviewEditor({
+  config,
+  patch,
+  rootDir,
+}: {
+  config: ProjectConfig;
+  patch: Patch;
+  rootDir?: string;
+}) {
   const id = useId();
   const review = config.loop.backlogReview;
   const set = (change: Partial<BacklogReviewSettings>): void =>
@@ -1903,7 +1944,18 @@ export function BacklogReviewEditor({ config, patch }: { config: ProjectConfig; 
           <Field
             label="Свои правила"
             hint="Чего агенту нельзя заводить, своими словами. Например: не заводить задачи на документацию"
-            htmlFor={`${id}-rules`}>
+            htmlFor={`${id}-rules`}
+            action={
+              rootDir ? (
+                <AiFieldButton
+                  field="backlogRules"
+                  target={{ rootDir, config }}
+                  config={config}
+                  value={review.rules}
+                  onApply={rules => set({ rules })}
+                />
+              ) : null
+            }>
             <Textarea
               id={`${id}-rules`}
               rows={3}
@@ -1918,7 +1970,15 @@ export function BacklogReviewEditor({ config, patch }: { config: ProjectConfig; 
 }
 
 // Независимое ревью кода: кто ревьюит (очередь с моделью у каждого), когда и что; находки становятся задачами [review]
-export function CodeReviewEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
+export function CodeReviewEditor({
+  config,
+  patch,
+  rootDir,
+}: {
+  config: ProjectConfig;
+  patch: Patch;
+  rootDir?: string;
+}) {
   const id = useId();
   const review = config.review;
   const chain = agentChain(config);
@@ -2083,7 +2143,18 @@ export function CodeReviewEditor({ config, patch }: { config: ProjectConfig; pat
       <Field
         label="Свои правила ревью"
         hint="На что смотреть особо и что не считать дефектом. Например: проверять миграции и индексы"
-        htmlFor={`${id}-rules`}>
+        htmlFor={`${id}-rules`}
+        action={
+          rootDir ? (
+            <AiFieldButton
+              field="reviewRules"
+              target={{ rootDir, config }}
+              config={config}
+              value={review.rules}
+              onApply={rules => set({ rules })}
+            />
+          ) : null
+        }>
         <Textarea
           id={`${id}-rules`}
           rows={3}

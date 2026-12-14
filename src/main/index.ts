@@ -11,7 +11,7 @@ import {
 import { join } from 'node:path';
 import 'reflect-metadata';
 
-import type { EnvironmentInfo } from '@shared/api';
+import type { AppSettings, EnvironmentInfo } from '@shared/api';
 import { API_INVOKE_CHANNEL, LOOP_EVENT_CHANNEL } from '@shared/ipc';
 
 import { createApp } from './app';
@@ -57,7 +57,7 @@ function showWindow(projectId: string | null): void {
 async function bootstrap(): Promise<void> {
   denyPermissions();
   const autopilot = await createApp(showWindow);
-  nativeTheme.themeSource = autopilot.settings.get().theme;
+  nativeTheme.themeSource = nativeThemeOf(autopilot.settings.get().theme);
   const mini = new MiniWindow(join(__dirname, '../preload/index.js'));
   const toggleMini = (): void => mini.toggle(autopilot.settings.get().miniWindow.alwaysOnTop);
   const digest = new DigestScheduler(
@@ -87,6 +87,7 @@ async function bootstrap(): Promise<void> {
     insights: autopilot.report.insights,
     review: autopilot.loop.review,
     chat: autopilot.chat.service,
+    assist: autopilot.chat.assist,
     diffs: new IterationDiffQuery(
       autopilot.iterations.repository,
       autopilot.projects.service,
@@ -226,8 +227,8 @@ function desktopActions(autopilot: AutopilotApp) {
       if (error) throw new Error(error);
     },
     // Тема окна и системных элементов (меню, диалоги, полосы прокрутки) из настроек
-    applyTheme(theme: 'system' | 'light' | 'dark'): void {
-      nativeTheme.themeSource = theme;
+    applyTheme(theme: AppSettings['theme']): void {
+      nativeTheme.themeSource = nativeThemeOf(theme);
     },
     probeAgent(command: string): Promise<string | null> {
       return autopilot.loop.agents.probe(command);
@@ -311,4 +312,9 @@ function fatal(error: unknown): void {
     error instanceof Error ? (error.stack ?? error.message) : String(error),
   );
   app.exit(1);
+}
+
+// Фирменная тема тёмная: системные элементы окна (полосы прокрутки, меню) рисуются в тёмном
+function nativeThemeOf(theme: AppSettings['theme']): 'system' | 'light' | 'dark' {
+  return theme === 'autopilot' ? 'dark' : theme;
 }

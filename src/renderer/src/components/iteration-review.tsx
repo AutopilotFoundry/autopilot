@@ -28,6 +28,7 @@ export function IterationReviewBar({ record }: { record: IterationRecord }) {
   const [confirmRevert, setConfirmRevert] = useState(false);
   // Решённая итерация показывает решение; кнопки снова появляются, только если решение пересматривают
   const [reopened, setReopened] = useState(false);
+  const [help, setHelp] = useState(false);
   const review = useMutation({
     mutationFn: (action: Action) =>
       call('iterations.review', {
@@ -63,8 +64,17 @@ export function IterationReviewBar({ record }: { record: IterationRecord }) {
             {REVIEW_TEXT[record.review.decision].label} · {dateTime(record.review.at)}
           </span>
         ) : (
-          <span className="text-[12.5px] text-text-3">цикл не ждёт: можно посмотреть позже</span>
+          <span className="text-[12.5px] text-text-3">
+            необязательно: цикл не ждёт решения, без него ничего не произойдёт
+          </span>
         )}
+        <button
+          type="button"
+          aria-expanded={help}
+          onClick={() => setHelp(!help)}
+          className="text-[12.5px] text-ink hover:underline">
+          {help ? 'скрыть' : 'что делают кнопки?'}
+        </button>
         <span className="ml-auto flex gap-1.5">
           {record.review && !reopened ? (
             <Button size="sm" variant="ghost" onClick={() => setReopened(true)}>
@@ -77,10 +87,15 @@ export function IterationReviewBar({ record }: { record: IterationRecord }) {
                 size="sm"
                 icon={Check}
                 busy={review.isPending && review.variables === 'accepted'}
+                title="Отметить, что ты посмотрел и согласен. Только отметка: код, бэклог и цикл не меняются"
                 onClick={() => review.mutate('accepted')}>
                 Принять
               </Button>
-              <Button size="sm" icon={MessageSquareWarning} onClick={() => setMode('changes')}>
+              <Button
+                size="sm"
+                icon={MessageSquareWarning}
+                title="Твой комментарий станет задачей первой в бэклоге: агент доработает эту итерацию следующей"
+                onClick={() => setMode('changes')}>
                 На доработку
               </Button>
               <Button
@@ -88,6 +103,7 @@ export function IterationReviewBar({ record }: { record: IterationRecord }) {
                 variant="ghost"
                 icon={Undo2}
                 className="text-fail"
+                title="Отменить коммиты итерации через git revert: сразу, если цикл стоит, или задачей агенту, если идёт"
                 onClick={() => setConfirmRevert(true)}>
                 Отменить
               </Button>
@@ -100,6 +116,30 @@ export function IterationReviewBar({ record }: { record: IterationRecord }) {
           ) : null}
         </span>
       </div>
+      {help ? (
+        <ul className="flex flex-col gap-1 text-[12.5px] leading-relaxed text-text-2">
+          <li>
+            <span className="font-medium text-text">Принять</span> — только отметка «посмотрел, всё
+            хорошо». Убирает итерацию из счётчика непросмотренных; код и цикл не трогает.
+          </li>
+          <li>
+            <span className="font-medium text-text">На доработку</span> — напишешь, что не так, и
+            это встанет первой задачей в бэклог: агент возьмёт её следующей.
+          </li>
+          <li>
+            <span className="font-medium text-text">Отменить</span> — коммиты итерации отменяются
+            новыми коммитами (git revert), история не переписывается. Цикл стоит — сразу; идёт —
+            отмена встаёт агенту первой задачей.
+          </li>
+          {canResume ? (
+            <li>
+              <span className="font-medium text-text">Довести из ветки</span> — откатенная работа
+              лежит в отдельной ветке; агент перенесёт нужное и исправит причину отката.
+            </li>
+          ) : null}
+          <li>Ничего не нажимать — тоже нормально: цикл работает дальше.</li>
+        </ul>
+      ) : null}
       {mode ? (
         <div className="flex flex-col gap-2">
           <Textarea
