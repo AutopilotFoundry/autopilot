@@ -1,0 +1,68 @@
+import { z } from 'zod';
+
+import { effortSchema, TASK_FOCUS_KINDS } from './project-config';
+import type { ProjectConfig } from './project-config';
+
+// Подсказки ИИ в формах: агент проекта (только чтение) смотрит папку и пишет черновик поля или настройку целиком.
+// Ничего не применяется само: человек видит результат и решает
+
+export const ASSIST_FIELDS = ['idea', 'goals', 'backlogRules', 'reviewRules'] as const;
+export type AssistField = (typeof ASSIST_FIELDS)[number];
+
+export const ASSIST_FIELD_LABELS: Record<AssistField, string> = {
+  idea: 'Идея проекта',
+  goals: 'Цели и планка качества',
+  backlogRules: 'Правила проверки бэклога',
+  reviewRules: 'Правила ревью кода',
+};
+
+// Кто пишет: агент очереди по ключу (agentKey) и модель с усилием
+export const assistChoiceSchema = z.object({
+  agent: z.string().min(1),
+  model: z.string().trim().min(1).max(80),
+  effort: effortSchema,
+});
+export type AssistChoice = z.infer<typeof assistChoiceSchema>;
+
+// Для чего: подключённый проект или черновик нового (папка и конфигурация из мастера)
+export type AssistTarget = { projectId: string } | { rootDir: string; config: ProjectConfig };
+
+export interface AssistAnswer {
+  text: string;
+  agent: string;
+  costUsd: number | null;
+}
+
+export const ASSIST_MODES = ['economy', 'balanced', 'quality'] as const;
+export type AssistMode = (typeof ASSIST_MODES)[number];
+
+// Что быстрая настройка предлагает новому проекту; каждый пункт сводки объясняет человеку, что и почему
+export const assistSetupSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  idea: z.string().trim().max(4000),
+  goals: z.string().trim().max(6000),
+  mode: z.enum(ASSIST_MODES),
+  focus: z.array(z.enum(TASK_FOCUS_KINDS)).min(1),
+  checks: z
+    .array(
+      z.object({
+        repo: z.string().min(1),
+        checks: z.array(
+          z.object({ name: z.string().trim().min(1), command: z.string().trim().min(1) }),
+        ),
+      }),
+    )
+    .default([]),
+  backlog: z.string().max(20_000).default(''),
+  summary: z
+    .array(z.object({ title: z.string().min(1), detail: z.string() }))
+    .min(1)
+    .max(12),
+});
+export type AssistSetup = z.infer<typeof assistSetupSchema>;
+
+export interface AssistSetupAnswer {
+  setup: AssistSetup;
+  agent: string;
+  costUsd: number | null;
+}
