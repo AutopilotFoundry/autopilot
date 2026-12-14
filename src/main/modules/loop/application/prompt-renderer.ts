@@ -1,13 +1,20 @@
 import { relative } from 'node:path';
 
-import { CONTENT_SCOPE_LABELS, TASK_FOCUS_KINDS, TASK_FOCUS_LABELS } from '@shared/project-config';
+import {
+  CONTENT_SCOPE_LABELS,
+  effectiveTagRules,
+  TASK_FOCUS_KINDS,
+  TASK_FOCUS_LABELS,
+} from '@shared/project-config';
 import type {
   Check,
   DocsSettings,
   LoopSettings,
+  ModelProfileKey,
   ProjectConfig,
   ProtectedPath,
   SessionSubagent,
+  TagRule,
   TaskFocusKind,
   WorkflowSettings,
 } from '@shared/project-config';
@@ -173,6 +180,36 @@ ${planning ? 'При планировании сначала ищи начаты
 }
 
 // Поправка человека в продолженной сессии: агент помнит задачу и сделанное, получает только указание
+// Размер задач и метки моделей: кто пишет задачи (планирование, разбиение по ходу, обсуждение), тот и режет их
+// по размеру и метит сложность — цикл по метке выбирает модель. Метки берутся из правил проекта
+export function taskSizingAddendum(rules: TagRule[]): string {
+  const marks = effectiveTagRules(rules).flatMap(rule => {
+    const meaning = rule.profile
+      ? TAG_PROFILE_MEANING[rule.profile]
+      : rule.chrome
+        ? 'нужна проверка в браузере'
+        : null;
+    return meaning ? [`- [${rule.tag}] — ${meaning}`] : [];
+  });
+  return `
+
+## Размер и метки задач
+
+Каждая задача в бэклоге — одно законченное изменение, которое влезает в одну сессию: одна возможность или одно
+окно, а не «X целиком» с десятком экранов. Широкую задачу, которую ты пишешь или берёшь, сначала разрежь на 2–4
+задачи по смыслу прямо на её месте в бэклоге (первой — та, без которой остальные не проверить) и делай первую.
+Метки после "- [ ]" выбирают модель и инструменты:
+${marks.join('\n')}
+Без метки задача идёт обычной моделью. [hard] ставь только там, где без сильной модели не обойтись: архитектура,
+сложная логика, сквозная связка нескольких частей; простое и однослойное — меткой простой задачи.`;
+}
+
+const TAG_PROFILE_MEANING: Partial<Record<ModelProfileKey, string>> = {
+  simple: 'простая: одна правка в одном слое, данные, тексты, мелкий баг (дешёвая модель)',
+  hard: 'сложная: архитектура, сквозная возможность через несколько частей, тонкая логика (сильная модель)',
+  task: 'обычная задача',
+};
+
 export function steerResumePrompt(text: string): string {
   return `Человек остановил тебя на ходу и даёт указание. Оно важнее твоего текущего плана:
 

@@ -36,6 +36,7 @@ import {
   notesAddendum,
   PLAN_ONLY_ADDENDUM,
   protectedPathsAddendum,
+  taskSizingAddendum,
   workflowAddendum,
 } from './prompt-renderer';
 import type { PromptRenderer } from './prompt-renderer';
@@ -123,6 +124,7 @@ export class IterationRunner {
         this.deps.prompts.render(template, project) +
         (requested === 'plan' ? PLAN_ONLY_ADDENDUM : '') +
         focusAddendum(project.config.focus) +
+        taskSizingAddendum(project.config.tagRules) +
         workflowAddendum(
           project.config.workflow,
           profile.mode === 'plan',
