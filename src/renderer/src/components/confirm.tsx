@@ -1,9 +1,11 @@
 import * as Dialog from '@radix-ui/react-dialog';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { Button } from './ui';
 
-// Подтверждение только для необратимого: немедленный стоп (с правками или откатом), отключение проекта, уборка правок в stash
+// Подтверждение решающих действий: немедленный стоп, отключение проекта, уборка правок в stash, удаление и
+// переоткрытие задач, сброс требований и подобное — всё, что трудно отменить или что меняет ход цикла
 export function ConfirmDialog({
   open,
   onOpenChange,
@@ -55,4 +57,35 @@ export function ConfirmDialog({
       </Dialog.Portal>
     </Dialog.Root>
   );
+}
+
+export interface ConfirmRequest {
+  title: string;
+  body: ReactNode;
+  confirmLabel: string;
+  tone?: 'danger' | 'primary';
+  onConfirm: () => void;
+}
+
+// Подтверждение решающего действия одной строкой: ask открывает окно, dialog кладётся в разметку компонента.
+// Действие выполняется только после «Подтвердить»; окно закрывается сразу, итог виден по самому действию
+export function useConfirm(): { ask: (request: ConfirmRequest) => void; dialog: ReactNode } {
+  const [request, setRequest] = useState<ConfirmRequest | null>(null);
+  const dialog = (
+    <ConfirmDialog
+      open={request !== null}
+      onOpenChange={open => {
+        if (!open) setRequest(null);
+      }}
+      title={request?.title ?? ''}
+      confirmLabel={request?.confirmLabel ?? ''}
+      tone={request?.tone ?? 'danger'}
+      onConfirm={() => {
+        request?.onConfirm();
+        setRequest(null);
+      }}>
+      {request?.body}
+    </ConfirmDialog>
+  );
+  return { ask: setRequest, dialog };
 }
