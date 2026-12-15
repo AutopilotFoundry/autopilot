@@ -181,6 +181,25 @@ export class ChatService {
         );
         return;
       }
+      case 'task': {
+        // Открытая задача с тем же названием уже стоит: повторное применение её не дублирует
+        const open = await this.deps.backlog.open(project.id);
+        if (open.some(item => item.title === proposal.task.title))
+          throw new DomainError('task-exists', 'Задача с таким названием уже в бэклоге');
+        await this.deps.backlog.addSpecced(
+          project.id,
+          proposal.task,
+          {
+            goal: proposal.goal,
+            requirements: proposal.requirements,
+            outOfScope: proposal.outOfScope,
+            subtasks: proposal.subtasks,
+          },
+          proposal.place,
+          this.deps.clock.now().toISOString(),
+        );
+        return;
+      }
       case 'config': {
         const next = this.deps.proposals.applyConfig(project.config, proposal.patch);
         await this.deps.projects.updateConfig(project.id, next);
