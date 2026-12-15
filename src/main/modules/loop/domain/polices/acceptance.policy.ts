@@ -9,9 +9,9 @@ import { CHANGE_KINDS } from './branch.policy';
 import { SEVERITY_LABELS } from './code-review.policy';
 import type { ReviewFinding } from './code-review.policy';
 
-// Сколько коммитов и файлов одного репозитория продакт-менеджер видит в сводке; остальное — git сам
-const DIGEST_COMMITS = 30;
-const DIGEST_FILES = 30;
+// Сводка показывает все коммиты и файлы задачи: пропущенный в ней коммит продакт-менеджер не проверит. Предел —
+// только от аномалий вроде тысяч сгенерированных файлов, и тогда сводка прямо говорит, как увидеть остальное
+const DIGEST_LIMIT = 300;
 
 // Код задачи в одном репозитории для продакт-менеджера: от какого коммита, коммиты и изменённые файлы
 export interface RepoDigest {
@@ -322,7 +322,9 @@ ${criteria ? `\nЭталон и критерии приёмки от челов�
 1. ${workflow.acceptance.techReview.enabled ? 'Технику кода уже проверил ревьюер: не повторяй ревью, смотри, что задача делает для пользователя.' : 'Отдельного техревью нет: попутно отмечай явные дефекты логики и надёжности, но главное — что задача делает для пользователя.'}
 2. Начинай со сводки и заметок: по ним найди, где сделано каждое ${repeat ? 'возвращённое' : item.requirements.length > 0 ? 'требование' : 'применимый слой'}.
    Открывай только эти места кусками (\`git diff <от>..HEAD -- <файл>\`, grep, sed -n), не исследуй проект и не
-   читай файлы целиком. Убедись, что слои связаны — данные доходят до интерфейса, действия интерфейса доходят до
+   читай файлы целиком. Сводка — карта, а не доказательство: каждое требование подтверди кодом, а не заголовком
+   коммита или заметкой. Не нашёл места по сводке — ищи grep по диффу, прежде чем решать. Изменённые файлы, которые не
+   относятся ни к одному требованию, тоже просмотри: там бывают поломки соседнего. Убедись, что слои связаны — данные доходят до интерфейса, действия интерфейса доходят до
    логики, нет заглушек и «пока нет».
 3. ${input.browser ? 'Протыкай задачу в браузере (Claude in Chrome), если у неё есть интерфейс: основной сценарий, пустые и ошибочные состояния. Если браузер недоступен, проверь по коду и запиши это в checked.' : 'Браузера в этой сессии нет: интерфейс проверь по коду — окна, кнопки, состояния и их связь с данными.'}
 4. Не требуй того, чего нет в требованиях, слоях и критериях; не придирайся к стилю. Каждое недостающее — конкретное
@@ -335,17 +337,18 @@ accepted: true — только если задача готова целико�
   }
 
   private digestText(entry: RepoDigest): string {
-    const commits = entry.commits.slice(-DIGEST_COMMITS);
-    const files = [...entry.files]
-      .sort((a, b) => b.added + b.removed - (a.added + a.removed))
-      .slice(0, DIGEST_FILES);
-    const more = (total: number, shown: number): string =>
-      total > shown ? `\n  … и ещё ${total - shown}` : '';
-    return `${entry.repo} (от ${entry.from.slice(0, 10)}):
+    const from = entry.from.slice(0, 10);
+    const commits = entry.commits.slice(0, DIGEST_LIMIT);
+    const files = entry.files.slice(0, DIGEST_LIMIT);
+    const more = (total: number, shown: number, command: string): string =>
+      total > shown
+        ? `\n  … и ещё ${total - shown}: их тоже проверь, полный список — \`${command}\``
+        : '';
+    return `${entry.repo} (от ${from}):
 Коммиты:
-${commits.map(commit => `  ${commit.sha.slice(0, 10)} ${commit.subject}`).join('\n')}${more(entry.commits.length, commits.length)}
+${commits.map(commit => `  ${commit.sha.slice(0, 10)} ${commit.subject}`).join('\n')}${more(entry.commits.length, commits.length, `git log --oneline ${from}..HEAD`)}
 Файлы:
-${files.map(file => `  ${file.path} +${file.added} −${file.removed}`).join('\n')}${more(entry.files.length, files.length)}`;
+${files.map(file => `  ${file.path} +${file.added} −${file.removed}`).join('\n')}${more(entry.files.length, files.length, `git diff --stat ${from}..HEAD`)}`;
   }
 
   private findingGap(finding: ReviewFinding): AcceptanceGap {
