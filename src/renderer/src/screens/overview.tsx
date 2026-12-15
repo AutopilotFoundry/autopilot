@@ -161,7 +161,10 @@ export function OverviewScreen() {
             />
           </section>
         }>
-        <section aria-label="Итерация" className="min-w-0">
+        {/* Подробности итерации прилипают к верху: лента агента остаётся на виду, пока листаешь список итераций */}
+        <section
+          aria-label="Итерация"
+          className="min-w-0 lg:sticky lg:top-4 lg:max-h-[calc(100vh-128px)] lg:overflow-y-auto lg:overscroll-contain">
           {selected ? <IterationDetail record={selected} now={now} /> : null}
         </section>
       </SplitView>
@@ -687,7 +690,7 @@ const ITEM_STATUS: Record<TaskStatus, string> = {
 const SUBTASK_MARK: Record<TaskStatus, string> = { open: '·', done: '✓', blocked: '✗' };
 
 // Задача итерации: её состояние сейчас и подзадачи — какая из них шла в этой итерации и кто её поставил.
-// Открытую задачу можно открыть в бэклоге
+// Название открывает задачу в бэклоге в любом статусе
 function IterationTask({ projectId, work }: { projectId: string; work: IterationWork }) {
   const item = useBacklogItem(projectId, work.itemId);
   const current = item.data ?? null;
@@ -695,19 +698,13 @@ function IterationTask({ projectId, work }: { projectId: string; work: Iteration
     <section className="flex flex-col gap-2 rounded-lg border border-line bg-raised p-3 shadow-card">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className="text-[12px] text-text-3">Задача</span>
-        {current?.status === 'open' ? (
-          <Link
-            to="/projects/$projectId/backlog"
-            params={{ projectId }}
-            search={{ item: work.itemId }}
-            className="min-w-0 text-[13.5px] font-medium text-ink hover:underline">
-            {current.title}
-          </Link>
-        ) : (
-          <span className="min-w-0 text-[13.5px] font-medium">
-            {current?.title ?? work.itemTitle}
-          </span>
-        )}
+        <Link
+          to="/projects/$projectId/backlog"
+          params={{ projectId }}
+          search={{ item: work.itemId }}
+          className="min-w-0 text-[13.5px] font-medium text-ink hover:underline">
+          {current?.title ?? work.itemTitle}
+        </Link>
         {current ? (
           <span className="text-[12px] text-text-3">
             {ITEM_STATUS[current.status]}
