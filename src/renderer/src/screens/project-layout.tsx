@@ -325,9 +325,11 @@ function ActionDescription({
         {project ? <li>В бэклоге задач: {project.openTasks}</li> : null}
         {config ? (
           <li>
-            {config.loop.newBranchPerRun
-              ? `Коммиты пойдут в новую ветку ${config.loop.branchPrefix}/… — основные ветки не тронуты`
-              : 'Коммиты пойдут в текущие ветки репозиториев'}
+            {config.loop.git.taskBranches
+              ? `Каждая задача — в своей ветке ${config.loop.git.taskBranchPattern}${config.loop.newBranchPerRun ? `, начало — ветка ${config.loop.branchPrefix}/…` : ''}`
+              : config.loop.newBranchPerRun
+                ? `Коммиты пойдут в новую ветку ${config.loop.branchPrefix}/… — основные ветки не тронуты`
+                : 'Коммиты пойдут в текущие ветки репозиториев'}
           </li>
         ) : null}
         {limits.length > 0 ? <li>Остановится сам: {limits.join(', ')}</li> : null}

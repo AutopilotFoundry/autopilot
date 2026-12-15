@@ -2,6 +2,7 @@ import type { DataSource } from 'typeorm';
 
 import type { Clock } from '../../shared/clock';
 import type { EventBus } from '../../shared/event-bus';
+import type { BacklogModule } from '../backlog';
 import type { IterationModule } from '../iteration';
 import type { AgentCompletionService } from '../loop';
 import type { ProjectModule } from '../project';
@@ -21,6 +22,7 @@ export interface ReportModuleDeps {
   dataSource: DataSource;
   projects: ProjectModule;
   iterations: IterationModule;
+  backlog: BacklogModule;
   completions: AgentCompletionService;
   clock: Clock;
   bus: EventBus;
@@ -31,6 +33,7 @@ export function createReportModule(deps: ReportModuleDeps) {
     deps.projects.service,
     deps.projects.files,
     deps.iterations.repository,
+    deps.backlog.service,
     new ReportStoreRepository(deps.dataSource),
     deps.completions,
     new ReportRangePolicy(),

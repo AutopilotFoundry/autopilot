@@ -21,6 +21,13 @@ import type {
 } from './loop';
 import type { Check, ProjectConfig, ReviewScopeKind } from './project-config';
 import type { ProjectReport, ReportRange } from './report';
+import type {
+  AgentTaskRequest,
+  BacklogItemRecord,
+  TaskDraft,
+  TaskPlace,
+  TaskStatus,
+} from './tasks';
 import type { ThemeId } from './themes';
 
 export interface ProjectSummary {
@@ -73,6 +80,8 @@ export interface LegacyImportPreview {
   rootDir: string;
   config: ProjectConfig;
   files: Partial<Record<LoopFileKey, string>>;
+  // Задачи старого бэклога, которые перейдут в базу
+  tasks: { open: number; done: number; blocked: number };
   iterations: number;
   warnings: string[];
 }
@@ -228,6 +237,44 @@ export interface ApiContract {
     output: { file: string; ref: string };
   };
   'attachments.read': { input: { projectId: string; file: string }; output: { dataUrl: string } };
+  'backlog.open': { input: { projectId: string }; output: BacklogItemRecord[] };
+  'backlog.history': {
+    input: { projectId: string; status: 'done' | 'blocked'; limit: number; offset: number };
+    output: { items: BacklogItemRecord[]; total: number };
+  };
+  'backlog.search': { input: { projectId: string; query: string }; output: string };
+  'backlog.add': {
+    input: { projectId: string; tasks: TaskDraft[]; place: TaskPlace };
+    output: BacklogItemRecord[];
+  };
+  // Задачи текстом markdown («- [ ] Название», тело с отступом): вставка списком, предложения обсуждения
+  'backlog.import': {
+    input: { projectId: string; markdown: string; place: TaskPlace };
+    output: number;
+  };
+  'backlog.update': {
+    input: { itemId: string; title?: string; body?: string; tags?: string[] };
+    output: BacklogItemRecord;
+  };
+  'backlog.remove': { input: { itemId: string }; output: null };
+  'backlog.move': { input: { itemId: string; index: number }; output: null };
+  'backlog.reopen': { input: { itemId: string }; output: null };
+  'backlog.block': { input: { itemId: string; reason: string }; output: null };
+  // Человек отмечает задачу сделанной: открытые подзадачи закрываются вместе с ней
+  'backlog.close': { input: { itemId: string }; output: null };
+  'backlog.resetSpec': { input: { itemId: string }; output: null };
+  'backlog.addSubtasks': { input: { itemId: string; tasks: TaskDraft[] }; output: null };
+  'backlog.updateSubtask': {
+    input: { subtaskId: string; title?: string; body?: string; tags?: string[] };
+    output: null;
+  };
+  'backlog.subtaskStatus': {
+    input: { subtaskId: string; status: TaskStatus };
+    output: null;
+  };
+  'backlog.removeSubtask': { input: { subtaskId: string }; output: null };
+  // Команда агента `autopilot task …` из сессии цикла: ответ — текст для агента
+  'agent.task': { input: AgentTaskRequest; output: string };
   'notes.list': { input: { projectId: string }; output: AgentNote[] };
   'notes.add': {
     input: { projectId: string; text: string; scope: NoteScope; attachments?: string[] };

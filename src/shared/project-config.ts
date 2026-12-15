@@ -177,43 +177,78 @@ export const DEFAULT_ACCEPTANCE_ASPECTS = [
   'Надёжность и безопасность: права, гонки, повторные действия, сохранение состояния',
   'Производительность: без лишних запросов и тормозов на типичных объёмах',
 ];
+// Продакт-менеджер приёмки: до работы над возможностью пишет требования, сверяя их с целью проекта, после сдачи
+// решает, готова ли она. models — его модель у агентов очереди (как у ревью), без записи — профиль «Планирование».
+// maxReturns — сколько раз он может вернуть задачу на доработку, дальше она блокируется и ждёт человека
+export const acceptancePmSchema = z
+  .object({
+    enabled: z.boolean(),
+    models: z.array(tagModelSchema).max(20),
+    maxReturns: z.number().int().min(0).max(10),
+  })
+  .default({ enabled: true, models: [], maxReturns: 2 });
+export type AcceptancePmSettings = z.infer<typeof acceptancePmSchema>;
+// Техническое ревью сданной возможности: ревьюер «Ревью кода» смотрит только её коммиты, а в повторном круге —
+// коммиты после прошлого круга. Свой счётчик возвратов: технические доработки не съедают круги продакт-менеджера
+export const acceptanceTechReviewSchema = z
+  .object({
+    enabled: z.boolean(),
+    maxReturns: z.number().int().min(0).max(10),
+  })
+  .default({ enabled: true, maxReturns: 2 });
+export type AcceptanceTechReviewSettings = z.infer<typeof acceptanceTechReviewSchema>;
+export const DEFAULT_ACCEPTANCE = {
+  enabled: true,
+  aspects: DEFAULT_ACCEPTANCE_ASPECTS,
+  criteria: '',
+  pm: { enabled: true, models: [], maxReturns: 2 },
+  techReview: { enabled: true, maxReturns: 2 },
+};
+const DEFAULT_WORKFLOW_VALUE = {
+  delivery: 'iterative' as const,
+  layers: DEFAULT_DELIVERY_LAYERS,
+  content: 'sample' as const,
+  newTasks: 'agent' as const,
+  acceptance: DEFAULT_ACCEPTANCE,
+};
 export const workflowSchema = z
   .object({
     delivery: z.enum(DELIVERY_MODES),
     layers: z.array(z.string().trim().min(1).max(200)).min(1).max(12),
     content: z.enum(CONTENT_SCOPES),
     newTasks: z.enum(NEW_TASK_SOURCES),
-    // Приёмка в режиме complete: агент сдаёт законченную возможность, независимый приёмщик проверяет её целиком.
+    // Приёмка в режиме complete: агент сдаёт законченную возможность, её проверяют техревьюер и продакт-менеджер.
     // criteria — эталон и критерии проекта своими словами (с чем сверять, что обязательно); пусто — только слои
     acceptance: z
       .object({
         enabled: z.boolean(),
-        // Аспекты, по которым приёмщик оценивает возможность помимо полноты слоёв
+        // Аспекты, по которым продакт-менеджер оценивает возможность помимо полноты слоёв
         aspects: z
           .array(z.string().trim().min(1).max(200))
           .max(12)
           .default(DEFAULT_ACCEPTANCE_ASPECTS),
         criteria: z.string().max(4000),
+        pm: acceptancePmSchema,
+        techReview: acceptanceTechReviewSchema,
       })
-      .default({ enabled: true, aspects: DEFAULT_ACCEPTANCE_ASPECTS, criteria: '' }),
+      .default(() => ({ ...DEFAULT_ACCEPTANCE })),
   })
-  .default({
-    delivery: 'iterative',
-    layers: DEFAULT_DELIVERY_LAYERS,
-    content: 'sample',
-    newTasks: 'agent',
-    acceptance: { enabled: true, aspects: DEFAULT_ACCEPTANCE_ASPECTS, criteria: '' },
-  });
+  .default(() => ({ ...DEFAULT_WORKFLOW_VALUE }));
 export type WorkflowSettings = z.infer<typeof workflowSchema>;
-export const DEFAULT_WORKFLOW: WorkflowSettings = {
-  delivery: 'iterative',
-  layers: DEFAULT_DELIVERY_LAYERS,
-  content: 'sample',
-  newTasks: 'agent',
-  acceptance: { enabled: true, aspects: DEFAULT_ACCEPTANCE_ASPECTS, criteria: '' },
-};
+export type AcceptanceSettings = WorkflowSettings['acceptance'];
+export const DEFAULT_WORKFLOW: WorkflowSettings = DEFAULT_WORKFLOW_VALUE;
 
-// Метка задач, которые вернул приёмщик: недостающее в сданной возможности
+// Приёмка идёт, только если возможности доводятся до конца и есть кому принимать
+export function acceptanceActive(workflow: WorkflowSettings): boolean {
+  const { acceptance } = workflow;
+  return (
+    workflow.delivery === 'complete' &&
+    acceptance.enabled &&
+    (acceptance.pm.enabled || acceptance.techReview.enabled)
+  );
+}
+
+// Метка задач, которые вернула приёмка: недостающее в сданной возможности
 export const ACCEPTANCE_TAG = 'acceptance';
 
 // Браузер (Claude in Chrome) в сессиях: tagged — задачам с меткой, у которой он включён; always — всем задачам
@@ -231,7 +266,7 @@ export type BacklogReviewAction = (typeof BACKLOG_REVIEW_ACTIONS)[number];
 export const backlogReviewSchema = z
   .object({
     enabled: z.boolean(),
-    // block — отклонённая задача уходит в blocked.md с причиной; flag — остаётся, человек получает предупреждение
+    // block — отклонённая задача блокируется с причиной; flag — остаётся, человек получает предупреждение
     action: z.enum(BACKLOG_REVIEW_ACTIONS),
     checkFocus: z.boolean(),
     checkBlocked: z.boolean(),
@@ -243,6 +278,37 @@ export type BacklogReviewSettings = z.infer<typeof backlogReviewSchema>;
 
 // Префикс веток запуска, пока проект не задал свой
 export const BRANCH_PREFIX = 'autopilot';
+
+// Ветки задач и коммиты агента
+export const TASK_BRANCH_BASES = ['stack', 'start'] as const;
+export type TaskBranchBase = (typeof TASK_BRANCH_BASES)[number];
+export const TASK_BRANCH_PATTERN = '{type}/{slug}';
+
+export const gitSettingsSchema = z
+  .object({
+    // Своя ветка на каждую задачу бэклога по шаблону; ветку создаёт и переключает цикл, не агент
+    taskBranches: z.boolean(),
+    // {type} — вид изменения по Conventional Commits (feat, fix, refactor…), {slug} — короткое имя задачи латиницей
+    taskBranchPattern: z
+      .string()
+      .trim()
+      .regex(/^[\w./{}-]+$/)
+      .refine(pattern => pattern.includes('{slug}'), 'В шаблоне нужен {slug}'),
+    // stack — ветка задачи от ветки прошлой задачи (видит её код); start — от ветки, где начался запуск
+    taskBranchBase: z.enum(TASK_BRANCH_BASES),
+    // Коммиты по Conventional Commits: type(scope): описание, маленькими самостоятельными шагами
+    conventionalCommits: z.boolean(),
+    // Пожелания человека к коммитам и веткам своими словами, попадают в промпт каждой сессии, которая коммитит
+    commitRules: z.string().max(4000),
+  })
+  .default({
+    taskBranches: false,
+    taskBranchPattern: TASK_BRANCH_PATTERN,
+    taskBranchBase: 'stack',
+    conventionalCommits: true,
+    commitRules: '',
+  });
+export type GitSettings = z.infer<typeof gitSettingsSchema>;
 
 export const LIMIT_RETURN_MODES = ['probe', 'stay'] as const;
 export type LimitReturnMode = (typeof LIMIT_RETURN_MODES)[number];
@@ -312,6 +378,7 @@ export const loopSettingsSchema = z.object({
   agentPush: z.boolean().default(false),
   // Агенту можно вливать в основные ветки (git merge, переход на main или master, gh pr merge). Выключено: обрывается
   agentMerge: z.boolean().default(false),
+  git: gitSettingsSchema,
   // Агент столько минут без событий (висит на команде или ожидании): запись в журнал и уведомление; 0 — не следить
   silenceAlertMin: z
     .number()
@@ -585,8 +652,12 @@ export interface ReviewerSetup {
   effort: Effort;
 }
 
-// Очередь ревьюеров по порядку: первый ревьюер, затем остальные агенты проекта на случай его лимита
-export function reviewerQueue(config: ProjectConfig): ReviewerSetup[] {
+// Очередь ревьюеров по порядку: первый ревьюер, затем остальные агенты проекта на случай его лимита. models — чьи
+// модели брать: ревью кода (по умолчанию) или продакт-менеджера приёмки; агент без записи — профиль «Планирование»
+export function reviewerQueue(
+  config: ProjectConfig,
+  models: TagModel[] = config.review.models,
+): ReviewerSetup[] {
   const chain = agentChain(config);
   const primary = chain[0];
   const settings = config.review;
@@ -596,7 +667,7 @@ export function reviewerQueue(config: ProjectConfig): ReviewerSetup[] {
       : (chain.find(setup => agentKey(setup) === settings.reviewer) ?? primary);
   const ordered = first ? [first, ...chain.filter(setup => setup !== first)] : chain;
   return ordered.map(setup => {
-    const own = settings.models.find(item => item.agent === agentKey(setup));
+    const own = models.find(item => item.agent === agentKey(setup));
     return {
       setup,
       model: own?.model ?? setup.models.plan.model,
@@ -689,6 +760,13 @@ export const DEFAULT_LOOP_SETTINGS: LoopSettings = {
   pushBranch: false,
   agentPush: false,
   agentMerge: false,
+  git: {
+    taskBranches: false,
+    taskBranchPattern: TASK_BRANCH_PATTERN,
+    taskBranchBase: 'stack',
+    conventionalCommits: true,
+    commitRules: '',
+  },
   silenceAlertMin: 15,
   bannedCommands: [],
 };

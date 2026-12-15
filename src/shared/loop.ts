@@ -94,9 +94,11 @@ export const ITERATION_OUTCOMES = [
   'interrupted',
 ] as const;
 export type IterationOutcome = (typeof ITERATION_OUTCOMES)[number];
+// Итог законченной итерации
+export type FinishedOutcome = Exclude<IterationOutcome, 'running'>;
 
-// acceptance — приёмка сданной возможности независимым приёмщиком
-export type IterationKind = 'task' | 'plan' | 'review' | 'acceptance';
+// spec — требования продакт-менеджера к возможности до работы; acceptance — его решение по сданной возможности
+export type IterationKind = 'task' | 'plan' | 'review' | 'spec' | 'acceptance';
 
 export interface IterationCommit {
   repo: string;
@@ -184,16 +186,8 @@ export interface AgentEvent {
   isError: boolean;
 }
 
-export const LOOP_FILE_KEYS = [
-  'backlog',
-  'prompt',
-  'fixPrompt',
-  'decisions',
-  'analysis',
-  'failures',
-  'done',
-  'blocked',
-] as const;
+// Файлы цикла в папке .autopilot. Бэклог с историей сделанного и заблокированного — в базе приложения
+export const LOOP_FILE_KEYS = ['prompt', 'fixPrompt', 'decisions', 'analysis', 'failures'] as const;
 export type LoopFileKey = (typeof LOOP_FILE_KEYS)[number];
 export const loopFileKeySchema = z.enum(LOOP_FILE_KEYS);
 
@@ -211,6 +205,8 @@ export type LoopEvent =
   | { type: 'agent'; projectId: string; iterationId: string; event: AgentEvent }
   | { type: 'log'; projectId: string; line: LoopLogLine }
   | { type: 'notes'; projectId: string }
+  // Бэклог проекта изменился: человек, агент, продакт-менеджер или приёмка
+  | { type: 'backlog'; projectId: string }
   | { type: 'files'; projectId: string; keys: LoopFileKey[] }
   // Человек сохранил конфигурацию проекта
   | { type: 'config'; projectId: string }

@@ -1,0 +1,117 @@
+import type {
+  BacklogItemRecord,
+  SubtaskRecord,
+  TaskDraft,
+  TaskOrigin,
+  TaskPlace,
+  TaskStatus,
+} from '@shared/tasks';
+
+// Что меняется в задаче помимо статуса: текст, требования продакт-менеджера и ход приёмки
+export type ItemPatch = Partial<
+  Pick<
+    BacklogItemRecord,
+    | 'title'
+    | 'body'
+    | 'tags'
+    | 'specced'
+    | 'goal'
+    | 'requirements'
+    | 'outOfScope'
+    | 'branch'
+    | 'reviewReturns'
+    | 'pmReturns'
+    | 'lastReturned'
+    | 'bases'
+    | 'reviewed'
+  >
+>;
+export type SubtaskPatch = Partial<Pick<SubtaskRecord, 'title' | 'body' | 'tags'>>;
+
+// Новая запись: черновик, кто её завёл и итерация агента (null — не агент), чей откат её уберёт
+export interface NewEntry extends TaskDraft {
+  origin: TaskOrigin;
+}
+
+// Найденное в истории проекта: задача или подзадача, сделанная или заблокированная
+export interface HistoryHit {
+  title: string;
+  item: string | null;
+  status: TaskStatus;
+  note: string | null;
+  finishedAt: string | null;
+}
+
+export interface BacklogRepositoryPort {
+  // Открытые задачи проекта по порядку, с подзадачами
+  open(projectId: string): Promise<BacklogItemRecord[]>;
+  // Сделанные или заблокированные задачи, последние закрытые первыми
+  finished(
+    projectId: string,
+    status: Exclude<TaskStatus, 'open'>,
+    limit: number,
+    offset: number,
+  ): Promise<{ items: BacklogItemRecord[]; total: number }>;
+  finishedBetween(
+    projectId: string,
+    status: Exclude<TaskStatus, 'open'>,
+    from: string,
+    to: string,
+  ): Promise<BacklogItemRecord[]>;
+  get(itemId: string): Promise<BacklogItemRecord | null>;
+  getSubtask(subtaskId: string): Promise<SubtaskRecord | null>;
+  countOpen(projectId: string): Promise<number>;
+  search(projectId: string, query: string, limit: number): Promise<HistoryHit[]>;
+
+  // Перенос старых файлов одной транзакцией: открытые по порядку, история закрытыми
+  importAll(
+    projectId: string,
+    groups: { open: NewEntry[]; done: NewEntry[]; blocked: NewEntry[] },
+    now: string,
+  ): Promise<number>;
+  countAll(projectId: string): Promise<number>;
+  insertItems(
+    projectId: string,
+    entries: NewEntry[],
+    place: TaskPlace,
+    createdBy: string | null,
+    now: string,
+  ): Promise<BacklogItemRecord[]>;
+  updateItem(itemId: string, patch: ItemPatch): Promise<void>;
+  // Закрыть задачу; её открытые подзадачи закрываются тем же статусом и причиной
+  finishItem(
+    itemId: string,
+    status: Exclude<TaskStatus, 'open'>,
+    note: string | null,
+    by: string | null,
+    now: string,
+  ): Promise<void>;
+  reopenItem(itemId: string): Promise<void>;
+  deleteItem(itemId: string): Promise<void>;
+  // Поставить открытую задачу на место index среди открытых
+  moveItem(projectId: string, itemId: string, index: number): Promise<void>;
+
+  // after — подзадача, сразу за которой встают новые; null — в конец задачи
+  insertSubtasks(
+    itemId: string,
+    entries: NewEntry[],
+    after: string | null,
+    createdBy: string | null,
+    now: string,
+  ): Promise<SubtaskRecord[]>;
+  updateSubtask(subtaskId: string, patch: SubtaskPatch): Promise<void>;
+  finishSubtask(
+    subtaskId: string,
+    status: Exclude<TaskStatus, 'open'>,
+    note: string | null,
+    by: string | null,
+    now: string,
+  ): Promise<void>;
+  reopenSubtask(subtaskId: string): Promise<void>;
+  deleteSubtask(subtaskId: string): Promise<void>;
+
+  // Изменения агента в итерации: сколько записей он завёл или закрыл, и какие задачи завёл
+  changesBy(iterationId: string): Promise<{ count: number; createdItems: BacklogItemRecord[] }>;
+  // Откат итерации: заведённое агентом удаляется, закрытое им снова открыто
+  revert(iterationId: string): Promise<void>;
+}

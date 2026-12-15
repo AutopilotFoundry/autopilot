@@ -15,14 +15,11 @@ import type {
 import type { Project } from '../../domain/project.entity';
 
 export const LOOP_FILE_NAMES: Record<LoopFileKey, string> = {
-  backlog: 'backlog.md',
   prompt: 'prompt.md',
   fixPrompt: 'fix-prompt.md',
   decisions: 'decisions.md',
   analysis: 'analysis.md',
   failures: 'failures.md',
-  done: 'done.md',
-  blocked: 'blocked.md',
 };
 
 // Очередь указаний человека агенту: JSON, потому что у каждого указания своя область действия

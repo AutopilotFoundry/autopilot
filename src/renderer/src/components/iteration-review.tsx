@@ -41,7 +41,7 @@ export function IterationReviewBar({ record }: { record: IterationRecord }) {
         list?.map(item => (item.id === record.id ? result.record : item)),
       );
       upsertIterationPages(client, result.record);
-      void client.invalidateQueries({ queryKey: keys.file(record.projectId, 'backlog') });
+      void client.invalidateQueries({ queryKey: keys.backlog(record.projectId) });
       setMode(null);
       setComment('');
       setConfirmRevert(false);

@@ -1,6 +1,6 @@
-import type { ProjectSummary } from '@shared/api';
-import { joinBacklog, parseBacklog, segmentBacklog } from '@shared/backlog';
-import type { BacklogMark, BacklogSegment, BacklogTask } from '@shared/backlog';
+import type { ApiResult, ProjectSummary } from '@shared/api';
+import { parseBacklog } from '@shared/backlog';
+import type { BacklogItemRecord, TaskStatus } from '@shared/tasks';
 
 import { escapeHtml } from '../../platform/telegram/telegram-client';
 import type { InlineButton, OutgoingMessage } from '../../platform/telegram/telegram-client';
@@ -17,13 +17,12 @@ interface View {
   page: number;
 }
 
-const FILTER_MARK: Record<Filter, BacklogMark> = { o: 'open', d: 'done', b: 'blocked' };
 const FILTERS: { filter: Filter; text: string }[] = [
   { filter: 'o', text: 'В очереди' },
   { filter: 'd', text: 'Готово' },
   { filter: 'b', text: 'Блок' },
 ];
-const MARK_TEXT: Record<BacklogMark, string> = {
+const STATUS_TEXT: Record<TaskStatus, string> = {
   open: '⏳ в очереди',
   done: '✅ готова',
   blocked: '⛔ заблокирована',
@@ -44,8 +43,8 @@ export function isTaskOp(value: string): value is TaskOp {
 }
 
 // Бэклог в боте: список с фильтрами и страницами, карточка задачи, отметки, порядок и новые задачи.
-// Задача в кнопке — номер строки и отпечаток заголовка: если агент успел поменять файл, кнопка не тронет чужую задачу.
-// Запись — как в окне приложения: перечитать файл и сохранить с его версией, правка агента между ними не затирается
+// Задача в кнопке — её номер в списке фильтра и отпечаток заголовка (id не влезает в 64 байта данных кнопки):
+// если список успел измениться, кнопка не тронет чужую задачу
 export class TelegramBacklog {
   public constructor(private readonly router: ApiRouter) {}
 
@@ -54,16 +53,14 @@ export class TelegramBacklog {
     viewCode: string,
     notice?: string,
   ): Promise<OutgoingMessage> {
-    const file = await this.router.invoke('files.read', { projectId: project.id, key: 'backlog' });
-    if (!file.ok) return this.failure(project, file.error.message);
     const view = parseView(viewCode);
-    const tasks = parseBacklog(file.value.content);
-    const counts = { o: 0, d: 0, b: 0 };
-    for (const task of tasks) counts[filterOf(task.mark)] += 1;
-    const shown = tasks.filter(task => task.mark === FILTER_MARK[view.filter]);
-    const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
+    const counts = await this.counts(project);
+    if (typeof counts === 'string') return this.failure(project, counts);
+    const total = counts[view.filter];
+    const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
     const page = Math.min(view.page, pages - 1);
-    const slice = shown.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+    const slice = await this.slice(project, view.filter, page * PAGE_SIZE, PAGE_SIZE);
+    if (typeof slice === 'string') return this.failure(project, slice);
     const back = `${view.filter}${page}`;
 
     const lines = [
@@ -77,17 +74,19 @@ export class TelegramBacklog {
           ? 'Очередь пуста. Добавь задачу кнопкой ниже или запусти планирование.'
           : 'Здесь пока ничего.',
       );
-    slice.forEach((task, index) => {
+    slice.forEach((item, index) => {
       const number = page * PAGE_SIZE + index + 1;
-      const next = view.filter === 'o' && number === 1 ? ' ← <b>следующая</b>' : '';
-      lines.push(`<b>${number}.</b> ${escapeHtml(cut(task.title, 110))}${tagsLine(task)}${next}`);
+      const next = view.filter === 'o' && number === 1 ? ' ← <b>в работе</b>' : '';
+      lines.push(
+        `<b>${number}.</b> ${escapeHtml(cut(item.title, 110))}${progress(item)}${tagsLine(item)}${next}`,
+      );
     });
     if (notice) lines.push('', `✔︎ ${escapeHtml(notice)}`);
 
     const buttons: InlineButton[][] = chunk(
-      slice.map((task, index) => ({
+      slice.map((item, index) => ({
         text: String(page * PAGE_SIZE + index + 1),
-        data: `bt:${project.id}:${task.line}:${fingerprint(task.title)}:${back}`,
+        data: `bt:${project.id}:${page * PAGE_SIZE + index}:${fingerprint(item.title)}:${back}`,
       })),
       4,
     );
@@ -118,35 +117,42 @@ export class TelegramBacklog {
     return { text: lines.join('\n'), buttons };
   }
 
+  // index — номер задачи в списке фильтра из back
   public async task(
     project: ProjectSummary,
-    line: number,
+    index: number,
     print: string,
     back: string,
     confirmDelete = false,
   ): Promise<OutgoingMessage> {
-    const file = await this.router.invoke('files.read', { projectId: project.id, key: 'backlog' });
-    if (!file.ok) return this.failure(project, file.error.message);
-    const tasks = parseBacklog(file.value.content);
-    const task = tasks.find(item => item.line === line && fingerprint(item.title) === print);
-    if (!task) return this.list(project, back, 'Бэклог успел измениться — вот свежий список');
-    const open = tasks.filter(item => item.mark === 'open');
-    const position = open.indexOf(task);
-    const ref = `${project.id}:${task.line}:${print}:${back}`;
-
+    const item = await this.find(project, index, print, back);
+    if (typeof item === 'string') return this.list(project, back, item);
+    const ref = `${project.id}:${index}:${print}:${back}`;
+    const open = item.status === 'open';
     const lines = [
-      `🗺 <b>${escapeHtml(project.name)}</b> · ${position >= 0 ? `задача ${position + 1} из ${open.length}` : 'задача'}`,
+      `🗺 <b>${escapeHtml(project.name)}</b> · ${open ? `задача ${index + 1}` : 'задача'}`,
       '',
-      `<b>${escapeHtml(task.title)}</b>`,
+      `<b>${escapeHtml(item.title)}</b>`,
     ];
     const meta = [
-      MARK_TEXT[task.mark],
-      ...(position === 0 ? ['следующая в работу'] : []),
-      ...task.tags.map(tag => `#${escapeHtml(tag)}`),
+      STATUS_TEXT[item.status],
+      ...(open && index === 0 ? ['в работе'] : []),
+      ...item.tags.map(tag => `#${escapeHtml(tag)}`),
     ];
     lines.push(`<i>${meta.join(' · ')}</i>`);
-    if (task.body)
-      lines.push(`<blockquote expandable>${escapeHtml(cut(task.body, 3000))}</blockquote>`);
+    if (item.body)
+      lines.push(`<blockquote expandable>${escapeHtml(cut(item.body, 2000))}</blockquote>`);
+    if (item.note) lines.push(`<i>${escapeHtml(cut(item.note, 500))}</i>`);
+    if (item.subtasks.length > 0)
+      lines.push(
+        '',
+        ...item.subtasks
+          .slice(0, 15)
+          .map(
+            subtask =>
+              `${subtask.status === 'done' ? '✅' : subtask.status === 'blocked' ? '⛔' : '▫️'} ${escapeHtml(cut(subtask.title, 90))}`,
+          ),
+      );
 
     const buttons: InlineButton[][] = [];
     if (confirmDelete) {
@@ -157,12 +163,12 @@ export class TelegramBacklog {
       ]);
       return { text: lines.join('\n'), buttons };
     }
-    if (task.mark === 'open') {
+    if (open) {
       buttons.push([
         { text: '✅ Готово', data: `bx:${ref}:done` },
         { text: '⛔ В блок', data: `bx:${ref}:block` },
       ]);
-      if (position > 0) buttons.push([{ text: '⬆️ Сделать следующей', data: `bx:${ref}:top` }]);
+      if (index > 0) buttons.push([{ text: '⬆️ Сделать следующей', data: `bx:${ref}:top` }]);
     } else {
       buttons.push([{ text: '↩️ Вернуть в очередь', data: `bx:${ref}:open` }]);
     }
@@ -175,36 +181,17 @@ export class TelegramBacklog {
 
   public async apply(
     project: ProjectSummary,
-    line: number,
+    index: number,
     print: string,
     back: string,
     op: TaskOp,
   ): Promise<OutgoingMessage> {
-    if (op === 'del') return this.task(project, line, print, back, true);
-    let title = '';
-    const result = await this.edit(project, segments => {
-      const index = segments.findIndex(
-        segment =>
-          segment.kind === 'task' &&
-          segment.task.line === line &&
-          fingerprint(segment.task.title) === print,
-      );
-      const segment = segments[index];
-      if (!segment || segment.kind !== 'task') return null;
-      title = `«${cut(segment.task.title, 60)}» `;
-      if (op === 'delok') return segments.filter((_, position) => position !== index);
-      if (op === 'top') {
-        const rest = segments.filter((_, position) => position !== index);
-        const firstOpen = rest.findIndex(item => item.kind === 'task' && item.task.mark === 'open');
-        rest.splice(firstOpen === -1 ? rest.length : firstOpen, 0, segment);
-        return rest;
-      }
-      const mark: BacklogMark = op === 'done' ? 'done' : op === 'block' ? 'blocked' : 'open';
-      return segments.map((item, position) =>
-        position === index ? { kind: 'task', task: { ...segment.task, mark } } : item,
-      );
-    });
-    if (result !== true) return this.list(project, back, result);
+    if (op === 'del') return this.task(project, index, print, back, true);
+    const item = await this.find(project, index, print, back);
+    if (typeof item === 'string') return this.list(project, back, item);
+    const title = `«${cut(item.title, 60)}» `;
+    const result = await this.operate(item.id, op);
+    if (!result.ok) return this.list(project, back, result.error.message);
     const done: Record<Exclude<TaskOp, 'del'>, string> = {
       done: `${title}отмечена готовой`,
       open: `${title}вернулась в очередь`,
@@ -220,25 +207,16 @@ export class TelegramBacklog {
     const [head = '', ...rest] = text.trim().split('\n');
     const draft = parseBacklog(`- [ ] ${head.trim()}`)[0];
     if (!draft?.title) return this.list(project, 'o0', 'Пустой заголовок: задача не добавлена');
-    const task: BacklogTask = { ...draft, body: rest.join('\n').trim() };
-    const result = await this.edit(project, segments => {
-      const last = segments.reduce(
-        (found, segment, index) => (segment.kind === 'task' ? index : found),
-        -1,
-      );
-      const next = [...segments];
-      next.splice(last === -1 ? next.length : last + 1, 0, { kind: 'task', task });
-      return next;
+    const added = await this.router.invoke('backlog.add', {
+      projectId: project.id,
+      tasks: [{ title: draft.title, body: rest.join('\n').trim(), tags: draft.tags }],
+      place: 'bottom',
     });
-    if (result !== true) return this.list(project, 'o0', result);
-    const file = await this.router.invoke('files.read', { projectId: project.id, key: 'backlog' });
-    const added = file.ok
-      ? parseBacklog(file.value.content)
-          .filter(item => item.title === task.title)
-          .at(-1)
-      : undefined;
-    if (!added) return this.list(project, 'o0', 'Задача добавлена в конец очереди');
-    const message = await this.task(project, added.line, fingerprint(added.title), 'o0');
+    if (!added.ok) return this.list(project, 'o0', added.error.message);
+    const counts = await this.counts(project);
+    const index = typeof counts === 'string' ? -1 : counts.o - 1;
+    if (index < 0) return this.list(project, 'o0', 'Задача добавлена в конец очереди');
+    const message = await this.task(project, index, fingerprint(draft.title), 'o0');
     return { ...message, text: `${message.text}\n\n✔︎ Добавлена в конец очереди` };
   }
 
@@ -254,22 +232,80 @@ export class TelegramBacklog {
     };
   }
 
-  // true — записано; строка — почему нет
-  private async edit(
+  private operate(itemId: string, op: Exclude<TaskOp, 'del'>): Promise<ApiResult<null>> {
+    switch (op) {
+      case 'delok':
+        return this.router.invoke('backlog.remove', { itemId });
+      case 'top':
+        return this.router.invoke('backlog.move', { itemId, index: 0 });
+      case 'open':
+        return this.router.invoke('backlog.reopen', { itemId });
+      case 'block':
+        return this.router.invoke('backlog.block', {
+          itemId,
+          reason: 'заблокировано человеком из Telegram',
+        });
+      // Готово по кнопке: открытые подзадачи закрываются вместе с задачей
+      case 'done':
+        return this.router.invoke('backlog.close', { itemId });
+    }
+  }
+
+  private async counts(project: ProjectSummary): Promise<Record<Filter, number> | string> {
+    const [open, done, blocked] = await Promise.all([
+      this.router.invoke('backlog.open', { projectId: project.id }),
+      this.router.invoke('backlog.history', {
+        projectId: project.id,
+        status: 'done',
+        limit: 1,
+        offset: 0,
+      }),
+      this.router.invoke('backlog.history', {
+        projectId: project.id,
+        status: 'blocked',
+        limit: 1,
+        offset: 0,
+      }),
+    ]);
+    if (!open.ok) return open.error.message;
+    if (!done.ok) return done.error.message;
+    if (!blocked.ok) return blocked.error.message;
+    return { o: open.value.length, d: done.value.total, b: blocked.value.total };
+  }
+
+  private async slice(
     project: ProjectSummary,
-    change: (segments: BacklogSegment[]) => BacklogSegment[] | null,
-  ): Promise<true | string> {
-    const file = await this.router.invoke('files.read', { projectId: project.id, key: 'backlog' });
-    if (!file.ok) return file.error.message;
-    const next = change(segmentBacklog(file.value.content));
-    if (!next) return 'Бэклог успел измениться — вот свежий список';
-    const written = await this.router.invoke('files.write', {
+    filter: Filter,
+    offset: number,
+    limit: number,
+  ): Promise<BacklogItemRecord[] | string> {
+    if (filter === 'o') {
+      const open = await this.router.invoke('backlog.open', { projectId: project.id });
+      return open.ok ? open.value.slice(offset, offset + limit) : open.error.message;
+    }
+    const history = await this.router.invoke('backlog.history', {
       projectId: project.id,
-      key: 'backlog',
-      content: joinBacklog(next),
-      baseMtimeMs: file.value.mtimeMs,
+      status: filter === 'd' ? 'done' : 'blocked',
+      limit,
+      offset,
     });
-    return written.ok ? true : written.error.message;
+    return history.ok ? history.value.items : history.error.message;
+  }
+
+  // Задача по номеру в списке фильтра; строка — почему не нашлась
+  private async find(
+    project: ProjectSummary,
+    index: number,
+    print: string,
+    back: string,
+  ): Promise<BacklogItemRecord | string> {
+    if (!Number.isInteger(index) || index < 0) return 'Бэклог успел измениться — вот свежий список';
+    const found = await this.slice(project, parseView(back).filter, index, 1);
+    if (typeof found === 'string') return found;
+    const item = found[0];
+    return item && fingerprint(item.title) === print
+      ? item
+      : 'Бэклог успел измениться — вот свежий список';
   }
 
   private failure(project: ProjectSummary, message: string): OutgoingMessage {
@@ -286,14 +322,14 @@ function parseView(code: string): View {
   return { filter: match[1] === 'd' ? 'd' : match[1] === 'b' ? 'b' : 'o', page: Number(match[2]) };
 }
 
-function filterOf(mark: BacklogMark): Filter {
-  if (mark === 'done') return 'd';
-  if (mark === 'blocked') return 'b';
-  return 'o';
+function tagsLine(item: BacklogItemRecord): string {
+  return item.tags.length > 0 ? `  <code>${escapeHtml(item.tags.join(' '))}</code>` : '';
 }
 
-function tagsLine(task: BacklogTask): string {
-  return task.tags.length > 0 ? `  <code>${escapeHtml(task.tags.join(' '))}</code>` : '';
+function progress(item: BacklogItemRecord): string {
+  if (item.subtasks.length === 0) return '';
+  const done = item.subtasks.filter(subtask => subtask.status === 'done').length;
+  return ` <i>(${done}/${item.subtasks.length})</i>`;
 }
 
 // Короткий отпечаток заголовка для данных кнопки (лимит Telegram — 64 байта)

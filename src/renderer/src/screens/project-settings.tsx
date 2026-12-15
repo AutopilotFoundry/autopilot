@@ -143,6 +143,7 @@ const VIEWS: Record<string, SectionView> = {
         pushBranch: config.loop.pushBranch,
         agentPush: config.loop.agentPush,
         agentMerge: config.loop.agentMerge,
+        git: config.loop.git,
       },
     }),
     render: ({ config, patch }) => <LoopTuningEditor config={config} patch={patch} />,

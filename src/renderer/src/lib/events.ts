@@ -68,6 +68,10 @@ export function connectLiveEvents(
       case 'chat':
         client.setQueryData(keys.chat(event.projectId), event.state);
         break;
+      case 'backlog':
+        void client.invalidateQueries({ queryKey: keys.backlog(event.projectId) });
+        refreshSummaries(event.projectId);
+        break;
       case 'notes':
         void client.invalidateQueries({ queryKey: keys.notes(event.projectId) });
         break;

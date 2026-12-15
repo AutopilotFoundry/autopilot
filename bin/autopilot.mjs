@@ -18,7 +18,8 @@ function socketPath() {
   );
 }
 
-const SOCKET = socketPath();
+// Сессии цикла получают точный адрес в окружении: так команда работает и у сборки из исходников
+const SOCKET = process.env.AUTOPILOT_SOCKET || socketPath();
 
 const NOTE_SCOPES = {
   next: 'следующей итерации',
@@ -42,6 +43,7 @@ const HELP = `autopilot — пульт автономного цикла Claude 
   autopilot steer <проект> <текст>     поправить агента на ходу: сессия продолжится с указанием
   autopilot log <проект> [N]     последние строки журнала
   autopilot call <канал> [json]  любой вызов API
+  autopilot task <команда>       бэклог из сессии агента цикла: autopilot task help
 
 Проект — имя или путь к папке.`;
 
@@ -118,6 +120,31 @@ async function openApp() {
     detached: true,
     stdio: 'ignore',
   }).unref();
+}
+
+const TASK_HELP = `autopilot task — бэклог из сессии агента цикла
+
+  autopilot task show              текущая задача и подзадача целиком
+  autopilot task done "что сделано"  подзадача готова и закоммичена
+  autopilot task split <<'EOF'     подзадача велика: части встанут сразу за текущей
+  [{"title":"…","body":"…","tags":[]}]
+  EOF
+  autopilot task block "почему"    задачу не сделать без нарушения требований: она уйдёт человеку
+  autopilot task add <<'EOF'       новые задачи в конец бэклога (JSON как у split)
+  autopilot task list              открытые задачи коротко
+  autopilot task search "слова"    сделанное и заблокированное раньше
+
+Текст команды — аргументами или на stdin; JSON для split и add — списком или одним объектом.`;
+
+const STDIN_COMMANDS = new Set(['split', 'add']);
+
+// Текст на stdin (heredoc агента); из терминала без ввода — пусто
+async function readStdin() {
+  if (process.stdin.isTTY) return '';
+  let text = '';
+  process.stdin.setEncoding('utf8');
+  for await (const chunk of process.stdin) text += chunk;
+  return text;
 }
 
 async function main() {
@@ -214,6 +241,20 @@ async function main() {
       });
       for (const line of lines)
         console.log(`${new Date(line.at).toLocaleTimeString('ru-RU')} ${line.text}`);
+      return;
+    }
+    case 'task': {
+      const [sub = 'help', ...rest] = args;
+      if (sub === 'help' || sub === '--help') {
+        console.log(TASK_HELP);
+        return;
+      }
+      const token = process.env.AUTOPILOT_TASK_TOKEN;
+      if (!token) throw new Error('Команды бэклога доступны только в сессии цикла Autopilot');
+      // JSON для split и add обычно приходит heredoc-ом; остальным командам stdin не нужен — не ждать его
+      const text =
+        rest.length > 0 ? rest.join(' ') : STDIN_COMMANDS.has(sub) ? await readStdin() : '';
+      console.log(await request('agent.task', { token, command: sub, text }));
       return;
     }
     case 'call': {

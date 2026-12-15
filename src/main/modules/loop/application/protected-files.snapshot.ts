@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { writeFileAtomic } from '../../../platform/files/atomic-write';
@@ -37,8 +37,11 @@ export class ProtectedFilesSnapshot {
   public async restore(): Promise<string[]> {
     const restored: string[] = [];
     for (const [path, before] of this.contents) {
-      if (before === null || (await readOrNull(path)) === before) continue;
-      await writeFileAtomic(path, before);
+      const now = await readOrNull(path);
+      if (now === before) continue;
+      // Файла не было до сессии — созданный агентом убирается
+      if (before === null) await rm(path, { force: true });
+      else await writeFileAtomic(path, before);
       restored.push(path.split('/').at(-1) ?? path);
     }
     return restored;

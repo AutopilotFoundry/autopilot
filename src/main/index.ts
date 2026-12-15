@@ -72,7 +72,7 @@ async function bootstrap(): Promise<void> {
   let telegramBot: TelegramBot | null = null;
   const summaries = new ProjectSummaryQuery(
     autopilot.projects.service,
-    autopilot.projects.files,
+    autopilot.backlog.service,
     autopilot.iterations.repository,
     autopilot.loop.supervisor,
   );
@@ -83,6 +83,9 @@ async function bootstrap(): Promise<void> {
     iterations: autopilot.iterations.repository,
     loops: autopilot.loop.supervisor,
     legacy: autopilot.legacy,
+    backlog: autopilot.backlog.service,
+    backlogMigration: autopilot.backlog.migration,
+    taskGateway: autopilot.loop.taskGateway,
     settings: autopilot.settings,
     reports: autopilot.report.service,
     insights: autopilot.report.insights,

@@ -9,6 +9,7 @@ import { agentChain, agentKey } from '@shared/project-config';
 import type { Clock } from '../../../shared/clock';
 import { DomainError } from '../../../shared/domain-error';
 import type { EventBus } from '../../../shared/event-bus';
+import type { BacklogMarkdownPolicy, BacklogService } from '../../backlog';
 import type { IterationRepositoryPort } from '../../iteration';
 import type { LoopFilesPort, Project, ProjectService } from '../../project';
 import type { ChatPromptPolicy } from '../domain/chat-prompt.policy';
@@ -20,6 +21,8 @@ import type { ReadOnlyAgent, ReadOnlyWorkspace } from './read-only-agent';
 // Ответ собеседника длится не дольше этого: обсуждение не должно висеть часами
 const TURN_TIMEOUT_MS = 30 * 60_000;
 const RECENT_ITERATIONS = 12;
+// Сколько открытых, сделанных и заблокированных задач видит собеседник сразу; остальное он ищет сам
+const CONTEXT_TASKS = 40;
 const MAX_ACTIVITY = 160;
 const MAX_MESSAGE = 20_000;
 const PUBLISH_MS = 300;
@@ -28,6 +31,8 @@ export interface ChatServiceDeps {
   projects: ProjectService;
   files: LoopFilesPort;
   iterations: IterationRepositoryPort;
+  backlog: BacklogService;
+  markdown: BacklogMarkdownPolicy;
   reader: ReadOnlyAgent;
   store: ChatStorePort;
   proposals: ChatProposalPolicy;
@@ -161,14 +166,19 @@ export class ChatService {
   private async apply(project: Project, proposal: ChatProposal): Promise<void> {
     switch (proposal.kind) {
       case 'backlog': {
-        // Запись с версией: изменённый после предложения бэклог (цикл отметил задачу) не перезаписывается
-        await this.deps.projects.writeFile(
+        // Задачи с названием уже открытой пропускаются: повторное применение ничего не дублирует
+        const open = new Set((await this.deps.backlog.open(project.id)).map(item => item.title));
+        const drafts = this.deps.markdown
+          .drafts(proposal.content)
+          .open.filter(draft => !open.has(draft.title));
+        await this.deps.backlog.add(
           project.id,
-          'backlog',
-          proposal.content,
-          proposal.baseMtimeMs,
+          drafts,
+          proposal.place,
+          'human',
+          null,
+          this.deps.clock.now().toISOString(),
         );
-        this.deps.bus.publish({ type: 'files', projectId: project.id, keys: ['backlog'] });
         return;
       }
       case 'config': {
@@ -222,7 +232,6 @@ export class ChatService {
         failures.push(reply.failure);
         continue;
       }
-      const backlog = await this.deps.files.read(project, 'backlog');
       const extracted = this.deps.proposals.extract(reply.answer);
       const fresh = await this.deps.store.read(project);
       await this.deps.store.write(project, {
@@ -233,9 +242,7 @@ export class ChatService {
       });
       await this.appendAssistant(project, {
         text: extracted.text,
-        proposals: extracted.proposals.map(proposal =>
-          proposal.kind === 'backlog' ? { ...proposal, baseMtimeMs: backlog.mtimeMs } : proposal,
-        ),
+        proposals: extracted.proposals,
         agent: reply.agent,
         costUsd: reply.costUsd,
       });
@@ -271,20 +278,22 @@ export class ChatService {
 
   private async context(project: Project): Promise<Parameters<ChatPromptPolicy['prompt']>[0]> {
     const [backlog, blocked, done, failures, iterations] = await Promise.all([
-      this.deps.files.read(project, 'backlog'),
-      this.deps.files.read(project, 'blocked'),
-      this.deps.files.read(project, 'done'),
+      this.deps.backlog.outline(project.id, CONTEXT_TASKS),
+      this.deps.backlog.finished(project.id, 'blocked', CONTEXT_TASKS, 0),
+      this.deps.backlog.finished(project.id, 'done', CONTEXT_TASKS, 0),
       this.deps.files.read(project, 'failures'),
       this.deps.iterations.list(project.id, RECENT_ITERATIONS, null),
     ]);
+    const closed = (items: typeof done.items): string =>
+      items.map(item => `- ${item.title}${item.note ? ` (${item.note})` : ''}`).join('\n');
     return {
       projectName: project.name,
       config: project.config,
       loopDir: project.loopDir,
       repos: project.config.repos.map(repo => ({ name: repo.name, dir: project.repoDir(repo) })),
-      backlog: backlog.content,
-      blocked: blocked.content,
-      done: done.content,
+      backlog,
+      blocked: closed(blocked.items),
+      done: closed(done.items),
       failures: failures.content,
       iterations,
       loopPhase: this.deps.loopPhase(project.id),

@@ -1,5 +1,6 @@
 import type { Clock } from '../../shared/clock';
 import type { EventBus } from '../../shared/event-bus';
+import type { BacklogModule } from '../backlog';
 import type { IterationModule } from '../iteration';
 import type { LoopModule } from '../loop';
 import { LimitPolicy } from '../loop';
@@ -17,6 +18,7 @@ import { ClaudeTranscripts } from './infrastructure/claude-transcripts';
 export interface ChatModuleDeps {
   projects: ProjectModule;
   iterations: IterationModule;
+  backlog: BacklogModule;
   loop: LoopModule;
   bus: EventBus;
   clock: Clock;
@@ -28,6 +30,8 @@ export function createChatModule(deps: ChatModuleDeps) {
     projects: deps.projects.service,
     files: deps.projects.files,
     iterations: deps.iterations.repository,
+    backlog: deps.backlog.service,
+    markdown: deps.backlog.markdown,
     reader,
     store: new ChatStore(new ClaudeTranscripts()),
     proposals: new ChatProposalPolicy(),

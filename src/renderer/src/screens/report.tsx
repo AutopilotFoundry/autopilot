@@ -103,7 +103,7 @@ export function ReportScreen() {
 }
 
 function ReportBody({ report }: { report: ProjectReport }) {
-  // blocked.md — задачи "- [!]": название и причина, как у сделанных
+  // Заблокированные за период — строки "- [!]": название и причина, как у сделанных
   const blockedTasks = parseBacklog(report.blocked).map(task =>
     [task.title, task.body].filter(Boolean).join(' — '),
   );

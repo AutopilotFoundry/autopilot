@@ -1,16 +1,16 @@
 import { z } from 'zod';
 
-import { parseBacklog } from '@shared/backlog';
-import type { BacklogTask } from '@shared/backlog';
 import type { BacklogReviewSettings } from '@shared/project-config';
+import type { BacklogItemRecord } from '@shared/tasks';
 
 export interface ReviewVerdict {
-  task: BacklogTask;
+  task: BacklogItemRecord;
   reason: string;
 }
 
-// Сколько хвоста blocked.md видит проверяющая модель: свежие отказы важнее старых, а промпт остаётся дешёвым
-const BLOCKED_TAIL_CHARS = 8000;
+// Сколько отклонённого и отложенного видит проверяющая модель: свежие отказы важнее старых, а промпт остаётся дешёвым
+const BLOCKED_CHARS = 8000;
+const BLOCKED_NOTE = 200;
 
 const verdictsSchema = z.array(
   z.object({ n: z.number().int().min(1), ok: z.boolean(), reason: z.string().default('') }),
@@ -18,14 +18,19 @@ const verdictsSchema = z.array(
 
 // Проверка новых задач бэклога дешёвой моделью: что сравнивать, как спросить и как применить ответ
 export class BacklogReviewPolicy {
-  // Новые открытые задачи: их заголовков не было среди открытых задач до итерации
-  public newTasks(before: string, after: string): BacklogTask[] {
-    const known = new Set(parseBacklog(before).map(task => task.title));
-    return parseBacklog(after).filter(task => task.mark === 'open' && !known.has(task.title));
+  // Заблокированные задачи текстом для проверки: свежие первыми, с причиной
+  public blockedText(items: BacklogItemRecord[]): string {
+    let text = '';
+    for (const item of items) {
+      const line = `- ${item.title}${item.note ? ` (${item.note.slice(0, BLOCKED_NOTE)})` : ''}\n`;
+      if (text.length + line.length > BLOCKED_CHARS) break;
+      text += line;
+    }
+    return text;
   }
 
   public prompt(
-    tasks: BacklogTask[],
+    tasks: BacklogItemRecord[],
     settings: BacklogReviewSettings,
     focus: { allowed: string[]; banned: string[] },
     blocked: string,
@@ -38,7 +43,7 @@ export class BacklogReviewPolicy {
     }
     if (settings.checkBlocked && blocked.trim()) {
       rules.push(
-        `Задачи, которые человек уже отклонил или отложил (blocked.md). Новая задача о том же — отказ:\n${blocked.slice(-BLOCKED_TAIL_CHARS)}`,
+        `Задачи, которые человек уже отклонил или отложил. Новая задача о том же — отказ:\n${blocked}`,
       );
     }
     if (settings.rules.trim()) rules.push(`Правила человека:\n${settings.rules.trim()}`);
@@ -73,7 +78,7 @@ ${list}
   }
 
   // Отказы из ответа модели; неразборчивый ответ — null, и задачи остаются как есть
-  public parse(answer: string, tasks: BacklogTask[]): ReviewVerdict[] | null {
+  public parse(answer: string, tasks: BacklogItemRecord[]): ReviewVerdict[] | null {
     const start = answer.indexOf('[');
     const end = answer.lastIndexOf(']');
     if (start === -1 || end <= start) return null;
@@ -91,17 +96,5 @@ ${list}
         ? [{ task, reason: verdict.reason.trim() || 'нарушает правила проверки' }]
         : [];
     });
-  }
-
-  // Отклонённая задача становится «- [!]» с причиной: архивация цикла перенесёт её в blocked.md
-  public reject(backlog: string, verdicts: ReviewVerdict[]): string {
-    const lines = backlog.split('\n');
-    for (const verdict of verdicts) {
-      const line = lines[verdict.task.line];
-      if (line === undefined || !/^- \[ \]/.test(line)) continue;
-      lines[verdict.task.line] =
-        `${line.replace('- [ ]', '- [!]')} (отклонено проверкой бэклога: ${verdict.reason})`;
-    }
-    return lines.join('\n');
   }
 }
