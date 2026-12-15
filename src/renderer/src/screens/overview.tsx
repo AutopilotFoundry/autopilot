@@ -161,10 +161,8 @@ export function OverviewScreen() {
             />
           </section>
         }>
-        {/* Подробности итерации прилипают к верху: лента агента остаётся на виду, пока листаешь список итераций */}
-        <section
-          aria-label="Итерация"
-          className="min-w-0 lg:sticky lg:top-4 lg:max-h-[calc(100vh-128px)] lg:overflow-y-auto lg:overscroll-contain">
+        {/* Колонка тянется на высоту списка итераций: в ней лента агента прилипает к верху при прокрутке */}
+        <section aria-label="Итерация" className="h-full min-w-0">
           {selected ? <IterationDetail record={selected} now={now} /> : null}
         </section>
       </SplitView>
@@ -561,7 +559,7 @@ function IterationDetail({ record, now }: { record: IterationRecord; now: number
   }, [record.outcome, saved.data, history.data, live]);
 
   return (
-    <article className="flex flex-col gap-4">
+    <article className="flex h-full flex-col gap-4">
       <header className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="font-mono text-[15px] font-semibold tabular">№{record.number}</h2>
@@ -670,6 +668,7 @@ function IterationDetail({ record, now }: { record: IterationRecord; now: number
       ) : null}
 
       <AgentFeed
+        sticky
         events={events}
         live={record.outcome === 'running'}
         emptyText={

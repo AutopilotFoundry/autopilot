@@ -13,14 +13,20 @@ import type { PaneOptions } from './resizable';
 const FEED_PANE: PaneOptions = { initial: 560, min: 200, max: 1600 };
 
 // Поток сессии агента: мысли текстом, вызовы инструментов строкой, их вывод свёрнут
+// Сколько высоты окна оставить прилипшей ленте под шапкой приложения и ручкой размера
+const STICKY_RESERVE = 150;
+
 export function AgentFeed({
   events,
   live,
   emptyText,
+  sticky = false,
 }: {
   events: AgentEvent[];
   live: boolean;
   emptyText: string;
+  // Лента прилипает к верху прокрутки и не выше окна: остаётся на виду, пока листают соседний список
+  sticky?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [stick, setStick] = useState(true);
@@ -48,11 +54,13 @@ export function AgentFeed({
     );
   }
   return (
-    <div className="flex flex-col">
+    <div className={`flex flex-col ${sticky ? 'sticky top-3 z-10' : ''}`}>
       <div
         ref={box}
-        className="min-h-[160px] overflow-y-auto rounded-lg border border-line bg-sunken px-4 py-3"
-        style={{ maxHeight: pane.size }}
+        className="min-h-[160px] overflow-y-auto overscroll-contain rounded-lg border border-line bg-sunken px-4 py-3"
+        style={{
+          maxHeight: sticky ? `min(${pane.size}px, calc(100vh - ${STICKY_RESERVE}px))` : pane.size,
+        }}
         aria-live={live ? 'polite' : undefined}>
         {events.length === 0 ? (
           <p className="py-8 text-center text-[13px] text-text-3">{emptyText}</p>
