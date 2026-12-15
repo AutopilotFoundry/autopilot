@@ -15,7 +15,6 @@ const CHARS_PER_TOKEN = 3.2;
 // или может читать целиком (решения, разборы)
 const HEAVY_TOKENS: Record<string, number> = {
   prompt: 6000,
-  backlog: 4000,
   failures: 3000,
 };
 
@@ -47,7 +46,7 @@ export class InsightsService {
   }
 
   public async promptStats(projectId: string): Promise<PromptStats> {
-    const keys = ['prompt', 'backlog', 'failures', 'decisions', 'analysis'] as const;
+    const keys = ['prompt', 'failures', 'decisions', 'analysis'] as const;
     const [project, ...contents] = await Promise.all([
       this.projects.get(projectId),
       ...keys.map(key => this.projects.readFile(projectId, key)),

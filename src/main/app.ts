@@ -1,6 +1,7 @@
 import { app } from 'electron';
 import { join } from 'node:path';
 
+import { createBacklogModule } from './modules/backlog';
 import { createChatModule } from './modules/chat';
 import { createIterationModule } from './modules/iteration';
 import { createLegacyImportModule } from './modules/legacy-import';
@@ -20,9 +21,11 @@ import {
 } from './platform/desktop/desktop';
 import { SecretBox } from './platform/desktop/secret-box';
 import { GitClient } from './platform/git/git.client';
+import { installAgentCli } from './platform/process/agent-cli';
 import { ProcessRunner } from './platform/process/process-runner';
 import { ShellEnvironment } from './platform/process/shell-environment';
 import { UpdateChecker } from './platform/update/update-checker';
+import { controlSocketPath } from './presentation/ipc/control-socket';
 import { SystemClock } from './shared/clock';
 import { EventBus } from './shared/event-bus';
 
@@ -54,10 +57,28 @@ export async function createApp(openWindow: (projectId: string | null) => void) 
     loops: { isActive: projectId => loop?.supervisor.isActive(projectId) ?? false },
   });
   const iterations = createIterationModule(dataSource);
+  const backlog = createBacklogModule({ dataSource, bus });
+  // Бэклог прежних версий лежал файлами: при старте он переносится в базу, файлы остаются рядом с суффиксом
+  for (const project of await projects.service.list()) {
+    await backlog.migration
+      .run(project, clock.now().toISOString())
+      .catch((error: unknown) => console.error('[backlog-migration]', project.rootDir, error));
+  }
+  const appRoot = app.isPackaged ? process.resourcesPath : app.getAppPath();
+  const agentCliDir = await installAgentCli(
+    join(app.getPath('userData'), 'agent-bin'),
+    process.execPath,
+    join(appRoot, 'bin', 'autopilot.mjs'),
+  );
+  const agentCli = agentCliDir
+    ? { dir: agentCliDir, socket: controlSocketPath(app.getPath('userData')) }
+    : null;
   loop = createLoopModule({
     dataSource,
     projects,
     iterations,
+    backlog,
+    agentCli,
     settings,
     git,
     processes,
@@ -84,13 +105,14 @@ export async function createApp(openWindow: (projectId: string | null) => void) 
     dataSource,
     projects,
     iterations,
+    backlog,
     completions: loop.completions,
     clock,
     bus,
   });
   report.compactor.start();
-  const legacy = createLegacyImportModule(projects, iterations);
-  const chat = createChatModule({ projects, iterations, loop, bus, clock });
+  const legacy = createLegacyImportModule(projects, iterations, backlog);
+  const chat = createChatModule({ projects, iterations, backlog, loop, bus, clock });
   const updates = new UpdateChecker({
     processes,
     bus,
@@ -110,6 +132,7 @@ export async function createApp(openWindow: (projectId: string | null) => void) 
     settings,
     projects,
     iterations,
+    backlog,
     loop,
     legacy,
     report,

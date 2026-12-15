@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { NOTE_SCOPES } from './loop';
+import { TASK_PLACES } from './tasks';
 
 // Обсуждение проекта с агентом: разговор о бэклоге, плане и настройках. Агент только читает; всё, что он хочет
 // изменить, приходит предложением, и человек применяет его кнопкой
@@ -9,13 +10,12 @@ export const CHAT_PROPOSAL_STATUSES = ['pending', 'applied', 'dismissed'] as con
 export type ChatProposalStatus = (typeof CHAT_PROPOSAL_STATUSES)[number];
 
 export const chatProposalSchema = z.discriminatedUnion('kind', [
-  // Новый текст backlog.md целиком: порядок задач и есть план
+  // Новые задачи бэклога текстом markdown: встают в начало (top) или в конец. Задачи с названием уже открытой
+  // при применении пропускаются, поэтому повторное применение ничего не дублирует
   z.object({
     kind: z.literal('backlog'),
     content: z.string(),
-    // Версия бэклога, на которую опирается предложение: если цикл или человек его с тех пор поменяли,
-    // применить нельзя — иначе отметки цикла о сделанном потеряются
-    baseMtimeMs: z.number().nullable().default(null),
+    place: z.enum(TASK_PLACES).default('bottom'),
     status: z.enum(CHAT_PROPOSAL_STATUSES),
   }),
   // Частичная правка config.json: объекты сливаются, остальное заменяется

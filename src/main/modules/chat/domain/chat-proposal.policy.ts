@@ -6,7 +6,8 @@ import { projectConfigSchema } from '@shared/project-config';
 import type { ProjectConfig } from '@shared/project-config';
 
 // Предложения агента в ответе — блоки кода с особым языком. Всё остальное в ответе — просто текст разговора
-const BLOCK = /```(autopilot-backlog|autopilot-config|autopilot-note)[^\n]*\n([\s\S]*?)\n```/g;
+// У блока задач после языка может стоять top: задачи встанут в начало бэклога
+const BLOCK = /```(autopilot-backlog|autopilot-config|autopilot-note)([^\n]*)\n([\s\S]*?)\n```/g;
 const noteSchema = z.object({
   scope: z.enum(NOTE_SCOPES).default('next'),
   // Длиннее не сохранится: такой блок остаётся текстом ответа, а не кнопкой, которая потеряет указание
@@ -19,8 +20,8 @@ export class ChatProposalPolicy {
   // Текст для показа без блоков предложений и сами предложения; блок, который не разобрался, остаётся в тексте
   public extract(text: string): { text: string; proposals: ChatProposal[] } {
     const proposals: ChatProposal[] = [];
-    const rest = text.replace(BLOCK, (whole, kind: string, body: string) => {
-      const proposal = this.parse(kind, body);
+    const rest = text.replace(BLOCK, (whole, kind: string, info: string, body: string) => {
+      const proposal = this.parse(kind, info.trim(), body);
       if (proposal === null) return whole;
       proposals.push(proposal);
       return '';
@@ -33,11 +34,16 @@ export class ChatProposalPolicy {
     return projectConfigSchema.parse(this.merge(config, patch));
   }
 
-  private parse(kind: string, body: string): ChatProposal | null {
+  private parse(kind: string, info: string, body: string): ChatProposal | null {
     if (kind === 'autopilot-backlog') {
       const content = body.trim();
       return content
-        ? { kind: 'backlog', content: `${content}\n`, baseMtimeMs: null, status: 'pending' }
+        ? {
+            kind: 'backlog',
+            content: `${content}\n`,
+            place: info === 'top' ? 'top' : 'bottom',
+            status: 'pending',
+          }
         : null;
     }
     const json = safeJson(body);

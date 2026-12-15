@@ -16,19 +16,16 @@ import {
 import type { Check, ProjectConfig, RepoConfig } from '@shared/project-config';
 
 import { DomainError } from '../../../shared/domain-error';
+import type { BacklogMarkdownPolicy, BacklogService } from '../../backlog';
 import type { IterationRepositoryPort } from '../../iteration';
 import type { FolderInspectorPort, LoopFilesPort, Project, ProjectService } from '../../project';
-import { DEFAULT_BACKLOG } from '../../project';
 import type { LegacyJournalParser } from '../domain/legacy-journal.parser';
 import type { LegacyScript, LegacyScriptParser } from '../domain/legacy-script.parser';
 
 import type { LegacySource, LegacySourcePort } from './ports/legacy-source.port';
 
-// Файлы старого цикла, которые переезжают как есть
+// Файлы старого цикла, которые переезжают как есть; бэклог с историей переносится в базу
 const COPIED_FILES: [string, LoopFileKey][] = [
-  ['backlog.md', 'backlog'],
-  ['done.md', 'done'],
-  ['blocked.md', 'blocked'],
   ['decisions.md', 'decisions'],
   ['analysis.md', 'analysis'],
   ['failures.md', 'failures'],
@@ -47,6 +44,8 @@ export class LegacyImportService {
     private readonly projects: ProjectService,
     private readonly files: LoopFilesPort,
     private readonly iterations: IterationRepositoryPort,
+    private readonly backlog: BacklogService,
+    private readonly markdown: BacklogMarkdownPolicy,
   ) {}
 
   public async preview(sourceDirInput: string, rootDirInput: string): Promise<LegacyImportPreview> {
@@ -63,11 +62,19 @@ export class LegacyImportService {
       fixPrompt: this.relocate(legacy.texts['fix-prompt.md'] ?? ''),
     };
     for (const [name, key] of COPIED_FILES) files[key] = legacy.texts[name] ?? '';
+    const backlog = this.markdown.drafts(legacy.texts['backlog.md'] ?? '');
     return {
       sourceDir,
       rootDir,
       config: await this.buildConfig(legacy, rootDir),
       files,
+      tasks: {
+        open: backlog.open.length,
+        done: backlog.done.length + this.markdown.drafts(legacy.texts['done.md'] ?? '').done.length,
+        blocked:
+          backlog.blocked.length +
+          this.markdown.drafts(legacy.texts['blocked.md'] ?? '').blocked.length,
+      },
       iterations: this.history(legacy, '').length,
       warnings,
     };
@@ -76,19 +83,29 @@ export class LegacyImportService {
   public async import(sourceDir: string, rootDir: string): Promise<Project> {
     const preview = await this.preview(sourceDir, rootDir);
     // История разбирается до создания проекта: ошибка разбора не оставит полупустой проект
-    const history = this.history(await this.source.read(preview.sourceDir), '');
+    const legacy = await this.source.read(preview.sourceDir);
+    const history = this.history(legacy, '');
     const project = await this.projects.create({
       rootDir: preview.rootDir,
       config: preview.config,
       prompt: preview.files.prompt ?? '',
       fixPrompt: preview.files.fixPrompt ?? '',
-      backlog: preview.files.backlog ?? DEFAULT_BACKLOG,
+      backlog: '',
     });
     try {
       for (const [, key] of COPIED_FILES) {
         const content = preview.files[key];
-        if (key !== 'backlog' && content) await this.files.write(project, key, content);
+        if (content) await this.files.write(project, key, content);
       }
+      await this.backlog.importFiles(
+        project.id,
+        {
+          backlog: legacy.texts['backlog.md'] ?? '',
+          done: legacy.texts['done.md'] ?? '',
+          blocked: legacy.texts['blocked.md'] ?? '',
+        },
+        new Date().toISOString(),
+      );
       await this.iterations.saveMany(history.map(record => ({ ...record, projectId: project.id })));
     } catch (error) {
       // Проект без истории не регистрируется; папка .autopilot остаётся, её можно подключить или удалить

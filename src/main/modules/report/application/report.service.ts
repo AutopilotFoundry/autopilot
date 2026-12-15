@@ -1,8 +1,8 @@
-import { parseBacklog } from '@shared/backlog';
 import type { ProjectReport, ReportRange } from '@shared/report';
 
 import type { Clock } from '../../../shared/clock';
 import { DomainError } from '../../../shared/domain-error';
+import type { BacklogService } from '../../backlog';
 import type { IterationRepositoryPort } from '../../iteration';
 import type { AgentCompletionService } from '../../loop';
 import type { LoopFilesPort, Project, ProjectService } from '../../project';
@@ -20,6 +20,7 @@ export class ReportService {
     private readonly projects: ProjectService,
     private readonly files: LoopFilesPort,
     private readonly iterations: IterationRepositoryPort,
+    private readonly backlog: BacklogService,
     private readonly store: ReportStorePort,
     private readonly completions: AgentCompletionService,
     private readonly ranges: ReportRangePolicy,
@@ -72,24 +73,30 @@ export class ReportService {
     range: ReportRange,
   ): Promise<Omit<ProjectReport, 'summary'>> {
     const now = this.clock.now();
-    const [seenTo, recent, backlog] = await Promise.all([
+    const [seenTo, recent, open] = await Promise.all([
       this.store.seenTo(project.id),
       this.iterations.list(project.id, RECENT_FOR_RANGE, null),
-      this.files.read(project, 'backlog'),
+      this.backlog.open(project.id),
     ]);
     const from = this.ranges.from(range, { now, seenTo, recent });
     const to = now.toISOString();
     const iterations = await this.iterations.between(project.id, from, to);
     // Дописанное в файлы памяти — от отметки первой итерации периода; у старых итераций отметок нет
     const marks = iterations[0]?.marks ?? null;
-    const [decisions, analysis, blocked] = await Promise.all(
-      (['decisions', 'analysis', 'blocked'] as const).map(key =>
-        iterations.length === 0
-          ? Promise.resolve('')
-          : this.files.readSince(project, key, marks?.[key] ?? Number.MAX_SAFE_INTEGER),
+    const [[decisions, analysis], blockedItems] = await Promise.all([
+      Promise.all(
+        (['decisions', 'analysis'] as const).map(key =>
+          iterations.length === 0
+            ? Promise.resolve('')
+            : this.files.readSince(project, key, marks?.[key] ?? Number.MAX_SAFE_INTEGER),
+        ),
       ),
-    );
-    const open = parseBacklog(backlog.content).filter(task => task.mark === 'open');
+      this.backlog.finishedBetween(project.id, 'blocked', from, to),
+    ]);
+    // Заблокированное за период — из бэклога в базе, строками как прежде в blocked.md
+    const blocked = blockedItems
+      .map(item => `- [!] ${item.title}${item.note ? ` (${item.note})` : ''}`)
+      .join('\n');
     return this.builder.build({
       projectId: project.id,
       range,

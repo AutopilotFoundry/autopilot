@@ -21,11 +21,13 @@ import {
 } from '@shared/loop';
 import { projectConfigSchema, REVIEW_SCOPES } from '@shared/project-config';
 import { reportRangeSchema } from '@shared/report';
+import { agentTaskRequestSchema, TASK_PLACES, TASK_STATUSES, taskDraftSchema } from '@shared/tasks';
 
+import type { BacklogFilesMigration, BacklogService } from '../../modules/backlog';
 import type { AssistService, ChatService } from '../../modules/chat';
 import type { IterationRepositoryPort } from '../../modules/iteration';
 import type { LegacyImportModule } from '../../modules/legacy-import';
-import type { LoopSupervisor } from '../../modules/loop';
+import type { AgentTaskGateway, LoopSupervisor } from '../../modules/loop';
 import type { ReviewService } from '../../modules/loop';
 import type { LoopFilesPort, ProjectService } from '../../modules/project';
 import type { InsightsService, ReportService } from '../../modules/report';
@@ -58,6 +60,9 @@ export interface ApiRouterDeps {
   iterations: IterationRepositoryPort;
   loops: LoopSupervisor;
   legacy: LegacyImportModule;
+  backlog: BacklogService;
+  backlogMigration: BacklogFilesMigration;
+  taskGateway: AgentTaskGateway;
   settings: SettingsRepository;
   reports: ReportService;
   insights: InsightsService;
@@ -95,6 +100,7 @@ export class ApiRouter {
     this.handlers = {
       ...this.projectHandlers(),
       ...this.loopHandlers(),
+      ...this.backlogHandlers(),
       ...this.historyHandlers(),
       ...this.reportHandlers(),
       ...this.appHandlers(),
@@ -139,7 +145,7 @@ export class ApiRouter {
   }
 
   private projectHandlers() {
-    const { projects, summaries, legacy } = this.deps;
+    const { projects, summaries, legacy, backlog, backlogMigration } = this.deps;
     return {
       'projects.list': async () => summaries.list(),
       'projects.get': async (input: unknown) =>
@@ -157,12 +163,16 @@ export class ApiRouter {
             backlog: z.string(),
           })
           .parse(input);
-        return summaries.details((await projects.create(parsed)).id);
+        const project = await projects.create(parsed);
+        await backlog.importMarkdown(project.id, parsed.backlog, 'bottom', 'human', now());
+        return summaries.details(project.id);
       },
       'projects.attach': async (input: unknown) => {
         const project = await projects.attach(
           z.object({ rootDir: z.string().min(1) }).parse(input).rootDir,
         );
+        // Проект прежней версии приносит бэклог файлами: он переезжает в базу
+        await backlogMigration.run(project, now());
         return summaries.details(project.id);
       },
       'projects.updateConfig': async (input: unknown) => {
@@ -185,6 +195,125 @@ export class ApiRouter {
           (await legacy.service.import(parsed.sourceDir, parsed.rootDir)).id,
         );
       },
+    };
+  }
+
+  private backlogHandlers() {
+    const { backlog, projects, taskGateway } = this.deps;
+    const itemRef = z.object({ itemId: z.string().min(1) });
+    const subtaskRef = z.object({ subtaskId: z.string().min(1) });
+    const patch = {
+      title: z.string().trim().min(1).max(500).optional(),
+      body: z.string().max(8000).optional(),
+      tags: taskDraftSchema.shape.tags.optional(),
+    };
+    const drafts = z.array(taskDraftSchema).min(1).max(50);
+    return {
+      'backlog.open': async (input: unknown) => {
+        const { projectId } = projectRef.parse(input);
+        return backlog.open((await projects.get(projectId)).id);
+      },
+      'backlog.history': async (input: unknown) => {
+        const parsed = projectRef
+          .extend({
+            status: z.enum(['done', 'blocked']),
+            limit: z.number().int().min(1).max(200),
+            offset: z.number().int().min(0),
+          })
+          .parse(input);
+        const project = await projects.get(parsed.projectId);
+        return backlog.finished(project.id, parsed.status, parsed.limit, parsed.offset);
+      },
+      'backlog.search': async (input: unknown) => {
+        const parsed = projectRef.extend({ query: z.string().trim().min(1).max(200) }).parse(input);
+        const project = await projects.get(parsed.projectId);
+        const hits = await backlog.search(project.id, parsed.query, 50);
+        return hits
+          .map(
+            hit =>
+              `${hit.item ? `${hit.item} › ` : ''}${hit.title}${hit.note ? ` — ${hit.note}` : ''}`,
+          )
+          .join('\n');
+      },
+      'backlog.add': async (input: unknown) => {
+        const parsed = projectRef
+          .extend({ tasks: drafts, place: z.enum(TASK_PLACES) })
+          .parse(input);
+        const project = await projects.get(parsed.projectId);
+        return backlog.add(project.id, parsed.tasks, parsed.place, 'human', null, now());
+      },
+      'backlog.import': async (input: unknown) => {
+        const parsed = projectRef
+          .extend({ markdown: z.string().max(200_000), place: z.enum(TASK_PLACES) })
+          .parse(input);
+        const project = await projects.get(parsed.projectId);
+        return backlog.importMarkdown(project.id, parsed.markdown, parsed.place, 'human', now());
+      },
+      'backlog.update': async (input: unknown) => {
+        const parsed = itemRef.extend(patch).parse(input);
+        return backlog.update(parsed.itemId, {
+          ...(parsed.title !== undefined ? { title: parsed.title } : {}),
+          ...(parsed.body !== undefined ? { body: parsed.body } : {}),
+          ...(parsed.tags !== undefined ? { tags: parsed.tags } : {}),
+        });
+      },
+      'backlog.remove': async (input: unknown) => {
+        await backlog.remove(itemRef.parse(input).itemId);
+        return null;
+      },
+      'backlog.move': async (input: unknown) => {
+        const parsed = itemRef.extend({ index: z.number().int().min(0) }).parse(input);
+        await backlog.move(parsed.itemId, parsed.index);
+        return null;
+      },
+      'backlog.reopen': async (input: unknown) => {
+        await backlog.reopen(itemRef.parse(input).itemId);
+        return null;
+      },
+      'backlog.block': async (input: unknown) => {
+        const parsed = itemRef.extend({ reason: z.string().trim().min(1).max(2000) }).parse(input);
+        await backlog.finish(parsed.itemId, 'blocked', parsed.reason, null, now());
+        return null;
+      },
+      'backlog.close': async (input: unknown) => {
+        await backlog.finish(
+          itemRef.parse(input).itemId,
+          'done',
+          'отмечено человеком',
+          null,
+          now(),
+        );
+        return null;
+      },
+      'backlog.resetSpec': async (input: unknown) => {
+        await backlog.resetSpec(itemRef.parse(input).itemId);
+        return null;
+      },
+      'backlog.addSubtasks': async (input: unknown) => {
+        const parsed = itemRef.extend({ tasks: drafts }).parse(input);
+        await backlog.addSubtasks(parsed.itemId, parsed.tasks, null, 'human', null, now());
+        return null;
+      },
+      'backlog.updateSubtask': async (input: unknown) => {
+        const parsed = subtaskRef.extend(patch).parse(input);
+        await backlog.updateSubtask(parsed.subtaskId, {
+          ...(parsed.title !== undefined ? { title: parsed.title } : {}),
+          ...(parsed.body !== undefined ? { body: parsed.body } : {}),
+          ...(parsed.tags !== undefined ? { tags: parsed.tags } : {}),
+        });
+        return null;
+      },
+      'backlog.subtaskStatus': async (input: unknown) => {
+        const parsed = subtaskRef.extend({ status: z.enum(TASK_STATUSES) }).parse(input);
+        await backlog.setSubtaskStatus(parsed.subtaskId, parsed.status, null, null, now());
+        return null;
+      },
+      'backlog.removeSubtask': async (input: unknown) => {
+        await backlog.removeSubtask(subtaskRef.parse(input).subtaskId);
+        return null;
+      },
+      'agent.task': async (input: unknown) =>
+        taskGateway.handle(agentTaskRequestSchema.parse(input)),
     };
   }
 
@@ -509,4 +638,8 @@ const MIME: Record<string, string> = {
 
 function mimeOf(file: string): string {
   return MIME[file.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream';
+}
+
+function now(): string {
+  return new Date().toISOString();
 }

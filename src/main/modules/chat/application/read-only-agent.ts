@@ -67,6 +67,7 @@ export class ReadOnlyAgent {
       addDirs: workspace.dirs.filter(dir => dir !== workspace.workDir),
       readOnly: true,
       env: { ...workspace.env },
+      pathPrefix: null,
       extraArgs: request.setup.extraArgs,
       maxBudgetUsd: null,
       logPath: workspace.logPath,
