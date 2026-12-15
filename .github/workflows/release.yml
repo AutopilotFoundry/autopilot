@@ -1,5 +1,6 @@
 # Сборка Autopilot под macOS, Windows и Linux. Каждая система собирается на своей машине:
-# нативный модуль SQLite компилируется под неё, а установщик Windows подписывается его же инструментами
+# нативный модуль SQLite компилируется под неё, а установщик Windows подписывается его же инструментами.
+# Установщики идут сразу в черновик релиза, без артефактов Actions: квота хранилища артефактов не участвует
 name: build
 
 on:
@@ -7,8 +8,28 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
+  # Черновик релиза тега: сборки выкладывают в него установщики. Повторный запуск берёт уже созданный
+  draft:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Черновик релиза
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "${{ github.ref_name }}" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create "${{ github.ref_name }}" -R "${{ github.repository }}" \
+              --draft --verify-tag --generate-notes --title "${{ github.ref_name }}"
+          fi
+
   build:
+    needs: draft
+    # Ручной запуск без тега только собирает и проверяет: черновика нет, выкладывать некуда
+    if: always() && (needs.draft.result == 'success' || needs.draft.result == 'skipped')
     strategy:
       fail-fast: false
       matrix:
@@ -31,31 +52,23 @@ jobs:
       - run: npm run lint
       - run: npx electron-vite build
       - run: npx electron-builder ${{ matrix.target }} --publish never
-      # Артефакты нужны только шагу release этого же запуска: день хранения, чтобы установщики не копились в квоте
-      - uses: actions/upload-artifact@v5
-        with:
-          retention-days: 1
-          name: autopilot-${{ matrix.os }}
-          path: |
-            dist/*.dmg
-            dist/*.zip
-            dist/*.exe
-            dist/*.AppImage
-            dist/*.deb
-          if-no-files-found: error
+      - name: Установщики в черновик релиза
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          files=(dist/*.dmg dist/*.zip dist/*.exe dist/*.AppImage dist/*.deb)
+          if [ ${#files[@]} -eq 0 ]; then echo "Установщиков нет" >&2; exit 1; fi
+          gh release upload "${{ github.ref_name }}" "${files[@]}" -R "${{ github.repository }}" --clobber
 
-  # Тег v* публикует установщики всех систем одним релизом
+  # Все системы собрались: черновик публикуется
   release:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
-      - uses: actions/download-artifact@v5
-        with:
-          path: dist
-          merge-multiple: true
       # Сборки тегов идут параллельно и кончаются в любом порядке: «Latest» получает только старшая версия,
       # а не релиз, который опубликован последним
       - name: Старшая ли это версия
@@ -66,11 +79,12 @@ jobs:
           highest=$(gh api repos/${{ github.repository }}/git/matching-refs/tags/v --paginate --jq '.[].ref' \
             | sed 's#^refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
           if [ "$highest" = "${{ github.ref_name }}" ]; then echo "make=true" >> "$GITHUB_OUTPUT"; else echo "make=false" >> "$GITHUB_OUTPUT"; fi
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*
-          generate_release_notes: true
-          make_latest: ${{ steps.latest.outputs.make }}
+      - name: Опубликовать релиз
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release edit "${{ github.ref_name }}" -R "${{ github.repository }}"
+          --draft=false --latest=${{ steps.latest.outputs.make }}
       # Отметка «релиз собран и выложен»: приложение сообщает о новой версии только по ней, а не по тегу v*,
       # который появляется до сборки и остаётся, даже если сборка упала
       - name: Отметить релиз опубликованным
