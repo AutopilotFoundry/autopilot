@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { ChevronDown, GitBranch, GitCommitHorizontal, X } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 
 import { NOTE_SCOPES, noteScopeSchema } from '@shared/loop';
 import type {
@@ -94,41 +95,46 @@ export function OverviewScreen() {
   }
 
   return (
-    <div className="mx-auto flex max-w-[1400px] flex-col gap-8 px-8 py-6">
-      <section aria-labelledby="strip-title">
-        <SectionTitle
-          aside={
-            <div
-              className="flex rounded-md border border-line bg-raised p-0.5"
-              role="group"
-              aria-label="Окно ленты">
-              {CHART_WINDOWS.map(option => (
-                <button
-                  key={option.hours}
-                  type="button"
-                  aria-pressed={hours === option.hours}
-                  onClick={() => setHours(option.hours)}
-                  className="rounded px-2.5 py-1 text-[12.5px] text-text-2 transition-colors hover:text-text aria-pressed:bg-sunken aria-pressed:font-medium aria-pressed:text-text">
-                  {option.label}
-                </button>
-              ))}
-            </div>
-          }>
-          <span id="strip-title">Лента</span>
-        </SectionTitle>
-        <div className="chart-paper overflow-hidden rounded-lg border border-line shadow-card">
-          <StripChart
-            iterations={list}
+    <div className="mx-auto flex max-w-[1400px] flex-col gap-6 px-8 py-5">
+      {/* Полоска ленты и указания сжаты над историей: главное на экране — итерации, большая лента в «Аналитике» */}
+      <div className="flex flex-col gap-3">
+        <section
+          aria-label="Лента итераций"
+          className="chart-paper overflow-visible rounded-lg border border-line shadow-card">
+          <div className="px-1 pt-1.5">
+            <StripChart
+              compact
+              iterations={list}
+              hours={hours}
+              now={now}
+              selectedId={selected?.id ?? null}
+              onSelect={select}
+            />
+          </div>
+          <StatsRow
+            stats={stats.data}
             hours={hours}
-            now={now}
-            selectedId={selected?.id ?? null}
-            onSelect={select}
+            aside={
+              <div
+                className="flex rounded-md border border-line bg-raised p-0.5"
+                role="group"
+                aria-label="Окно ленты">
+                {CHART_WINDOWS.map(option => (
+                  <button
+                    key={option.hours}
+                    type="button"
+                    aria-pressed={hours === option.hours}
+                    onClick={() => setHours(option.hours)}
+                    className="rounded px-2 py-0.5 text-[12px] text-text-2 transition-colors hover:text-text aria-pressed:bg-sunken aria-pressed:font-medium aria-pressed:text-text">
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            }
           />
-          <StatsRow stats={stats.data} hours={hours} />
-        </div>
-      </section>
-
-      <NotesBox projectId={projectId} />
+        </section>
+        <NotesBox projectId={projectId} />
+      </div>
 
       <SplitView
         pane={historyPane}
@@ -177,7 +183,8 @@ const NOTE_SCOPE_LABELS: Record<NoteScope, { label: string; about: string }> = {
   plan: { label: 'При планировании', about: 'одной сессии планирования' },
 };
 
-// Очередь указаний агенту: цикл дописывает их в промпт, разовые убирает после использования
+// Указания агенту: строка ввода раскрывается при фокусе, очередь — под счётчиком.
+// Цикл дописывает указания в промпт, разовые убирает после использования
 function NotesBox({ projectId }: { projectId: string }) {
   const id = useId();
   const notes = useNotes(projectId);
@@ -186,14 +193,16 @@ function NotesBox({ projectId }: { projectId: string }) {
   const confirm = useConfirm();
   const [text, setText] = useState('');
   const [scope, setScope] = useState<NoteScope>('next');
-  const [open, setOpen] = useState(() => readNotesOpen(projectId));
+  const [focused, setFocused] = useState(false);
+  const [open, setOpen] = useState(() => readQueueOpen(projectId));
   const [expanded, setExpanded] = useState<string | null>(null);
   const toggle = (): void => {
     setOpen(!open);
-    writeNotesOpen(projectId, !open);
+    writeQueueOpen(projectId, !open);
   };
   const list = notes.data ?? [];
   const attachments = useAttachments(projectId);
+  const active = focused || text.length > 0 || attachments.items.length > 0;
   const ready = (text.trim().length > 0 || attachments.items.length > 0) && !attachments.uploading;
   const submit = (): void => {
     if (!ready) return;
@@ -213,85 +222,46 @@ function NotesBox({ projectId }: { projectId: string }) {
     );
   };
   return (
-    <section aria-labelledby={`${id}-title`}>
-      <SectionTitle>
-        <button
-          type="button"
-          onClick={toggle}
-          aria-expanded={open}
-          aria-controls={`${id}-body`}
-          className="flex items-center gap-1.5 rounded hover:text-text-2">
-          <ChevronDown
-            className={`size-4 transition-transform duration-200 ${open ? '' : '-rotate-90'}`}
-            aria-hidden
-          />
-          <span id={`${id}-title`}>Указания агенту</span>
-          {list.length > 0 ? (
-            <span className="rounded-full bg-sunken px-1.5 font-mono text-[11px] font-normal text-text-3 tabular">
-              {list.length}
-            </span>
-          ) : null}
-        </button>
-      </SectionTitle>
-      <div
-        id={`${id}-body`}
-        hidden={!open}
-        className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-3">
+    <section
+      aria-label="Указания агенту"
+      className="flex flex-col gap-2 rounded-lg border border-line bg-raised p-2"
+      onFocus={() => setFocused(true)}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+      }}>
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <AttachDropZone attachments={attachments}>
+            <Textarea
+              aria-label="Новое указание"
+              rows={active ? 3 : 1}
+              placeholder="Указание агенту: например, нагрузку не трогай, доделай окно гильдии. Скриншот — ⌘V или перетащи"
+              className="resize-none"
+              value={text}
+              onChange={event => setText(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) submit();
+              }}
+            />
+          </AttachDropZone>
+        </div>
         {list.length > 0 ? (
-          <ul className="flex max-h-[320px] flex-col gap-1.5 overflow-y-auto">
-            {list.map(note => (
-              <li key={note.id} className="flex items-start gap-3 text-[13px]">
-                <span className="mt-0.5 w-[150px] shrink-0 text-[12px] text-text-3">
-                  {NOTE_SCOPE_LABELS[note.scope].label}
-                </span>
-                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                  {/* Длинное указание свёрнуто в две строки, щелчок разворачивает и сворачивает */}
-                  <button
-                    type="button"
-                    onClick={() => setExpanded(expanded === note.id ? null : note.id)}
-                    aria-expanded={expanded === note.id}
-                    title={expanded === note.id ? 'Свернуть' : 'Показать целиком'}
-                    className={`text-left whitespace-pre-wrap ${expanded === note.id ? '' : 'line-clamp-2'}`}>
-                    {note.text}
-                  </button>
-                  {note.attachments.length > 0 ? (
-                    <div className="flex flex-wrap gap-1.5">
-                      {note.attachments.map(file => (
-                        <AttachmentChip key={file} projectId={projectId} file={file} />
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-                <IconButton
-                  icon={X}
-                  label="Убрать указание"
-                  className="hover:text-fail"
-                  onClick={() =>
-                    confirm.ask({
-                      title: 'Убрать указание?',
-                      body: 'Агент его больше не получит. Текст указания не сохранится.',
-                      confirmLabel: 'Убрать',
-                      onConfirm: () => remove.mutate({ projectId, noteId: note.id }),
-                    })
-                  }
-                />
-              </li>
-            ))}
-          </ul>
+          <button
+            type="button"
+            onClick={toggle}
+            aria-expanded={open}
+            aria-controls={`${id}-queue`}
+            className="flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface hover:text-text">
+            <span className="font-mono text-text tabular">{list.length}</span>
+            в очереди
+            <ChevronDown
+              className={`size-3.5 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+              aria-hidden
+            />
+          </button>
         ) : null}
-        {confirm.dialog}
-        <AttachDropZone attachments={attachments}>
-          <Textarea
-            aria-label="Новое указание"
-            rows={2}
-            placeholder="Например: нагрузку не трогай, доделай окно гильдии. Скриншот — ⌘V или перетащи"
-            value={text}
-            onChange={event => setText(event.target.value)}
-            onKeyDown={event => {
-              if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) submit();
-            }}
-          />
-        </AttachDropZone>
+      </div>
+      {active ? (
         <div className="flex items-start justify-end gap-2">
           <div className="mr-auto">
             <AttachBar projectId={projectId} attachments={attachments} />
@@ -319,7 +289,53 @@ function NotesBox({ projectId }: { projectId: string }) {
             Добавить
           </Button>
         </div>
-      </div>
+      ) : null}
+      {list.length > 0 ? (
+        <ul
+          id={`${id}-queue`}
+          hidden={!open}
+          className="flex max-h-[320px] flex-col gap-1.5 overflow-y-auto border-t border-line px-1 pt-2">
+          {list.map(note => (
+            <li key={note.id} className="flex items-start gap-3 text-[13px]">
+              <span className="mt-0.5 w-[150px] shrink-0 text-[12px] text-text-3">
+                {NOTE_SCOPE_LABELS[note.scope].label}
+              </span>
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                {/* Длинное указание свёрнуто в две строки, щелчок разворачивает и сворачивает */}
+                <button
+                  type="button"
+                  onClick={() => setExpanded(expanded === note.id ? null : note.id)}
+                  aria-expanded={expanded === note.id}
+                  title={expanded === note.id ? 'Свернуть' : 'Показать целиком'}
+                  className={`text-left whitespace-pre-wrap ${expanded === note.id ? '' : 'line-clamp-2'}`}>
+                  {note.text}
+                </button>
+                {note.attachments.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {note.attachments.map(file => (
+                      <AttachmentChip key={file} projectId={projectId} file={file} />
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+              <IconButton
+                icon={X}
+                label="Убрать указание"
+                className="hover:text-fail"
+                onClick={() =>
+                  confirm.ask({
+                    title: 'Убрать указание?',
+                    body: 'Агент его больше не получит. Текст указания не сохранится.',
+                    confirmLabel: 'Убрать',
+                    onConfirm: () => remove.mutate({ projectId, noteId: note.id }),
+                  })
+                }
+              />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {confirm.dialog}
     </section>
   );
 }
@@ -327,6 +343,7 @@ function NotesBox({ projectId }: { projectId: string }) {
 function StatsRow({
   stats,
   hours,
+  aside,
 }: {
   stats:
     | {
@@ -339,8 +356,9 @@ function StatsRow({
       }
     | undefined;
   hours: number;
+  aside: ReactNode;
 }) {
-  if (!stats) return <div className="h-11 border-t border-line" />;
+  if (!stats) return <div className="h-10 border-t border-line" />;
   const items: { label: string; value: string; mark?: 'committed' | 'rolled-back' | 'empty' }[] = [
     {
       label: plural(stats.iterations, 'итерация', 'итерации', 'итераций'),
@@ -360,7 +378,7 @@ function StatsRow({
     { label: plural(stats.commits, 'коммит', 'коммита', 'коммитов'), value: String(stats.commits) },
   ];
   return (
-    <dl className="flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-line bg-raised/70 px-4 py-2.5 text-[12.5px]">
+    <dl className="flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-line bg-raised/70 px-4 py-1.5 text-[12.5px]">
       <dt className="sr-only">За {hours} ч</dt>
       {items.map(item => (
         <div key={item.label} className="flex items-center gap-1.5">
@@ -375,6 +393,7 @@ function StatsRow({
           <dd className="font-mono text-text-2 tabular">{usd(stats.costUsd)}</dd>
         </div>
       ) : null}
+      <div className={stats.costUsd > 0 ? '' : 'ml-auto'}>{aside}</div>
     </dl>
   );
 }
@@ -871,22 +890,22 @@ function RunProgress({ elapsedMs, typicalMs }: { elapsedMs: number; typicalMs: n
   );
 }
 
-// Свёрнут ли блок указаний — удобство одного зрителя, помнится по проекту в браузерном хранилище
-const NOTES_OPEN_KEY = 'overview.notes.open';
+// Раскрыта ли очередь указаний — удобство одного зрителя, помнится по проекту в браузерном хранилище
+const NOTES_QUEUE_KEY = 'overview.notes.queue';
 
-function readNotesOpen(projectId: string): boolean {
+function readQueueOpen(projectId: string): boolean {
   try {
-    return localStorage.getItem(`${NOTES_OPEN_KEY}.${projectId}`) !== '0';
+    return localStorage.getItem(`${NOTES_QUEUE_KEY}.${projectId}`) === '1';
   } catch {
-    return true;
+    return false;
   }
 }
 
-function writeNotesOpen(projectId: string, open: boolean): void {
+function writeQueueOpen(projectId: string, open: boolean): void {
   try {
-    localStorage.setItem(`${NOTES_OPEN_KEY}.${projectId}`, open ? '1' : '0');
+    localStorage.setItem(`${NOTES_QUEUE_KEY}.${projectId}`, open ? '1' : '0');
   } catch {
-    // Хранилище недоступно: блок просто откроется развёрнутым
+    // Хранилище недоступно: очередь просто откроется свёрнутой
   }
 }
 
