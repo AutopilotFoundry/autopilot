@@ -1,5 +1,6 @@
 import { DataSource } from 'typeorm';
 
+import { BacklogItemOrmEntity, SubtaskOrmEntity } from '../../modules/backlog';
 import { IterationOrmEntity } from '../../modules/iteration';
 import { LoopRunOrmEntity } from '../../modules/loop';
 import { ProjectOrmEntity } from '../../modules/project';
@@ -12,6 +13,7 @@ import { Reports1734300000000 } from './migrations/1734300000000-reports';
 import { ReviewAndAgent1734400000000 } from './migrations/1734400000000-review-and-agent';
 import { IterationPages1734500000000 } from './migrations/1734500000000-iteration-pages';
 import { IterationUsage1734600000000 } from './migrations/1734600000000-iteration-usage';
+import { Backlog1734700000000 } from './migrations/1734700000000-backlog';
 
 // Локальная база приложения: реестр проектов, история итераций, журнал запусков и настройки.
 // Схема меняется только миграциями, они применяются при старте
@@ -26,6 +28,8 @@ export async function openDatabase(file: string): Promise<DataSource> {
       SettingOrmEntity,
       ReportMarkOrmEntity,
       ReportSummaryOrmEntity,
+      BacklogItemOrmEntity,
+      SubtaskOrmEntity,
     ],
     migrations: [
       InitialSchema1734100000000,
@@ -34,6 +38,7 @@ export async function openDatabase(file: string): Promise<DataSource> {
       ReviewAndAgent1734400000000,
       IterationPages1734500000000,
       IterationUsage1734600000000,
+      Backlog1734700000000,
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

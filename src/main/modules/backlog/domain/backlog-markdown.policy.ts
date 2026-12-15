@@ -1,0 +1,33 @@
+import { parseBacklog } from '@shared/backlog';
+import type { BacklogItemRecord, TaskDraft } from '@shared/tasks';
+
+// Markdown там, где задачи пишет человек или модель текстом (мастер проекта, обсуждение, перенос старых файлов),
+// и где бэклог показывается модели коротким текстом. Хранится бэклог в базе
+export class BacklogMarkdownPolicy {
+  // Строки «- [ ] …», «- [x] …», «- [!] …» с отступленным телом; метки [ui] — в начале названия
+  public drafts(markdown: string): { open: TaskDraft[]; done: TaskDraft[]; blocked: TaskDraft[] } {
+    const tasks = parseBacklog(markdown);
+    const draft = (task: (typeof tasks)[number]): TaskDraft => ({
+      title: task.title.slice(0, 500),
+      body: task.body.slice(0, 8000),
+      tags: task.tags.filter(tag => /^[\w-]{1,40}$/.test(tag)).slice(0, 10),
+    });
+    return {
+      open: tasks.filter(task => task.mark === 'open' && task.title).map(draft),
+      done: tasks.filter(task => task.mark === 'done' && task.title).map(draft),
+      blocked: tasks.filter(task => task.mark === 'blocked' && task.title).map(draft),
+    };
+  }
+
+  // Открытые задачи коротко: название, метки и ход подзадач, без тел. limit — сколько задач показать
+  public outline(items: BacklogItemRecord[], limit: number): string {
+    if (items.length === 0) return '(бэклог пуст)';
+    const lines = items.slice(0, limit).map(item => {
+      const done = item.subtasks.filter(subtask => subtask.status === 'done').length;
+      const progress = item.subtasks.length > 0 ? ` (${done}/${item.subtasks.length})` : '';
+      return `- ${item.tags.map(tag => `[${tag}] `).join('')}${item.title}${progress}`;
+    });
+    const rest = items.length - limit;
+    return rest > 0 ? `${lines.join('\n')}\n… и ещё ${rest}` : lines.join('\n');
+  }
+}
