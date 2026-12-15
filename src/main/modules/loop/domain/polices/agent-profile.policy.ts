@@ -1,4 +1,3 @@
-import { firstOpenTask } from '@shared/backlog';
 import { effectiveTagRules, primaryAgent, sessionModel } from '@shared/project-config';
 import type { ModelProfileKey, ProjectConfig, TagModel } from '@shared/project-config';
 
@@ -17,13 +16,22 @@ export interface AgentProfile {
   tags: string[];
 }
 
-// Выбор модели и инструментов сессии: планирование, когда открытых задач нет; метки задачи меняют профиль и браузер.
+// Работа сессии: название для истории и метки задачи вместе с метками подзадачи
+export interface SessionTask {
+  title: string;
+  tags: string[];
+}
+
+// Выбор модели и инструментов сессии: планирование, когда работы нет; метки задачи меняют профиль и браузер.
 // Браузер решает режим проекта: tagged — по меткам, always — задачам и починкам, never — никогда
 export class AgentProfilePolicy {
-  public select(config: ProjectConfig, backlog: string, requested: SessionMode): AgentProfile {
-    const open = firstOpenTask(backlog);
-    const mode: SessionMode = requested === 'task' && !open ? 'plan' : requested;
-    const tags = open?.tags ?? [];
+  public select(
+    config: ProjectConfig,
+    work: SessionTask | null,
+    requested: SessionMode,
+  ): AgentProfile {
+    const mode: SessionMode = requested === 'task' && !work ? 'plan' : requested;
+    const tags = work?.tags ?? [];
     let profile: ModelProfileKey = mode === 'review' ? 'plan' : mode;
     let chrome = false;
     // При нескольких метках у одного агента побеждает последняя по списку правил, как и с профилем
@@ -46,7 +54,7 @@ export class AgentProfilePolicy {
       effort,
       chrome,
       tagModels: models,
-      task: mode === 'task' && open ? open.title : null,
+      task: mode === 'task' && work ? work.title : null,
       tags,
     };
   }

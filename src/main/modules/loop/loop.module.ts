@@ -5,6 +5,7 @@ import type { GitClient } from '../../platform/git/git.client';
 import type { ProcessRunner } from '../../platform/process/process-runner';
 import type { Clock } from '../../shared/clock';
 import type { EventBus } from '../../shared/event-bus';
+import type { BacklogModule } from '../backlog';
 import type { IterationModule } from '../iteration';
 import type { ProjectModule } from '../project';
 import type { SettingsRepository } from '../settings';
@@ -12,6 +13,8 @@ import type { SettingsRepository } from '../settings';
 import { AcceptanceService } from './application/acceptance.service';
 import { AgentCompletionService } from './application/agent-completion.service';
 import { AgentSessionService } from './application/agent-session.service';
+import type { AgentCli } from './application/agent-session.service';
+import { AgentTaskGateway } from './application/agent-task.gateway';
 import { CodeReviewService } from './application/code-review.service';
 import { IterationRunner } from './application/iteration-runner.service';
 import { LoopSupervisor } from './application/loop-supervisor';
@@ -22,7 +25,7 @@ import { RollbackService } from './application/rollback.service';
 import { VerificationService } from './application/verification.service';
 import { AcceptancePolicy } from './domain/polices/acceptance.policy';
 import { AgentProfilePolicy } from './domain/polices/agent-profile.policy';
-import { BacklogArchivePolicy } from './domain/polices/backlog-archive.policy';
+import { AgentTaskViewPolicy } from './domain/polices/agent-task-view.policy';
 import { BacklogReviewPolicy } from './domain/polices/backlog-review.policy';
 import { BranchPolicy } from './domain/polices/branch.policy';
 import { CodeReviewPolicy } from './domain/polices/code-review.policy';
@@ -44,6 +47,9 @@ export interface LoopModuleDeps {
   dataSource: DataSource;
   projects: ProjectModule;
   iterations: IterationModule;
+  backlog: BacklogModule;
+  // Команда autopilot для агентов; null — установить не удалось, сессии работают без бэклога
+  agentCli: AgentCli | null;
   settings: SettingsRepository;
   git: GitClient;
   processes: ProcessRunner;
@@ -65,6 +71,8 @@ export function createLoopModule(deps: LoopModuleDeps) {
   const branches = new BranchPolicy();
   const verification = new VerificationService(deps.git, deps.processes);
   const rollback = new RollbackService(deps.git, deps.processes, branches);
+  const taskView = new AgentTaskViewPolicy();
+  const taskGateway = new AgentTaskGateway(deps.backlog.service, taskView);
   const sessions = new AgentSessionService(
     agents,
     limits,
@@ -75,6 +83,8 @@ export function createLoopModule(deps: LoopModuleDeps) {
     rollback,
     new ProtectedPathsGuard(deps.git),
     new GitGuardPolicy(),
+    taskGateway,
+    deps.agentCli,
   );
   const codeReview = new CodeReviewService({
     iterations: deps.iterations.repository,
@@ -82,15 +92,18 @@ export function createLoopModule(deps: LoopModuleDeps) {
     git: deps.git,
     sessions,
     rollback,
+    backlog: deps.backlog.service,
     policy: new CodeReviewPolicy(),
   });
   const acceptance = new AcceptanceService({
     iterations: deps.iterations.repository,
     files: deps.projects.files,
+    backlog: deps.backlog.service,
     sessions,
     review: codeReview,
     reviewers: new CodeReviewPolicy(),
     policy: new AcceptancePolicy(),
+    branches,
   });
   const iterationRunner = new IterationRunner({
     iterations: deps.iterations.repository,
@@ -102,7 +115,8 @@ export function createLoopModule(deps: LoopModuleDeps) {
     prompts: new PromptRenderer(),
     profiles: new AgentProfilePolicy(),
     outcomes: new IterationOutcomePolicy(),
-    archive: new BacklogArchivePolicy(),
+    backlog: deps.backlog.service,
+    taskView,
     taskBlock: new TaskBlockPolicy(),
     costs: new CostAnomalyPolicy(),
     durations: new DurationAnomalyPolicy(),
@@ -130,6 +144,7 @@ export function createLoopModule(deps: LoopModuleDeps) {
       iterationRunner,
       codeReview,
       acceptance,
+      backlog: deps.backlog.service,
       journal: new RunJournalRepository(deps.dataSource),
       foreignLoops: new ProcessForeignLoopDetector(deps.processes),
       branches,
@@ -149,8 +164,9 @@ export function createLoopModule(deps: LoopModuleDeps) {
     deps.git,
     () => supervisor,
     deps.clock,
+    deps.backlog.service,
   );
-  return { supervisor, agents, completions, review };
+  return { supervisor, agents, completions, review, taskGateway };
 }
 
 export type LoopModule = ReturnType<typeof createLoopModule>;

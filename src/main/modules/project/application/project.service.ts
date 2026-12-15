@@ -71,10 +71,10 @@ export class ProjectService {
     await this.configs.write(rootDir, config);
     const project = await this.projects.add(rootDir);
     await this.files.ensureLayout(project);
+    // Задачи из input.backlog переносит в бэклог базы тот, кто создаёт проект: модуль проектов бэклог не знает
     await Promise.all([
       this.files.write(project, 'prompt', input.prompt),
       this.files.write(project, 'fixPrompt', input.fixPrompt),
-      this.files.write(project, 'backlog', input.backlog),
     ]);
     await this.hideLoopDir(project);
     return project;

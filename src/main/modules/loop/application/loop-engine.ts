@@ -1,11 +1,12 @@
-import { firstOpenTask } from '@shared/backlog';
 import type { LoopStatus, SteerMode, StopMode } from '@shared/loop';
 import { agentChain } from '@shared/project-config';
 import type { ReviewScopeKind } from '@shared/project-config';
+import type { BacklogItemRecord } from '@shared/tasks';
 
 import type { Notifier, PowerSource, SleepGuard } from '../../../platform/desktop/desktop';
 import type { GitClient } from '../../../platform/git/git.client';
 import { DomainError } from '../../../shared/domain-error';
+import type { BacklogService } from '../../backlog';
 import type { Project, ProjectService } from '../../project';
 import type { SettingsRepository } from '../../settings';
 import { LoopRun } from '../domain/loop-run.entity';
@@ -31,6 +32,7 @@ export interface LoopEngineDeps extends RunContextDeps {
   iterationRunner: IterationRunner;
   codeReview: CodeReviewService;
   acceptance: AcceptanceService;
+  backlog: BacklogService;
   journal: RunJournalPort;
   foreignLoops: ForeignLoopDetectorPort;
   branches: BranchPolicy;
@@ -62,6 +64,10 @@ export class LoopEngine {
   private context: RunContext | null = null;
   // Человек попросил ревью, пока цикл идёт: оно выполнится перед следующей итерацией
   private reviewRequested: ReviewScopeKind | null = null;
+  // Ветка, в которой начался запуск: от неё растут ветки задач при taskBranchBase start
+  private startBranch: string | null = null;
+  // Ветки задач этого запуска: их отправляет в origin pushBranch
+  private readonly taskBranches = new Set<string>();
 
   public constructor(
     private readonly projectId: string,
@@ -245,27 +251,52 @@ export class LoopEngine {
           await this.saveJournal(context);
           continue;
         }
-        // Задачи ставит человек: на пустом бэклоге цикл не планирует сам, а завершается
+        // Работа — первая открытая задача бэклога. Задачи ставит человек: на пустом бэклоге цикл не планирует сам
+        const first =
+          options.once === 'plan' ? null : await this.deps.backlog.firstOpen(context.project.id);
         if (
           options.once === null &&
-          context.project.config.workflow.newTasks === 'human' &&
-          !firstOpenTask((await this.deps.files.read(context.project, 'backlog')).content)
+          !first &&
+          context.project.config.workflow.newTasks === 'human'
         ) {
           message = 'Бэклог пуст: новые задачи в этом проекте ставит человек';
           break;
         }
+        // Новая задача: продакт-менеджер пишет требования и подзадачи до первой строки кода. Затем круг начинается
+        // заново: отклонённая задача уходит в blocked, и для следующей снова решается, что делать
+        if (first && this.deps.acceptance.needsSpec(context.project, first)) {
+          const spec = await this.deps.acceptance.spec(context, first);
+          this.run.recordIteration(spec.costUsd, !spec.decided);
+          await this.saveJournal(context);
+          continue;
+        }
+        const work = first
+          ? await this.deps.backlog.current(context.project.id, context.now())
+          : null;
+        // Все подзадачи закрыты: задача идёт на приёмку или, если принимать некому, считается сделанной
+        if (work && !work.subtask) {
+          if (this.deps.acceptance.gates(context.project, work.item)) {
+            const item = await this.enterTaskBranch(context, work.item);
+            const accepted = await this.deps.acceptance.run(context, item);
+            this.run.recordIteration(accepted.costUsd, !accepted.decided);
+          } else {
+            await this.deps.backlog.finish(work.item.id, 'done', null, null, context.now());
+            await context.log('info', `Задача сделана: ${work.item.title}`);
+          }
+          await this.saveJournal(context);
+          continue;
+        }
+        if (work) {
+          const item = await this.enterTaskBranch(context, work.item);
+          await this.deps.acceptance.markStart(context, item);
+        }
         const { decision, costUsd } = await this.deps.iterationRunner.run(
           context,
           options.once === 'plan' ? 'plan' : 'task',
+          work,
         );
         this.run.recordIteration(costUsd, decision?.countsAsFailure ?? false);
         if (options.once === 'plan') break;
-        // Агент сдал законченную возможность: приёмка идёт сразу, пока работа свежая
-        const handoff = await this.deps.acceptance.takeHandoff(context);
-        if (handoff && !this.run.stopRequested) {
-          const accepted = await this.deps.acceptance.run(context, handoff);
-          this.run.recordIteration(accepted.costUsd, false);
-        }
         await this.saveJournal(context);
         if (decision && decision.pauseMs > 0 && !this.run.stopRequested) {
           await context.log('info', `Пауза ${Math.round(decision.pauseMs / 60_000)} мин`);
@@ -360,6 +391,7 @@ export class LoopEngine {
       const first = repos[0];
       const branch = first ? await this.deps.git.currentBranch(first.dir) : null;
       this.run.onBranch(branch);
+      this.startBranch = branch;
       await context.log('info', `Работа в текущих ветках${branch ? ` (${branch})` : ''}`);
       return;
     }
@@ -369,6 +401,7 @@ export class LoopEngine {
     );
     for (const { dir } of repos) await this.deps.git.createBranch(dir, branch);
     this.run.onBranch(branch);
+    this.startBranch = branch;
     await context.log('info', `Ветка ${branch} во всех репозиториях`);
   }
 
@@ -382,15 +415,79 @@ export class LoopEngine {
     }
   }
 
-  // Отправка ветки запуска в origin по настройке; репозитории без origin пропускаются
+  // Ветка задачи: перед работой над задачей и её приёмкой цикл переключает на неё все репозитории. Новая ветка
+  // растёт от текущей (ветки прошлой задачи) или от ветки начала запуска, по настройке; её начало — база приёмки.
+  // Возвращает задачу с записанной веткой
+  private async enterTaskBranch(
+    context: RunContext,
+    item: BacklogItemRecord,
+  ): Promise<BacklogItemRecord> {
+    const { project } = context;
+    const git = project.config.loop.git;
+    if (!git.taskBranches) return item;
+    const repos = project.config.repos.map(repo => ({ repo, dir: project.repoDir(repo) }));
+    const dirs = repos.map(({ dir }) => dir);
+    const branch =
+      item.branch ??
+      (await this.freeTaskBranch(this.deps.branches.taskBranch(git.taskBranchPattern, item), dirs));
+    const existing = await Promise.all(dirs.map(dir => this.deps.git.branchExists(dir, branch)));
+    const fresh = !existing.includes(true);
+    for (const [index, { dir }] of repos.entries()) {
+      if ((await this.deps.git.currentBranch(dir)) === branch) continue;
+      if (existing[index]) {
+        await this.deps.git.switchBranch(dir, branch);
+        continue;
+      }
+      const start = git.taskBranchBase === 'start' ? this.startBranch : null;
+      if (
+        start &&
+        (await this.deps.git.currentBranch(dir)) !== start &&
+        (await this.deps.git.branchExists(dir, start))
+      )
+        await this.deps.git.switchBranch(dir, start);
+      await this.deps.git.createBranch(dir, branch);
+    }
+    this.run.onBranch(branch);
+    this.taskBranches.add(branch);
+    if (fresh) await context.log('info', `Ветка задачи ${branch}`);
+    // Коммиты ещё не начатой задачи считаются от начала её ветки: приёмка смотрит только их. У начатой задачи база
+    // остаётся прежней (ветки включили посреди задачи)
+    const started = item.subtasks.some(subtask => subtask.status !== 'open');
+    if (fresh && !started) {
+      const heads = await Promise.all(
+        repos.map(async ({ repo, dir }): Promise<[string, string]> => [
+          repo.name,
+          await this.deps.git.head(dir),
+        ]),
+      );
+      return this.deps.backlog.update(item.id, { branch, bases: Object.fromEntries(heads) });
+    }
+    return item.branch === branch ? item : this.deps.backlog.update(item.id, { branch });
+  }
+
+  // Имя ветки задачи, которого ещё нет ни в одном репозитории: занятое другой задачей получает суффикс
+  private async freeTaskBranch(name: string, dirs: string[]): Promise<string> {
+    for (let attempt = 1; ; attempt += 1) {
+      const branch = this.deps.branches.numbered(name, attempt);
+      const taken = await Promise.all(dirs.map(dir => this.deps.git.branchExists(dir, branch)));
+      if (!taken.includes(true)) return branch;
+    }
+  }
+
+  // Отправка ветки запуска и веток задач в origin по настройке; репозитории без origin и без ветки пропускаются
   private async pushBranch(context: RunContext): Promise<void> {
-    const branch = this.run.branch;
-    if (!branch || !context.project.maybeConfig?.loop.pushBranch) return;
+    if (!context.project.maybeConfig?.loop.pushBranch) return;
+    const branches = [
+      ...new Set([...(this.run.branch ? [this.run.branch] : []), ...this.taskBranches]),
+    ];
     for (const repo of context.project.config.repos) {
       const dir = context.project.repoDir(repo);
       if (!(await this.deps.git.hasRemote(dir, 'origin'))) continue;
-      await this.deps.git.push(dir, 'origin', branch);
-      await context.log('info', `${repo.name}: ветка ${branch} отправлена в origin`);
+      for (const branch of branches) {
+        if (!(await this.deps.git.branchExists(dir, branch))) continue;
+        await this.deps.git.push(dir, 'origin', branch);
+        await context.log('info', `${repo.name}: ветка ${branch} отправлена в origin`);
+      }
     }
   }
 
