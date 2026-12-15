@@ -24,7 +24,7 @@ import { AutopilotWordmark } from './logo';
 import { PhaseDot } from './marks';
 import { ResizeHandle, usePane } from './resizable';
 import type { PaneOptions } from './resizable';
-import { UpdateNotice } from './update-notice';
+import { AppVersion, UpdateNotice } from './update-notice';
 
 const SIDEBAR: PaneOptions = { initial: 244, min: 200, max: 420, collapsible: true };
 // Свёрнутая панель — полоса иконок: кнопки окна macOS и переходы остаются на месте
@@ -140,6 +140,7 @@ export function Shell() {
               <Settings2 className="size-4" aria-hidden />
               Настройки
             </Link>
+            <AppVersion />
           </div>
         </aside>
       )}
