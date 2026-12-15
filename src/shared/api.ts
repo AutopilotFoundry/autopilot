@@ -241,7 +241,14 @@ export interface ApiContract {
   // Одна задача с подзадачами, в любом статусе: «Ход» показывает задачу итерации. null — задачу удалили
   'backlog.get': { input: { itemId: string }; output: BacklogItemRecord | null };
   'backlog.history': {
-    input: { projectId: string; status: 'done' | 'blocked'; limit: number; offset: number };
+    // query — поиск по названию, описанию, заметке, меткам и подзадачам
+    input: {
+      projectId: string;
+      status: 'done' | 'blocked';
+      limit: number;
+      offset: number;
+      query?: string;
+    };
     output: { items: BacklogItemRecord[]; total: number };
   };
   'backlog.search': { input: { projectId: string; query: string }; output: string };
@@ -275,6 +282,10 @@ export interface ApiContract {
     output: null;
   };
   'backlog.removeSubtask': { input: { subtaskId: string }; output: null };
+  // Переделать подзадачу: открывается она и, если задача закрыта, задача — в конец бэклога
+  'backlog.redoSubtask': { input: { subtaskId: string }; output: null };
+  // Переоткрыть задачу целиком: она и все подзадачи открыты заново, возвраты приёмки обнулены
+  'backlog.restart': { input: { itemId: string }; output: null };
   // Команда агента `autopilot task …` из сессии цикла: ответ — текст для агента
   'agent.task': { input: AgentTaskRequest; output: string };
   'notes.list': { input: { projectId: string }; output: AgentNote[] };

@@ -220,10 +220,17 @@ export class ApiRouter {
             status: z.enum(['done', 'blocked']),
             limit: z.number().int().min(1).max(200),
             offset: z.number().int().min(0),
+            query: z.string().max(200).default(''),
           })
           .parse(input);
         const project = await projects.get(parsed.projectId);
-        return backlog.finished(project.id, parsed.status, parsed.limit, parsed.offset);
+        return backlog.finished(
+          project.id,
+          parsed.status,
+          parsed.limit,
+          parsed.offset,
+          parsed.query,
+        );
       },
       'backlog.search': async (input: unknown) => {
         const parsed = projectRef.extend({ query: z.string().trim().min(1).max(200) }).parse(input);
@@ -265,6 +272,16 @@ export class ApiRouter {
       'backlog.move': async (input: unknown) => {
         const parsed = itemRef.extend({ index: z.number().int().min(0) }).parse(input);
         await backlog.move(parsed.itemId, parsed.index);
+        return null;
+      },
+      'backlog.redoSubtask': async (input: unknown) => {
+        await backlog.redoSubtask(
+          z.object({ subtaskId: z.string().min(1) }).parse(input).subtaskId,
+        );
+        return null;
+      },
+      'backlog.restart': async (input: unknown) => {
+        await backlog.restart(itemRef.parse(input).itemId);
         return null;
       },
       'backlog.reopen': async (input: unknown) => {

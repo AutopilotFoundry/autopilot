@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { DataSource, EntityManager, Repository } from 'typeorm';
 import { Between, In, MoreThan, Not } from 'typeorm';
 
+import { itemSearchTexts, matchesQuery } from '@shared/tasks';
 import type { BacklogItemRecord, SubtaskRecord, TaskPlace, TaskStatus } from '@shared/tasks';
 
 import type {
@@ -40,7 +41,16 @@ export class BacklogRepository implements BacklogRepositoryPort {
     status: Finished,
     limit: number,
     offset: number,
+    query: string,
   ): Promise<{ items: BacklogItemRecord[]; total: number }> {
+    // Поиск идёт по задачам вместе с подзадачами и в коде (кириллица без регистра): страница — после отбора
+    if (query.trim()) {
+      const all = await this.withSubtasks(
+        await this.items.find({ where: { projectId, status }, order: { finishedAt: 'DESC' } }),
+      );
+      const found = all.filter(item => matchesQuery(query, itemSearchTexts(item)));
+      return { items: found.slice(offset, offset + limit), total: found.length };
+    }
     const [rows, total] = await this.items.findAndCount({
       where: { projectId, status },
       order: { finishedAt: 'DESC' },
@@ -81,15 +91,8 @@ export class BacklogRepository implements BacklogRepositoryPort {
   // Поиск по истории без учёта регистра: LIKE в SQLite не понижает кириллицу, поэтому слова сверяются в памяти.
   // Читаются только короткие поля закрытых записей проекта
   public async search(projectId: string, query: string, limit: number): Promise<HistoryHit[]> {
-    const words = query
-      .toLowerCase()
-      .split(/\s+/)
-      .filter(word => word.length > 0);
-    if (words.length === 0) return [];
-    const matches = (...texts: (string | null)[]): boolean => {
-      const haystack = texts.join('\n').toLowerCase();
-      return words.every(word => haystack.includes(word));
-    };
+    if (!query.trim()) return [];
+    const matches = (...texts: (string | null)[]): boolean => matchesQuery(query, texts);
     const items = await this.items.find({
       where: { projectId, status: Not('open') },
       select: { id: true, title: true, body: true, note: true, status: true, finishedAt: true },
@@ -280,11 +283,27 @@ export class BacklogRepository implements BacklogRepositoryPort {
     });
   }
 
+  // Задача снова в работе: сделанные подзадачи остаются сделанными, заблокированные открываются заново
   public async reopenItem(itemId: string): Promise<void> {
-    await this.items.update(
-      { id: itemId },
-      { status: 'open', note: null, finishedAt: null, finishedBy: null },
-    );
+    await this.dataSource.transaction(async manager => {
+      const reopened = { status: 'open' as const, note: null, finishedAt: null, finishedBy: null };
+      await manager.getRepository(BacklogItemOrmEntity).update({ id: itemId }, reopened);
+      await manager.getRepository(SubtaskOrmEntity).update({ itemId, status: 'blocked' }, reopened);
+    });
+  }
+
+  // Задача заново целиком: открываются она и все её подзадачи, круги приёмки считаются заново
+  public async restartItem(itemId: string): Promise<void> {
+    await this.dataSource.transaction(async manager => {
+      const reopened = { status: 'open' as const, note: null, finishedAt: null, finishedBy: null };
+      await manager
+        .getRepository(BacklogItemOrmEntity)
+        .update(
+          { id: itemId },
+          { ...reopened, reviewReturns: 0, pmReturns: 0, lastReturned: '[]' },
+        );
+      await manager.getRepository(SubtaskOrmEntity).update({ itemId }, reopened);
+    });
   }
 
   public async deleteItem(itemId: string): Promise<void> {
@@ -375,6 +394,14 @@ export class BacklogRepository implements BacklogRepositoryPort {
       { id: subtaskId },
       { status: 'open', note: null, finishedAt: null, finishedBy: null },
     );
+  }
+
+  public async redoSubtask(itemId: string, subtaskId: string): Promise<void> {
+    await this.dataSource.transaction(async manager => {
+      const reopened = { status: 'open' as const, note: null, finishedAt: null, finishedBy: null };
+      await manager.getRepository(BacklogItemOrmEntity).update({ id: itemId }, reopened);
+      await manager.getRepository(SubtaskOrmEntity).update({ id: subtaskId }, reopened);
+    });
   }
 
   public async deleteSubtask(subtaskId: string): Promise<void> {

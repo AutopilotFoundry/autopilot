@@ -45,8 +45,9 @@ export class BacklogService {
     status: Finished,
     limit: number,
     offset: number,
+    query = '',
   ): Promise<{ items: BacklogItemRecord[]; total: number }> {
-    return this.repository.finished(projectId, status, limit, offset);
+    return this.repository.finished(projectId, status, limit, offset, query);
   }
 
   public finishedBetween(
@@ -190,6 +191,25 @@ export class BacklogService {
     if (item.status === 'open') return;
     await this.repository.reopenItem(itemId);
     await this.repository.moveItem(item.projectId, itemId, Number.MAX_SAFE_INTEGER);
+    this.changed(item.projectId);
+  }
+
+  // Переоткрыть задачу целиком: она и все подзадачи снова открыты, задача — в конец бэклога
+  public async restart(itemId: string): Promise<void> {
+    const item = await this.require(itemId);
+    await this.repository.restartItem(itemId);
+    if (item.status !== 'open')
+      await this.repository.moveItem(item.projectId, itemId, Number.MAX_SAFE_INTEGER);
+    this.changed(item.projectId);
+  }
+
+  // Переделать одну подзадачу: она снова открыта, а закрытая задача возвращается в конец бэклога, и цикл делает
+  // только эту подзадачу, а затем снова принимает задачу
+  public async redoSubtask(subtaskId: string): Promise<void> {
+    const { item } = await this.requireSubtask(subtaskId);
+    await this.repository.redoSubtask(item.id, subtaskId);
+    if (item.status !== 'open')
+      await this.repository.moveItem(item.projectId, item.id, Number.MAX_SAFE_INTEGER);
     this.changed(item.projectId);
   }
 

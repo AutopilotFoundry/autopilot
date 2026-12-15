@@ -164,10 +164,12 @@ export function useBacklogHistory(
   status: 'done' | 'blocked',
   page: number,
   size: number,
+  query = '',
 ) {
   return useQuery({
-    queryKey: keys.backlogHistory(projectId, status, page, size),
-    queryFn: () => call('backlog.history', { projectId, status, limit: size, offset: page * size }),
+    queryKey: [...keys.backlogHistory(projectId, status, page, size), query],
+    queryFn: () =>
+      call('backlog.history', { projectId, status, limit: size, offset: page * size, query }),
     placeholderData: keepPreviousData,
   });
 }
