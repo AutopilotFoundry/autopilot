@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
 
-import type { ProjectConfig } from '@shared/project-config';
+import type { AgentProvider, ProjectConfig } from '@shared/project-config';
 
 import { call, errorText } from '../lib/api';
 import { useProjects } from '../lib/queries';
@@ -113,11 +113,17 @@ const PRESET_LOOP_KEYS = [
   'costAlertFactor',
 ] as const;
 
+// Модели режима для агента. У своего CLI и OpenCode имена моделей зависят от команды и провайдеров:
+// режим меняет им только пороги, модели остаются свои
+function presetModels(preset: Preset, provider: AgentProvider): ProjectConfig['models'] | null {
+  return provider === 'claude' || provider === 'codex' ? preset.models[provider] : null;
+}
+
 function presetMatches(preset: Preset, config: ProjectConfig): boolean {
-  const provider = config.agent.provider;
+  const models = presetModels(preset, config.agent.provider);
   const loopMatches = PRESET_LOOP_KEYS.every(key => preset.loop[key] === config.loop[key]);
-  if (provider === 'custom') return loopMatches;
-  return loopMatches && JSON.stringify(preset.models[provider]) === JSON.stringify(config.models);
+  if (models === null) return loopMatches;
+  return loopMatches && JSON.stringify(models) === JSON.stringify(config.models);
 }
 
 // Режим работы поверх конфигурации: модели основного и запасных Claude и Codex, пороги починок и экономии
@@ -126,17 +132,15 @@ export function withPreset(config: ProjectConfig, id: Preset['id']): ProjectConf
   if (!preset) return config;
   return {
     ...config,
-    models:
-      config.agent.provider === 'custom' ? config.models : preset.models[config.agent.provider],
+    models: presetModels(preset, config.agent.provider) ?? config.models,
     loop: { ...config.loop, ...preset.loop },
     // Запасные Claude и Codex получают модели того же режима: иначе при лимите основного режим теряется
     agent: {
       ...config.agent,
-      fallbacks: config.agent.fallbacks.map(fallback =>
-        fallback.provider === 'custom'
-          ? fallback
-          : { ...fallback, models: preset.models[fallback.provider] },
-      ),
+      fallbacks: config.agent.fallbacks.map(fallback => ({
+        ...fallback,
+        models: presetModels(preset, fallback.provider) ?? fallback.models,
+      })),
     },
   };
 }

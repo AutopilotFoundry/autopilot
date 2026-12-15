@@ -41,8 +41,8 @@ export function HomeScreen() {
         <div className="mx-auto flex max-w-[1100px] flex-col gap-6 px-8 py-7">
           {environment.data && environment.data.agents.every(agent => agent.version === null) ? (
             <Banner tone="warn" title="Ни один агент не найден">
-              Цикл запускает агента через его CLI: claude или codex. Установи один из них или укажи
-              путь в{' '}
+              Цикл запускает агента через его CLI: claude, codex или opencode. Установи один из них
+              или укажи путь в{' '}
               <Link to="/settings" className="text-ink underline">
                 настройках
               </Link>
@@ -119,7 +119,7 @@ function Onboarding({ projects }: { projects: number }) {
   const steps = [
     {
       done: agent !== undefined,
-      title: agent ? `Агент найден: ${agent.version}` : 'Установи Claude Code или Codex',
+      title: agent ? `Агент найден: ${agent.version}` : 'Установи Claude Code, Codex или OpenCode',
       action: agent ? null : { to: '/settings' as const, label: 'Пути к агентам' },
     },
     {
