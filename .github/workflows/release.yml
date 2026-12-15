@@ -31,8 +31,10 @@ jobs:
       - run: npm run lint
       - run: npx electron-vite build
       - run: npx electron-builder ${{ matrix.target }} --publish never
+      # Артефакты нужны только шагу release этого же запуска: день хранения, чтобы установщики не копились в квоте
       - uses: actions/upload-artifact@v5
         with:
+          retention-days: 1
           name: autopilot-${{ matrix.os }}
           path: |
             dist/*.dmg
