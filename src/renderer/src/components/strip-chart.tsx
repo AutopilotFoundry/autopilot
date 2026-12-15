@@ -5,10 +5,13 @@ import type { IterationOutcome, IterationRecord } from '@shared/loop';
 import { duration, time } from '../lib/format';
 import { iterationTitle, OUTCOME, TONE_VAR } from '../lib/vocabulary';
 
-const HEIGHT = 148;
-const AXIS = 22;
-const BASE = HEIGHT - AXIS - 34;
 const PAD_X = 12;
+
+// Полная лента — с осью времени, полоска — без подписей: ось видна во всплывающей подсказке
+const SIZES = {
+  full: { height: 148, axis: 22, base: 92, scale: 1 },
+  compact: { height: 44, axis: 0, base: 32, scale: 0.4 },
+} as const;
 
 // Высота пера над базовой линией по итогу: откат уходит вниз, остальное поднимается
 const LEVEL: Record<IterationOutcome, number> = {
@@ -66,13 +69,17 @@ export function StripChart({
   now,
   selectedId,
   onSelect,
+  compact = false,
 }: {
   iterations: IterationRecord[];
   hours: number;
   now: number;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  compact?: boolean;
 }) {
+  const { height: HEIGHT, axis: AXIS, base: BASE, scale } = compact ? SIZES.compact : SIZES.full;
+  const top0 = compact ? 2 : 6;
   const host = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
   const [hover, setHover] = useState<Placed | null>(null);
@@ -104,12 +111,12 @@ export function StripChart({
         record,
         x0,
         x1,
-        level: LEVEL[record.outcome],
+        level: LEVEL[record.outcome] * scale,
         color: TONE_VAR[OUTCOME[record.outcome].tone],
       });
     }
     return result.sort((a, b) => a.x0 - b.x0);
-  }, [iterations, from, now, span]);
+  }, [iterations, from, now, span, scale]);
 
   const ticks = useMemo(() => {
     const step = tickStep(hours) * 3_600_000;
@@ -153,18 +160,20 @@ export function StripChart({
             <line
               x1={x(tick)}
               x2={x(tick)}
-              y1={6}
+              y1={top0}
               y2={HEIGHT - AXIS}
               stroke="var(--grid-strong)"
               strokeWidth={1}
             />
-            <text
-              x={x(tick)}
-              y={HEIGHT - 6}
-              textAnchor="middle"
-              className="fill-text-3 font-mono text-[10.5px]">
-              {time(new Date(tick).toISOString())}
-            </text>
+            {compact ? null : (
+              <text
+                x={x(tick)}
+                y={HEIGHT - 6}
+                textAnchor="middle"
+                className="fill-text-3 font-mono text-[10.5px]">
+                {time(new Date(tick).toISOString())}
+              </text>
+            )}
           </g>
         ))}
         <line
@@ -208,9 +217,9 @@ export function StripChart({
               />
               <rect
                 x={entry.x0 - 2}
-                y={8}
+                y={top0}
                 width={entry.x1 - entry.x0 + 4}
-                height={HEIGHT - AXIS - 8}
+                height={HEIGHT - AXIS - top0}
                 fill="transparent"
               />
             </g>
@@ -221,7 +230,7 @@ export function StripChart({
             <line
               x1={running.x1}
               x2={running.x1}
-              y1={6}
+              y1={top0}
               y2={HEIGHT - AXIS}
               stroke="var(--ink)"
               strokeWidth={1}
@@ -230,7 +239,7 @@ export function StripChart({
             <circle
               cx={running.x1}
               cy={BASE - running.level}
-              r={4.5}
+              r={compact ? 3.5 : 4.5}
               fill="var(--ink)"
               className="animate-pulse"
             />
@@ -239,7 +248,7 @@ export function StripChart({
           <line
             x1={width - PAD_X}
             x2={width - PAD_X}
-            y1={6}
+            y1={top0}
             y2={HEIGHT - AXIS}
             stroke="var(--line-strong)"
             strokeWidth={1}
@@ -250,8 +259,11 @@ export function StripChart({
       </svg>
       {hover ? (
         <div
-          className="pointer-events-none absolute top-1 z-10 w-max max-w-[320px] -translate-x-1/2 rounded-md border border-line bg-raised px-3 py-2 text-[12.5px] shadow-pop"
-          style={{ left: Math.min(Math.max((hover.x0 + hover.x1) / 2, 150), width - 150) }}>
+          className="pointer-events-none absolute z-10 w-max max-w-[320px] -translate-x-1/2 rounded-md border border-line bg-raised px-3 py-2 text-[12.5px] shadow-pop"
+          style={{
+            top: compact ? HEIGHT + 4 : 4,
+            left: Math.min(Math.max((hover.x0 + hover.x1) / 2, 150), width - 150),
+          }}>
           <p className="font-semibold">
             №{hover.record.number} ·{' '}
             <span style={{ color: hover.color }}>{OUTCOME[hover.record.outcome].label}</span>
