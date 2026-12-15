@@ -64,6 +64,9 @@ export class BacklogItemOrmEntity {
   @Column({ type: 'text', default: '{}' })
   public reviewed: string;
 
+  @Column({ type: 'text', default: '{}' })
+  public accepted: string;
+
   @Column({ name: 'created_at', type: 'varchar' })
   public createdAt: string;
 

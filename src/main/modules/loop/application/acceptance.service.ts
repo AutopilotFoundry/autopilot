@@ -3,15 +3,16 @@ import { readFile, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
 import type { FinishedOutcome, IterationKind } from '@shared/loop';
-import { acceptanceActive, reviewerQueue } from '@shared/project-config';
+import { acceptanceActive, reviewerQueue, techReviewModels } from '@shared/project-config';
 import type { AgentSetup, ModelProfiles, ProjectConfig } from '@shared/project-config';
 import type { BacklogItemRecord } from '@shared/tasks';
 
+import type { GitClient } from '../../../platform/git/git.client';
 import type { BacklogService } from '../../backlog';
 import { Iteration } from '../../iteration';
 import type { IterationRepositoryPort } from '../../iteration';
 import type { LoopFilesPort, Project } from '../../project';
-import type { AcceptancePolicy, GateStep } from '../domain/polices/acceptance.policy';
+import type { AcceptancePolicy, GateStep, RepoDigest } from '../domain/polices/acceptance.policy';
 import type { AgentProfile } from '../domain/polices/agent-profile.policy';
 import type { BranchPolicy } from '../domain/polices/branch.policy';
 import type { CodeReviewPolicy, ReviewFinding } from '../domain/polices/code-review.policy';
@@ -20,6 +21,7 @@ import type { AgentSessionService } from './agent-session.service';
 import type { CodeReviewService } from './code-review.service';
 import { IterationAborted } from './run-context';
 import type { RunContext } from './run-context';
+import type { RepoHead } from './verification.service';
 
 // Сколько следующих задач бэклога продакт-менеджер видит рядом со своей: чтобы не втянуть их в неё
 const NEXT_ITEMS = 10;
@@ -33,6 +35,7 @@ export interface AcceptanceDeps {
   reviewers: CodeReviewPolicy;
   policy: AcceptancePolicy;
   branches: BranchPolicy;
+  git: GitClient;
 }
 
 // Итог итерации приёмки
@@ -122,7 +125,7 @@ export class AcceptanceService {
           requirements,
           outOfScope: spec.outOfScope,
           // Ветку задачи называет продакт-менеджер, пока её не создали
-          ...(project.config.loop.git.taskBranches && item.branch === null && spec.slug
+          ...(project.config.loop.branchMode === 'task' && item.branch === null && spec.slug
             ? {
                 branch: this.deps.branches.taskBranch(
                   project.config.loop.git.taskBranchPattern,
@@ -181,6 +184,9 @@ export class AcceptanceService {
     const browser = project.config.browser.mode !== 'never';
     const reviewed = current;
     const decision: Decision = { step: null, unresolved };
+    const heads = await this.deps.review.captureHeads(project);
+    const repeat = this.deps.policy.repeatRound(reviewed);
+    const digest = await this.digest(reviewed, heads, repeat);
     const verdict = await this.pmSession(context, {
       kind: 'acceptance',
       title: `Приёмка: ${reviewed.title}`,
@@ -192,6 +198,8 @@ export class AcceptanceService {
           findings: unresolved,
           browser,
           verdictPath,
+          digest,
+          repeat,
         }),
       settle: text => {
         const parsed = text === null ? null : this.deps.policy.verdict(text);
@@ -204,9 +212,35 @@ export class AcceptanceService {
       },
     });
     costUsd += verdict.costUsd;
-    // Сессия оборвалась до решения: задача остаётся, приёмка повторится в следующем круге цикла
-    if (decision.step !== null) await this.applyStep(context, reviewed, decision.step, 'pm');
+    // Сессия оборвалась до решения: задача остаётся, приёмка повторится в следующем круге цикла. Решение запоминает,
+    // до каких коммитов продакт-менеджер смотрел задачу: повторная сдача покажет ему только новые
+    if (decision.step !== null) {
+      const accepted = Object.fromEntries(heads.map(({ repo, head }) => [repo.name, head]));
+      const marked = await this.deps.backlog.update(reviewed.id, { accepted });
+      await this.applyStep(context, marked, decision.step, 'pm');
+    }
     return { costUsd, decided: decision.step !== null || context.run.stopRequested };
+  }
+
+  // Сводка кода задачи для продакт-менеджера: коммиты и изменённые файлы по репозиториям. Он сверяет по ней, а не
+  // исследует проект; в повторном круге — только коммиты после его прошлого решения
+  private async digest(
+    item: BacklogItemRecord,
+    heads: RepoHead[],
+    repeat: boolean,
+  ): Promise<RepoDigest[]> {
+    const digests = await Promise.all(
+      heads.map(async ({ repo, dir, head }): Promise<RepoDigest | null> => {
+        const from = (repeat ? item.accepted[repo.name] : undefined) ?? item.bases[repo.name];
+        if (!from || from === head) return null;
+        const [commits, files] = await Promise.all([
+          this.deps.git.commitsSince(dir, from),
+          this.deps.git.diffStats(dir, from),
+        ]);
+        return commits.length > 0 ? { repo: repo.name, from, commits, files } : null;
+      }),
+    );
+    return digests.filter(digest => digest !== null);
   }
 
   // Круг техревью: только код задачи, в повторном круге — коммиты после прошлого. item null — круг не состоялся,
@@ -236,6 +270,7 @@ export class AcceptanceService {
         ranges,
         title: `Техревью: ${item.title}`,
         focus: this.deps.policy.reviewFocus(item),
+        models: techReviewModels(project.config),
       },
       async findings => {
         await this.deps.review.advanceMarks(project, heads, advance);
@@ -456,7 +491,7 @@ export class AcceptanceService {
       repos: project.config.repos
         .map(repo => `- ${repo.name}: ${relative(project.workDir, project.repoDir(repo)) || '.'}`)
         .join('\n'),
-      taskBranches: project.config.loop.git.taskBranches,
+      taskBranches: project.config.loop.branchMode === 'task',
     };
   }
 }

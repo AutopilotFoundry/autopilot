@@ -131,6 +131,21 @@ export class GitClient {
     return output.split('\n').filter(line => line.length > 0);
   }
 
+  // Файлы, изменённые от base до HEAD, со счётчиками строк; двоичные файлы git отмечает прочерком
+  public async diffStats(
+    dir: string,
+    base: string,
+  ): Promise<{ path: string; added: number; removed: number }[]> {
+    const output = await this.git(dir, ['diff', '--numstat', base, 'HEAD']);
+    return output
+      .split('\n')
+      .filter(line => line.includes('\t'))
+      .map(line => {
+        const [added = '0', removed = '0', ...path] = line.split('\t');
+        return { path: path.join('\t'), added: Number(added) || 0, removed: Number(removed) || 0 };
+      });
+  }
+
   // Файлы коммита со счётчиками строк; двоичные файлы git отмечает прочерком
   public async commitStats(
     dir: string,

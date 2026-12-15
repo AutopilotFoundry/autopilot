@@ -205,6 +205,7 @@ export class BacklogService {
       lastReturned: [],
       bases: {},
       reviewed: {},
+      accepted: {},
     });
   }
 
