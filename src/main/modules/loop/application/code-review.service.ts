@@ -3,7 +3,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { FinishedOutcome } from '@shared/loop';
-import type { ReviewScopeKind } from '@shared/project-config';
+import type { ReviewScopeKind, TagModel } from '@shared/project-config';
 import type { BacklogItemRecord } from '@shared/tasks';
 
 import type { GitClient } from '../../../platform/git/git.client';
@@ -226,13 +226,20 @@ export class CodeReviewService {
   // и даёт итог итерации. findings null — отчёта нет: цикл остановлен, сессия прервана или отчёт неразборчив
   public async session(
     context: RunContext,
-    request: { heads: RepoHead[]; ranges: RepoReviewRange[]; title: string; focus: string },
+    request: {
+      heads: RepoHead[];
+      ranges: RepoReviewRange[];
+      title: string;
+      focus: string;
+      // Модели ревьюеров роли; без них — модели «Ревью кода»
+      models?: TagModel[];
+    },
     settle: (findings: ReviewFinding[]) => Promise<{ outcome: FinishedOutcome; reason: string }>,
   ): Promise<{ costUsd: number; findings: ReviewFinding[] | null }> {
     const project = context.project;
     const { heads, ranges, title } = request;
     const number = (await this.deps.iterations.maxNumber(project.id)) + 1;
-    const chain = this.deps.policy.reviewers(project.config);
+    const chain = this.deps.policy.reviewers(project.config, request.models);
     const reviewer = chain[0];
     if (!reviewer) throw new Error('В очереди нет агентов для ревью');
     const { model, effort } = reviewer.models.plan;
