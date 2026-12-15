@@ -18,6 +18,7 @@ import type {
 
 import { call, errorText } from '../lib/api';
 
+import { QueueModelsEditor } from './config-editors';
 import { Button, Field, IconButton, Input, Switch, Textarea } from './ui';
 
 type Patch = (change: (config: ProjectConfig) => ProjectConfig) => void;
@@ -162,6 +163,64 @@ function TextList({
   );
 }
 
+const MAX_RETURNS = 10;
+
+// Роль приёмки: включена ли, сколько раз может вернуть задачу, и свои настройки ниже
+function RoleBlock({
+  id,
+  label,
+  description,
+  enabled,
+  maxReturns,
+  onEnabled,
+  onMaxReturns,
+  children,
+}: {
+  id: string;
+  label: string;
+  description: string;
+  enabled: boolean;
+  maxReturns: number;
+  onEnabled: (enabled: boolean) => void;
+  onMaxReturns: (maxReturns: number) => void;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-4 border-t border-line pt-4">
+      <Switch
+        id={id}
+        checked={enabled}
+        onChange={onEnabled}
+        label={label}
+        description={description}
+      />
+      {enabled ? (
+        <>
+          <Field
+            label="Возвратов на доработку"
+            hint="Сколько раз может вернуть одну задачу подзадачами. 0 — сразу отдаёт человеку то, что не принял"
+            htmlFor={`${id}-returns`}>
+            <Input
+              id={`${id}-returns`}
+              type="number"
+              min={0}
+              max={MAX_RETURNS}
+              className="w-[120px] font-mono"
+              value={maxReturns}
+              onChange={event =>
+                onMaxReturns(
+                  Math.max(0, Math.min(MAX_RETURNS, Math.round(Number(event.target.value) || 0))),
+                )
+              }
+            />
+          </Field>
+          {children}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 // Как цикл ведёт работу: доводка возможностей до конца, из чего состоит «готово», приёмка, кто ставит задачи
 export function WorkflowEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
   const id = useId();
@@ -214,13 +273,56 @@ export function WorkflowEditor({ config, patch }: { config: ProjectConfig; patch
               checked={acceptance.enabled}
               onChange={enabled => setAcceptance({ enabled })}
               label="Приёмка возможностей"
-              description="Закончив возможность, агент сдаёт её. Независимый приёмщик (очередь ревьюеров из «Ревью кода») проверяет слои, аспекты и твои критерии, при браузере протыкивает интерфейс. Недостающее возвращается задачами первыми в бэклог. Одна сессия на каждую сдачу"
+              description="Когда все подзадачи задачи закрыты, цикл сдаёт её на приёмку: сначала техревьюер смотрит только её код, затем продакт-менеджер решает по требованиям, которые сам написал до работы. Недостающее возвращается подзадачами той же задачи"
             />
             {acceptance.enabled ? (
               <>
+                <RoleBlock
+                  id={`${id}-pm`}
+                  label="Продакт-менеджер"
+                  description="До первой строки кода сверяет задачу с целью проекта и эталоном, пишет проверяемые требования и делит её на подзадачи (или отклоняет). Когда подзадачи закрыты, решает, готова ли задача. Две сессии на задачу плюс по одной на каждый возврат"
+                  enabled={acceptance.pm.enabled}
+                  maxReturns={acceptance.pm.maxReturns}
+                  onEnabled={enabled => setAcceptance({ pm: { ...acceptance.pm, enabled } })}
+                  onMaxReturns={maxReturns =>
+                    setAcceptance({ pm: { ...acceptance.pm, maxReturns } })
+                  }>
+                  <QueueModelsEditor
+                    config={config}
+                    models={acceptance.pm.models}
+                    title="Модели продакт-менеджера по очереди"
+                    role="продакт-менеджер"
+                    firstLabel="работает первым"
+                    onChange={models => setAcceptance({ pm: { ...acceptance.pm, models } })}
+                  />
+                </RoleBlock>
+                <RoleBlock
+                  id={`${id}-tech`}
+                  label="Техревью задачи"
+                  description="Ревьюер из «Ревью кода» (его очередь, модели, порог и правила) смотрит только коммиты задачи, в повторном круге — только новые. Пока он находит важное, продакт-менеджер не тратит сессию"
+                  enabled={acceptance.techReview.enabled}
+                  maxReturns={acceptance.techReview.maxReturns}
+                  onEnabled={enabled =>
+                    setAcceptance({ techReview: { ...acceptance.techReview, enabled } })
+                  }
+                  onMaxReturns={maxReturns =>
+                    setAcceptance({ techReview: { ...acceptance.techReview, maxReturns } })
+                  }
+                />
+                {!acceptance.pm.enabled && !acceptance.techReview.enabled ? (
+                  <p className="text-[12.5px] text-warn">
+                    Оба проверяющих выключены: принимать некому, приёмка не идёт.
+                  </p>
+                ) : null}
+                <p className="text-[12.5px] leading-relaxed text-text-3">
+                  У каждого свой счётчик возвратов: технические доработки не съедают круги
+                  продакт-менеджера. Исчерпал круги техревьюер — его замечания решает
+                  продакт-менеджер; исчерпал продакт-менеджер — задача с причиной уходит в
+                  заблокированные, и цикл берётся за следующую.
+                </p>
                 <Field
                   label="Аспекты качества"
-                  hint="По каждому приёмщик выносит суждение: интерфейс, логика, надёжность — что важно в этом проекте">
+                  hint="По каждому продакт-менеджер выносит суждение: интерфейс, логика, надёжность — что важно в этом проекте">
                   <TextList
                     label="Аспекты"
                     items={acceptance.aspects}

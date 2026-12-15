@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { parseBacklog } from '@shared/backlog';
 import type { ChatMessage, ChatProposal, ChatState } from '@shared/chat';
+import type { TaskPlace } from '@shared/tasks';
 
 import {
   AttachBar,
@@ -16,7 +17,7 @@ import { ConfirmDialog } from '../components/confirm';
 import { MarkdownText } from '../components/markdown-text';
 import { Banner, Button, Kbd, Textarea } from '../components/ui';
 import { errorText } from '../lib/api';
-import { keys, useAction, useChat, useLoopFile } from '../lib/queries';
+import { keys, useAction, useBacklog, useChat } from '../lib/queries';
 
 const NOTE_SCOPE_TEXT: Record<string, string> = {
   next: 'следующей итерации',
@@ -280,7 +281,7 @@ function ProposalCard({
   const pending = proposal.status === 'pending';
   const title =
     proposal.kind === 'backlog'
-      ? 'Новый бэклог'
+      ? 'Новые задачи'
       : proposal.kind === 'config'
         ? 'Правка настроек'
         : `Указание ${NOTE_SCOPE_TEXT[proposal.scope] ?? ''}`;
@@ -305,7 +306,12 @@ function ProposalCard({
         </span>
       </div>
       {proposal.kind === 'backlog' ? (
-        <BacklogDiff projectId={projectId} content={proposal.content} open={open} />
+        <BacklogDiff
+          projectId={projectId}
+          content={proposal.content}
+          place={proposal.place}
+          open={open}
+        />
       ) : proposal.kind === 'config' ? (
         <ul className="flex flex-col gap-1 font-mono text-[12.5px] text-text-2">
           {proposal.changes.map(change => (
@@ -348,47 +354,40 @@ function ProposalCard({
   );
 }
 
-// Что меняет предложенный бэклог: новые и убранные задачи по названию, остальное — порядок и текст
+// Какие задачи предложение добавит: уже открытые с тем же названием пропускаются при применении
 function BacklogDiff({
   projectId,
   content,
+  place,
   open,
 }: {
   projectId: string;
   content: string;
+  place: TaskPlace;
   open: boolean;
 }) {
-  const current = useLoopFile(projectId, 'backlog');
-  const before = parseBacklog(current.data?.content ?? '').filter(task => task.mark === 'open');
-  const after = parseBacklog(content).filter(task => task.mark === 'open');
-  const known = new Set(before.map(task => task.title));
-  const kept = new Set(after.map(task => task.title));
-  const added = after.filter(task => !known.has(task.title));
-  const removed = before.filter(task => !kept.has(task.title));
+  const current = useBacklog(projectId);
+  const known = new Set((current.data ?? []).map(item => item.title));
+  const proposed = parseBacklog(content).filter(task => task.mark === 'open');
+  const added = proposed.filter(task => !known.has(task.title));
   return (
     <div className="flex flex-col gap-2 text-[13px]">
       <p className="text-text-2">
-        Открытых задач: {before.length} → {after.length}
-        {added.length > 0 ? `, новых ${added.length}` : ''}
-        {removed.length > 0 ? `, убрано ${removed.length}` : ''}
+        Новых задач: {added.length}, {place === 'top' ? 'в начало' : 'в конец'} бэклога
+        {proposed.length > added.length
+          ? `; уже открыты и будут пропущены: ${proposed.length - added.length}`
+          : ''}
       </p>
       <ol className="flex list-decimal flex-col gap-1 pl-5">
-        {after.map(task => (
-          <li key={task.title} className={known.has(task.title) ? 'text-text-2' : 'text-ok'}>
+        {proposed.map(task => (
+          <li
+            key={task.title}
+            className={known.has(task.title) ? 'text-text-3 line-through' : 'text-ok'}>
             {task.tags.map(tag => `[${tag}] `).join('')}
             {task.title}
           </li>
         ))}
       </ol>
-      {removed.length > 0 ? (
-        <ul className="flex flex-col gap-1">
-          {removed.map(task => (
-            <li key={task.title} className="text-fail line-through">
-              {task.title}
-            </li>
-          ))}
-        </ul>
-      ) : null}
       {open ? (
         <pre className="max-h-[360px] overflow-auto rounded-lg bg-surface p-3 font-mono text-[12px] whitespace-pre-wrap">
           {content}

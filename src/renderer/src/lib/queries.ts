@@ -17,6 +17,9 @@ export const keys = {
   file: (id: string, key: LoopFileKey) => ['file', id, key] as const,
   log: (id: string) => ['log', id] as const,
   notes: (id: string) => ['notes', id] as const,
+  backlog: (id: string) => ['backlog', id] as const,
+  backlogHistory: (id: string, status: string, page: number, size: number) =>
+    ['backlog', id, 'history', status, page, size] as const,
   tree: (id: string) => ['tree', id] as const,
   chat: (id: string) => ['chat', id] as const,
   chatArchives: (id: string) => ['chat-archives', id] as const,
@@ -134,6 +137,27 @@ export function useNotes(projectId: string) {
   return useQuery({
     queryKey: keys.notes(projectId),
     queryFn: () => call('notes.list', { projectId }),
+  });
+}
+
+// Бэклог в базе: открытые задачи с подзадачами; кэш перечитывается по событию 'backlog'
+export function useBacklog(projectId: string) {
+  return useQuery({
+    queryKey: keys.backlog(projectId),
+    queryFn: () => call('backlog.open', { projectId }),
+  });
+}
+
+export function useBacklogHistory(
+  projectId: string,
+  status: 'done' | 'blocked',
+  page: number,
+  size: number,
+) {
+  return useQuery({
+    queryKey: keys.backlogHistory(projectId, status, page, size),
+    queryFn: () => call('backlog.history', { projectId, status, limit: size, offset: page * size }),
+    placeholderData: keepPreviousData,
   });
 }
 

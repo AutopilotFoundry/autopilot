@@ -14,6 +14,8 @@ import {
   REVIEW_SEVERITIES,
   REVIEWER_AUTO,
   reviewerQueue,
+  TASK_BRANCH_BASES,
+  TASK_BRANCH_PATTERN,
   TASK_FOCUS_KINDS,
   TASK_FOCUS_LABELS,
   withAgentDocs,
@@ -28,6 +30,7 @@ import type {
   CustomAgent,
   Effort,
   FallbackAgent,
+  GitSettings,
   LoopSettings,
   ModelProfile,
   ModelProfileKey,
@@ -1324,7 +1327,7 @@ const NUMBER_FIELDS: { key: NumericLoopSetting; label: string; hint: string; uni
   {
     key: 'maxTaskRollbacks',
     label: 'Откатов задачи до блокировки',
-    hint: 'Задача уходит в blocked.md, цикл берёт следующую; 0 — решает агент',
+    hint: 'Задача блокируется, цикл берёт следующую; 0 — решает агент',
     unit: 'шт',
   },
 ];
@@ -1683,6 +1686,7 @@ export function BranchEditor({ config, patch }: { config: ProjectConfig; patch: 
           </p>
         </Field>
       ) : null}
+      <TaskBranchesEditor config={config} patch={patch} />
       <div className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4">
         <p className="text-[13.5px] font-medium">Пуш и слияние</p>
         <Switch
@@ -1707,6 +1711,107 @@ export function BranchEditor({ config, patch }: { config: ProjectConfig; patch: 
           description="git merge, переход на main или master, gh pr merge. Выключено: команда обрывается у любого агента"
         />
       </div>
+    </div>
+  );
+}
+
+const TASK_BRANCH_PATTERN_SUGGESTIONS = [TASK_BRANCH_PATTERN, 'feature/{slug}', 'autopilot/{slug}'];
+
+// Ветка на каждую задачу бэклога и правила коммитов агента
+function TaskBranchesEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
+  const id = useId();
+  const git = config.loop.git;
+  const set = <K extends keyof GitSettings>(key: K, value: GitSettings[K]): void =>
+    patch(current => ({
+      ...current,
+      loop: { ...current.loop, git: { ...current.loop.git, [key]: value } },
+    }));
+  const pattern = git.taskBranchPattern;
+  const valid = /^[\w./{}-]+$/.test(pattern) && pattern.includes('{slug}');
+  const example = pattern.replaceAll('{type}', 'feat').replaceAll('{slug}', 'item-durability');
+  return (
+    <div className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4">
+      <p className="text-[13.5px] font-medium">Ветки задач и коммиты</p>
+      <Switch
+        id={`${id}-task-branches`}
+        checked={git.taskBranches}
+        onChange={value => set('taskBranches', value)}
+        label="Своя ветка на каждую задачу бэклога"
+        description="Цикл сам создаёт ветку задачи и переключает на неё все репозитории перед работой и приёмкой. Имя предлагает продакт-менеджер, без него — по тегам и названию задачи"
+      />
+      {git.taskBranches ? (
+        <>
+          <Field
+            label="Шаблон имени"
+            hint="{type} — вид изменения по Conventional Commits (feat, fix, refactor…), {slug} — короткое имя задачи латиницей"
+            htmlFor={`${id}-pattern`}>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                id={`${id}-pattern`}
+                className="max-w-[240px] font-mono"
+                value={pattern}
+                aria-invalid={!valid}
+                onChange={event => set('taskBranchPattern', event.target.value.trim())}
+              />
+              {TASK_BRANCH_PATTERN_SUGGESTIONS.filter(option => option !== pattern).map(option => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => set('taskBranchPattern', option)}
+                  className="rounded border border-line px-2 py-0.5 font-mono text-[12px] text-text-2 hover:border-line-strong hover:text-text">
+                  {option}
+                </button>
+              ))}
+            </div>
+            <p className={`mt-2 text-[12.5px] ${valid ? 'text-text-3' : 'text-fail'}`}>
+              {valid ? (
+                <>
+                  Например: <span className="font-mono text-text-2">{example}</span>
+                </>
+              ) : (
+                'Нужен {slug}; остальное — латиница, цифры, . _ - и /'
+              )}
+            </p>
+          </Field>
+          <Field
+            label="От чего растёт ветка задачи"
+            hint="Задачи часто опираются на код прошлых: от ветки прошлой задачи следующая его видит">
+            <Select
+              aria-label="От чего растёт ветка задачи"
+              className="max-w-[420px]"
+              value={git.taskBranchBase}
+              onChange={event => {
+                const base = TASK_BRANCH_BASES.find(option => option === event.target.value);
+                if (base) set('taskBranchBase', base);
+              }}>
+              <option value="stack">От ветки прошлой задачи (стопкой)</option>
+              <option value="start">
+                {config.loop.newBranchPerRun ? 'От ветки запуска' : 'От ветки, где начался запуск'}
+              </option>
+            </Select>
+          </Field>
+        </>
+      ) : null}
+      <Switch
+        id={`${id}-conventional`}
+        checked={git.conventionalCommits}
+        onChange={value => set('conventionalCommits', value)}
+        label="Коммиты по Conventional Commits"
+        description="type(scope): описание, маленькие самостоятельные коммиты по одному изменению"
+      />
+      <Field
+        label="Пожелания к коммитам и веткам"
+        htmlFor={`${id}-commit-rules`}
+        hint="Своими словами: язык описаний, глаголы, scope, что нельзя. Попадает в промпт каждой сессии, которая коммитит, и важнее общих правил">
+        <Textarea
+          id={`${id}-commit-rules`}
+          rows={4}
+          maxLength={4000}
+          placeholder="Например: описание на английском, без слов через дефис; scope — имя модуля; не добавляй Co-Authored-By"
+          value={git.commitRules}
+          onChange={event => set('commitRules', event.target.value)}
+        />
+      </Field>
     </div>
   );
 }
@@ -1929,7 +2034,7 @@ export function BacklogReviewEditor({
               id={`${id}-blocked`}
               checked={review.checkBlocked}
               onChange={value => set({ checkBlocked: value })}
-              label="Сверять с blocked.md"
+              label="Сверять с заблокированными задачами"
               description="Задачи о том, что уже отклонено или отложено, отклоняются"
             />
           </>
@@ -1943,7 +2048,7 @@ export function BacklogReviewEditor({
               className="max-w-[420px]"
               value={review.action}
               onChange={event => set({ action: event.target.value === 'flag' ? 'flag' : 'block' })}>
-              <option value="block">Убирать в blocked.md с причиной</option>
+              <option value="block">Блокировать с причиной</option>
               <option value="flag">Оставлять, только предупреждать</option>
             </Select>
           </Field>
@@ -1975,6 +2080,88 @@ export function BacklogReviewEditor({
   );
 }
 
+// Модели очереди ревьюеров для одной роли (ревью кода, продакт-менеджер): порядок общий, модель и усилие у каждой
+// роли свои. Пустое поле убирает запись, и агент работает моделью своего профиля «Планирование»
+export function QueueModelsEditor({
+  config,
+  models,
+  title,
+  role,
+  firstLabel,
+  onChange,
+}: {
+  config: ProjectConfig;
+  models: TagModel[];
+  title: string;
+  role: string;
+  firstLabel: string;
+  onChange: (models: TagModel[]) => void;
+}) {
+  const queue = reviewerQueue(config, models);
+  const setModel = (setup: AgentSetup, change: Partial<TagModel>): void => {
+    const key = agentKey(setup);
+    const current = models.find(item => item.agent === key) ?? {
+      agent: key,
+      model: setup.models.plan.model,
+      effort: setup.models.plan.effort,
+    };
+    const next = { ...current, ...change };
+    const others = models.filter(item => item.agent !== key);
+    onChange(next.model.trim() ? [...others, next] : others);
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-[13px] font-medium">{title}</p>
+      <div className="flex flex-col divide-y divide-line rounded-lg border border-line">
+        {queue.map((entry, index) => {
+          const own = models.find(item => item.agent === agentKey(entry.setup));
+          return (
+            <div
+              key={agentKey(entry.setup)}
+              className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.8fr)] items-center gap-3 px-4 py-3">
+              <div className="min-w-0">
+                <p className="truncate text-[13.5px] font-medium">
+                  {index + 1}. {agentTitle(entry.setup)}
+                </p>
+                <p className="text-[12px] text-text-3">
+                  {index === 0 ? firstLabel : 'если у предыдущих кончился лимит'}
+                </p>
+              </div>
+              <Input
+                aria-label={`Модель (${role}) ${agentTitle(entry.setup)}`}
+                className="font-mono text-[13px]"
+                value={own?.model ?? ''}
+                placeholder={`${entry.setup.models.plan.model} — как в планировании`}
+                onChange={event => setModel(entry.setup, { model: event.target.value })}
+              />
+              <Select
+                aria-label={`Усилие (${role}) ${agentTitle(entry.setup)}`}
+                value={entry.effort}
+                onChange={event => {
+                  const effort = event.target.value;
+                  if (isEffort(effort))
+                    setModel(entry.setup, { model: own?.model ?? entry.model, effort });
+                }}>
+                {EFFORTS_BY_AGENT[entry.setup.provider].map(effort => (
+                  <option key={effort} value={effort}>
+                    {EFFORT_TEXT[effort]}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          );
+        })}
+      </div>
+      <p className="text-[12.5px] text-text-3">
+        Сейчас:{' '}
+        {queue
+          .map(entry => `${agentTitle(entry.setup)} (${entry.model}, ${EFFORT_TEXT[entry.effort]})`)
+          .join(' → при лимите ')}
+      </p>
+    </div>
+  );
+}
+
 // Независимое ревью кода: кто ревьюит (очередь с моделью у каждого), когда и что; находки становятся задачами [review]
 export function CodeReviewEditor({
   config,
@@ -1988,23 +2175,10 @@ export function CodeReviewEditor({
   const id = useId();
   const review = config.review;
   const chain = agentChain(config);
-  const queue = reviewerQueue(config);
   const primary = chain[0];
   const autoFirst = chain.find(setup => setup.provider !== primary?.provider) ?? primary;
   const set = (change: Partial<CodeReviewSettings>): void =>
     patch(current => ({ ...current, review: { ...current.review, ...change } }));
-  // Модель ревью агента: пустое поле убирает запись, и агент ревьюит моделью своего профиля «Планирование»
-  const setModel = (setup: AgentSetup, change: Partial<TagModel>): void => {
-    const key = agentKey(setup);
-    const current = review.models.find(item => item.agent === key) ?? {
-      agent: key,
-      model: setup.models.plan.model,
-      effort: setup.models.plan.effort,
-    };
-    const next = { ...current, ...change };
-    const others = review.models.filter(item => item.agent !== key);
-    set({ models: next.model.trim() ? [...others, next] : others });
-  };
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4">
@@ -2078,57 +2252,14 @@ export function CodeReviewEditor({
           ))}
         </Select>
       </Field>
-      <div className="flex flex-col gap-2">
-        <p className="text-[13px] font-medium">Модели ревью по очереди</p>
-        <div className="flex flex-col divide-y divide-line rounded-lg border border-line">
-          {queue.map((entry, index) => {
-            const own = review.models.find(item => item.agent === agentKey(entry.setup));
-            return (
-              <div
-                key={agentKey(entry.setup)}
-                className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.8fr)] items-center gap-3 px-4 py-3">
-                <div className="min-w-0">
-                  <p className="truncate text-[13.5px] font-medium">
-                    {index + 1}. {agentTitle(entry.setup)}
-                  </p>
-                  <p className="text-[12px] text-text-3">
-                    {index === 0 ? 'ревьюит первым' : 'если у предыдущих кончился лимит'}
-                  </p>
-                </div>
-                <Input
-                  aria-label={`Модель ревью ${agentTitle(entry.setup)}`}
-                  className="font-mono text-[13px]"
-                  value={own?.model ?? ''}
-                  placeholder={`${entry.setup.models.plan.model} — как в планировании`}
-                  onChange={event => setModel(entry.setup, { model: event.target.value })}
-                />
-                <Select
-                  aria-label={`Усилие ревью ${agentTitle(entry.setup)}`}
-                  value={entry.effort}
-                  onChange={event => {
-                    const effort = event.target.value;
-                    if (isEffort(effort))
-                      setModel(entry.setup, { model: own?.model ?? entry.model, effort });
-                  }}>
-                  {EFFORTS_BY_AGENT[entry.setup.provider].map(effort => (
-                    <option key={effort} value={effort}>
-                      {EFFORT_TEXT[effort]}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-            );
-          })}
-        </div>
-        <p className="text-[12.5px] text-text-3">
-          Сейчас:{' '}
-          {queue
-            .map(
-              entry => `${agentTitle(entry.setup)} (${entry.model}, ${EFFORT_TEXT[entry.effort]})`,
-            )
-            .join(' → при лимите ')}
-        </p>
-      </div>
+      <QueueModelsEditor
+        config={config}
+        models={review.models}
+        title="Модели ревью по очереди"
+        role="ревью"
+        firstLabel="ревьюит первым"
+        onChange={models => set({ models })}
+      />
       <Field
         label="Задачи из находок"
         hint="Находки ниже порога остаются только в отчёте ревью (logs/review-NNN.json)"
