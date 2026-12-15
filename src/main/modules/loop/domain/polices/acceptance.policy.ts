@@ -1,20 +1,19 @@
 import { z } from 'zod';
 
 import { cappedList, clippedText } from '@shared/agent-output';
-import { ACCEPTANCE_TAG, CONTENT_SCOPE_LABELS } from '@shared/project-config';
-import type { WorkflowSettings } from '@shared/project-config';
+import { CONTENT_SCOPE_LABELS, REVIEW_TAG } from '@shared/project-config';
+import type { AcceptanceSettings, WorkflowSettings } from '@shared/project-config';
+import type { BacklogItemRecord, Requirement, TaskDraft } from '@shared/tasks';
 
-const handoffSchema = z.object({
-  feature: clippedText(300).pipe(z.string().min(1)),
-  summary: clippedText(8000).default(''),
-  howToCheck: clippedText(4000).default(''),
-});
-export type Handoff = z.infer<typeof handoffSchema>;
+import { CHANGE_KINDS } from './branch.policy';
+import { SEVERITY_LABELS } from './code-review.policy';
+import type { ReviewFinding } from './code-review.policy';
 
 const gapSchema = z.object({
   title: clippedText(300).pipe(z.string().min(1)),
   details: clippedText(4000).default(''),
 });
+export type AcceptanceGap = z.infer<typeof gapSchema>;
 const verdictSchema = z.object({
   accepted: z.boolean(),
   checked: clippedText(4000).default(''),
@@ -22,14 +21,65 @@ const verdictSchema = z.object({
 });
 export type AcceptanceVerdict = z.infer<typeof verdictSchema>;
 
-// Приёмка сданной возможности: что показать приёмщику, как читать сдачу и вердикт, какие задачи вернуть
+const buildSpecSchema = z.object({
+  decision: z.literal('build'),
+  goal: clippedText(2000).pipe(z.string().min(1)),
+  requirements: cappedList(clippedText(1000).pipe(z.string().min(1)), 40).pipe(
+    z.array(z.string()).min(1),
+  ),
+  outOfScope: cappedList(clippedText(500).pipe(z.string().min(1)), 20).default([]),
+  subtasks: cappedList(gapSchema, 20).default([]),
+  // Имя ветки задачи, когда у проекта ветки по задачам; неразборчивое не мешает требованиям
+  kind: z.enum(CHANGE_KINDS).optional().catch(undefined),
+  slug: z
+    .string()
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+    .max(48)
+    .optional()
+    .catch(undefined),
+});
+export type BuildSpec = z.infer<typeof buildSpecSchema>;
+const specSchema = z.discriminatedUnion('decision', [
+  buildSpecSchema,
+  z.object({
+    decision: z.literal('reject'),
+    reason: clippedText(1000).pipe(z.string().min(1)),
+  }),
+]);
+export type FeatureSpec = z.infer<typeof specSchema>;
+
+// Следующий шаг приёмки после круга техревью или продакт-менеджера: вернуть подзадачами, отдать человеку или пропустить
+export type GateStep =
+  { kind: 'return'; gaps: AcceptanceGap[] } | { kind: 'block'; reason: string } | { kind: 'pass' };
+
+interface ProjectBrief {
+  projectName: string;
+  idea: string;
+  goals: string;
+  workflow: WorkflowSettings;
+  repos: string;
+  // У проекта своя ветка на задачу: продакт-менеджер называет её
+  taskBranches: boolean;
+}
+
+// Сколько символов заметки подзадачи видит продакт-менеджер: остальное он найдёт в коде
+const NOTE_LIMIT = 600;
+
+// Приёмка задачи бэклога в режиме complete. Продакт-менеджер до работы пишет требования и делит задачу на подзадачи,
+// сверяя её с целью проекта; когда подзадачи закрыты, техревьюер смотрит только её код, затем продакт-менеджер
+// решает по требованиям. У каждого свой лимит возвратов; исчерпан — задача уходит человеку
 export class AcceptancePolicy {
-  // null — сдача неразборчива
-  public handoff(text: string): Handoff | null {
-    return this.parse(text, handoffSchema);
+  // Нужны ли задаче требования: продакт-менеджер включён, требований ещё нет, задачу вообще принимают
+  public needsSpec(item: BacklogItemRecord, acceptance: AcceptanceSettings): boolean {
+    return acceptance.pm.enabled && !item.specced && this.accepts(item);
   }
 
-  // null — приёмщик не оставил разборчивого вердикта
+  // Исправления по ревью кода принимать не нужно: ревью их и завело
+  public accepts(item: BacklogItemRecord): boolean {
+    return !item.tags.includes(REVIEW_TAG);
+  }
+
+  // null — продакт-менеджер не оставил разборчивого вердикта
   public verdict(text: string): AcceptanceVerdict | null {
     const verdict = this.parse(text, verdictSchema);
     // Отказ без списка недостающего не даёт циклу, что делать: такой вердикт считается неразборчивым
@@ -37,68 +87,219 @@ export class AcceptancePolicy {
     return verdict;
   }
 
-  public prompt(input: {
-    projectName: string;
-    handoff: Handoff;
-    workflow: WorkflowSettings;
-    goals: string;
-    repos: string;
-    browser: boolean;
-    verdictPath: string;
-  }): string {
-    const { handoff, workflow } = input;
-    const layers = workflow.layers.map(layer => `- ${layer}`).join('\n');
+  // null — продакт-менеджер не оставил разборчивых требований
+  public spec(text: string): FeatureSpec | null {
+    return this.parse(text, specSchema);
+  }
+
+  public requirements(spec: BuildSpec): Requirement[] {
+    return spec.requirements.map((text, index) => ({ id: `R${index + 1}`, text }));
+  }
+
+  // Техревью: находки не ниже порога возвращаются, пока не исчерпан лимит. Исчерпан — решает продакт-менеджер,
+  // если он есть (находки уходят ему), иначе задача отдаётся человеку
+  public afterReview(
+    relevant: ReviewFinding[],
+    item: BacklogItemRecord,
+    acceptance: AcceptanceSettings,
+  ): GateStep {
+    if (relevant.length === 0) return { kind: 'pass' };
+    if (item.reviewReturns < acceptance.techReview.maxReturns)
+      return { kind: 'return', gaps: relevant.map(finding => this.findingGap(finding)) };
+    if (acceptance.pm.enabled) return { kind: 'pass' };
+    return {
+      kind: 'block',
+      reason: `техревью возвращало задачу ${item.reviewReturns} раз, замечания остались: ${relevant
+        .map(finding => finding.title)
+        .join('; ')}`,
+    };
+  }
+
+  public afterVerdict(
+    verdict: AcceptanceVerdict,
+    item: BacklogItemRecord,
+    acceptance: AcceptanceSettings,
+  ): GateStep {
+    if (verdict.accepted) return { kind: 'pass' };
+    if (item.pmReturns < acceptance.pm.maxReturns) return { kind: 'return', gaps: verdict.missing };
+    return {
+      kind: 'block',
+      reason: `продакт-менеджер возвращал задачу ${item.pmReturns} раз, не хватает: ${verdict.missing
+        .map(gap => gap.title)
+        .join('; ')}`,
+    };
+  }
+
+  // Продакт-менеджер не оставил решения: круг засчитывается, иначе приёмка крутилась бы бесконечно. Пока круги есть —
+  // приёмка повторится; исчерпаны — задача уходит человеку
+  public afterSilence(item: BacklogItemRecord, acceptance: AcceptanceSettings): GateStep {
+    if (item.pmReturns < acceptance.pm.maxReturns) return { kind: 'return', gaps: [] };
+    return {
+      kind: 'block',
+      reason: `продакт-менеджер не дал разборчивого решения, кругов было ${item.pmReturns}`,
+    };
+  }
+
+  // Подзадача из недостающего: возвраты с пометкой, откуда они
+  public subtask(gap: AcceptanceGap, from: 'pm' | 'review' | 'spec'): TaskDraft {
+    const origin =
+      from === 'spec'
+        ? ''
+        : from === 'review'
+          ? 'Возвращено техревью приёмки. '
+          : 'Возвращено продакт-менеджером. ';
+    return { title: gap.title, body: `${origin}${gap.details}`.trim(), tags: [] };
+  }
+
+  public reviewFocus(item: BacklogItemRecord): string {
+    const lines = [
+      `Это техревью задачи «${item.title}»: в диапазонах только её код, другие места не ревьюй.`,
+    ];
+    if (item.lastReturned.length > 0)
+      lines.push(
+        `Повторный круг. В прошлый раз вернули — проверь, что исправлено:\n${item.lastReturned.map(title => `- ${title}`).join('\n')}`,
+      );
+    return lines.join('\n');
+  }
+
+  public specPrompt(
+    input: ProjectBrief & {
+      item: BacklogItemRecord;
+      nextItems: string[];
+      specPath: string;
+    },
+  ): string {
+    const { workflow, item } = input;
     const criteria = workflow.acceptance.criteria.trim();
-    return `Ты независимый приёмщик проекта «${input.projectName}». Автономный агент сдал возможность как законченную.
-Твоя задача — проверить, что она действительно готова для пользователя, а не только написана. Никого не спрашивай.
+    const existing = item.subtasks.map(subtask => `- ${subtask.title}`).join('\n');
+    return `Ты продакт-менеджер проекта «${input.projectName}». Автономный агент собирается делать задачу бэклога; до первой
+строки кода ты определяешь, что значит «готово», и делишь задачу на подзадачи. Агент делает по одной подзадаче за
+сессию, а когда все закрыты — ты сам принимаешь задачу по своим требованиям. Никого не спрашивай.
 
-Сданная возможность: ${handoff.feature}
+Задача:
+${item.title}${item.body ? `\n${item.body}` : ''}
+${existing ? `\nПодзадачи, которые уже стоят:\n${existing}\n` : ''}${input.nextItems.length > 0 ? `\nСледующие задачи бэклога (в эту не включай):\n${input.nextItems.map(title => `- ${title}`).join('\n')}\n` : ''}
+Идея проекта:
+${input.idea || '(не описана)'}
 
-Что сделано, со слов агента:
-${handoff.summary || '(агент не описал)'}
-
-Как проверить, со слов агента:
-${handoff.howToCheck || '(агент не описал)'}
+Цели и планка качества:
+${input.goals || '(не описаны)'}
+${criteria ? `\nЭталон и критерии приёмки от человека (важнее остального):\n${criteria}\n` : ''}
+Готово — это все применимые слои:
+${workflow.layers.map(layer => `- ${layer}`).join('\n')}
+Наполнение по решению человека: ${CONTENT_SCOPE_LABELS[workflow.content].prompt}.
 
 Репозитории:
 ${input.repos}
 
-Готово — это все применимые к возможности слои:
-${layers}
+Как работать:
+1. Перепроверь цель. Найди в CLAUDE.md или AGENTS.md репозиториев раздел о направлении проекта и эталоне, сверь с ним
+   идею и цели выше. Сформулируй, зачем эта задача цели проекта. Если она цели не служит, противоречит ей или уже
+   сделана — откажись (decision "reject") и объясни почему.
+2. Узнай, что уже есть: поищи код (grep) и сделанное раньше командой \`autopilot task search "слова"\`. Требования
+   описывают недостающее до готовности, а не сделанное.
+3. Сверь с эталоном: источники, которые называют CLAUDE.md и критерии человека. Опиши механику целиком, как в
+   эталоне: правила и числа, состояния, взаимодействия с другими системами, крайние случаи, что видит и делает
+   пользователь. Не выдумывай того, что можно проверить по источникам. Ищи только в путях, которые они называют:
+   поиск по всему диску (find /, find ~) запрещён.
+4. requirements (5–25): каждое — одно наблюдаемое поведение или свойство, которое ты потом проверишь по коду или в
+   интерфейсе; без способа реализации. Охвати применимые слои и наполнение. Только то, без чего задача не готова.
+5. outOfScope — что сознательно не входит, чтобы агент не расползался.
+6. subtasks — подзадачи, которых ещё нет, в порядке выполнения: каждая — законченное изменение, которое агент
+   закоммитит за одну сессию. Не повторяй стоящие. Пусто — если стоящих хватает${item.subtasks.length === 0 ? ' или задача влезает в одну сессию' : ''}.${
+     input.taskBranches
+       ? `
+7. kind и slug — ветка задачи: kind — вид изменения по Conventional Commits (${CHANGE_KINDS.join(', ')}), slug — 2–4
+   английских слова через дефис, суть задачи (item-durability).`
+       : ''
+   }
 
-Аспекты качества, по каждому вынеси суждение:
+Код не правь, не коммить: любая правка будет откатена. Единственное, что ты пишешь, — файл ${input.specPath} с JSON
+одного из видов:
+{"decision":"build","goal":"Зачем задача цели проекта","requirements":["Проверяемое требование"],"outOfScope":["Что не входит"],"subtasks":[{"title":"Подзадача","details":"Что сделать, где"}]${input.taskBranches ? ',"kind":"feat","slug":"short-name"' : ''}}
+{"decision":"reject","reason":"Почему задачу делать не нужно"}
+`;
+  }
+
+  public verdictPrompt(
+    input: ProjectBrief & {
+      item: BacklogItemRecord;
+      findings: ReviewFinding[];
+      browser: boolean;
+      verdictPath: string;
+    },
+  ): string {
+    const { workflow, item } = input;
+    const criteria = workflow.acceptance.criteria.trim();
+    const bases = Object.entries(item.bases);
+    const requirements =
+      item.requirements.length > 0
+        ? `Требования, которые ты утвердил до работы (сверяй каждое):
+${item.requirements.map(requirement => `- ${requirement.id}. ${requirement.text}`).join('\n')}${
+            item.outOfScope.length > 0 ? `\nНе входит: ${item.outOfScope.join('; ')}` : ''
+          }
+Зачем задача проекту: ${item.goal}`
+        : `Требований до работы не писали: готово — это применимые слои ниже${criteria ? ' и критерии человека' : ''}.`;
+    const done = item.subtasks
+      .filter(subtask => subtask.status === 'done')
+      .map(
+        subtask =>
+          `- ${subtask.title}${subtask.note ? ` — ${subtask.note.slice(0, NOTE_LIMIT)}` : ''}`,
+      )
+      .join('\n');
+    const repeated =
+      item.lastReturned.length > 0
+        ? `\nЭто повторная сдача. В прошлый раз вернули:\n${item.lastReturned.map(title => `- ${title}`).join('\n')}\nСначала проверь, что это исправлено.\n`
+        : '';
+    const findings =
+      input.findings.length > 0
+        ? `\nТехревьюер исчерпал круги возвратов, но замечания остались. Реши по каждому: важное для пользователя —
+верни в missing, остальное прими как есть и упомяни в checked:
+${input.findings.map(finding => `- (${SEVERITY_LABELS[finding.severity]}) ${finding.title}${finding.files.length > 0 ? ` — ${finding.files.join(', ')}` : ''}`).join('\n')}\n`
+        : '';
+    return `Ты продакт-менеджер проекта «${input.projectName}». Автономный агент закрыл все подзадачи задачи бэклога.
+Решаешь ты: готова ли она для пользователя, а не только написана. Никого не спрашивай.
+
+Задача: ${item.title}${item.body ? `\n${item.body}` : ''}
+
+${requirements}
+
+Сделанные подзадачи с заметками агента:
+${done || '(нет заметок)'}
+
+Репозитории:
+${input.repos}
+${bases.length > 0 ? `\nКод задачи — \`git diff <база>..HEAD\` в каждом репозитории, базы: ${bases.map(([repo, sha]) => `${repo} ${sha.slice(0, 10)}`).join(', ')}.\n` : ''}
+Слои «готово»:
+${workflow.layers.map(layer => `- ${layer}`).join('\n')}
+
+Аспекты качества, по каждому применимому вынеси суждение:
 ${workflow.acceptance.aspects.map(aspect => `- ${aspect}`).join('\n') || '- (не заданы)'}
 
 Наполнение по решению человека: ${CONTENT_SCOPE_LABELS[workflow.content].prompt}. Больше этого не требуй, меньше — не принимай.
 
 Планка качества проекта:
 ${input.goals || 'production-уровень'}
-${criteria ? `\nЭталон и критерии приёмки от человека (важнее остального):\n${criteria}\n` : ''}
+${criteria ? `\nЭталон и критерии приёмки от человека (важнее остального):\n${criteria}\n` : ''}${repeated}${findings}
 Как принимать:
-1. Найди код возможности во всех слоях (git log, grep) и проверь, что каждый слой есть и связан с остальными:
-   данные доходят до интерфейса, действия интерфейса доходят до логики, нет заглушек и «пока нет».
-2. ${input.browser ? 'Протыкай возможность в браузере (Claude in Chrome), если у неё есть интерфейс: открой, пройди основной сценарий и пустые/ошибочные состояния. Если браузер недоступен, проверь по коду и запиши это в checked.' : 'Браузера в этой сессии нет: интерфейс проверь по коду — окна, кнопки, состояния и их связь с данными.'}
-3. Пройди аспекты качества: каждый применимый к возможности должен быть в порядке.
-4. Сверь с эталоном и критериями человека, если они есть: чего не хватает по сравнению с ними.
-5. Не придирайся к стилю и мелочам, не требуй того, чего нет в слоях и критериях. Каждое недостающее — конкретное
-   законченное изменение, которое влезает в одну сессию агента.
+1. ${workflow.acceptance.techReview.enabled ? 'Технику кода уже проверил ревьюер: не повторяй ревью, смотри, что задача делает для пользователя.' : 'Отдельного техревью нет: попутно отмечай явные дефекты логики и надёжности, но главное — что задача делает для пользователя.'}
+2. Пройди ${item.requirements.length > 0 ? 'требования по номерам' : 'слои'}: найди каждое в коде (поиском по диффу), убедись, что
+   слои связаны — данные доходят до интерфейса, действия интерфейса доходят до логики, нет заглушек и «пока нет».
+3. ${input.browser ? 'Протыкай задачу в браузере (Claude in Chrome), если у неё есть интерфейс: основной сценарий, пустые и ошибочные состояния. Если браузер недоступен, проверь по коду и запиши это в checked.' : 'Браузера в этой сессии нет: интерфейс проверь по коду — окна, кнопки, состояния и их связь с данными.'}
+4. Не требуй того, чего нет в требованиях, слоях и критериях; не придирайся к стилю. Каждое недостающее — конкретное
+   законченное изменение на одну сессию агента${item.requirements.length > 0 ? ', с номером требования в названии' : ''}.
 
-Код не правь, не коммить, бэклог и файлы цикла не меняй: любая правка будет откатена. Единственное, что ты пишешь, —
-файл ${input.verdictPath} с JSON:
-{"accepted":false,"checked":"что и как проверил, коротко по слоям и аспектам","missing":[{"title":"Чего не хватает, коротко","details":"Где и что сделать, файлы"}]}
-accepted: true — только если возможность готова целиком; тогда missing пустой.
+Код не правь, не коммить: любая правка будет откатена. Единственное, что ты пишешь, — файл ${input.verdictPath} с JSON:
+{"accepted":false,"checked":"что и как проверил: требования, слои, аспекты","missing":[{"title":"Чего не хватает, коротко","details":"Где и что сделать, файлы"}]}
+accepted: true — только если задача готова целиком; тогда missing пустой.
 `;
   }
 
-  // Задача бэклога на недостающее: название возможности впереди, чтобы агент доделал её, а не начал другую
-  public task(
-    feature: string,
-    gap: AcceptanceVerdict['missing'][number],
-  ): { title: string; body: string; tags: string[] } {
+  private findingGap(finding: ReviewFinding): AcceptanceGap {
+    const files = finding.files.length > 0 ? ` Файлы: ${finding.files.join(', ')}` : '';
     return {
-      title: `${feature}: ${gap.title}`,
-      body: gap.details ? `Возвращено с приёмки. ${gap.details}` : 'Возвращено с приёмки.',
-      tags: [ACCEPTANCE_TAG],
+      title: `Исправь (${SEVERITY_LABELS[finding.severity]}): ${finding.title}`,
+      details: `${finding.details}${files}`.trim(),
     };
   }
 

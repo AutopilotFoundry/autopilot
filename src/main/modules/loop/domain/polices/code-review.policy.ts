@@ -10,10 +10,11 @@ import type {
   ProjectConfig,
   ReviewSeverity,
 } from '@shared/project-config';
+import type { TaskDraft } from '@shared/tasks';
 
 // Больше коммитов ревьюер за одну сессию не разберёт толком: берутся самые свежие
 const MAX_COMMITS = 60;
-const SEVERITY_LABELS: Record<ReviewSeverity, string> = {
+export const SEVERITY_LABELS: Record<ReviewSeverity, string> = {
   critical: 'критично',
   major: 'важно',
   minor: 'мелочь',
@@ -81,6 +82,8 @@ export class CodeReviewPolicy {
     settings: CodeReviewSettings;
     findingsPath: string;
     goals: string;
+    // Ревью сданной возможности: какая возможность и что проверить в повторном круге; пусто — обычное ревью
+    focus: string;
   }): string {
     const sections = input.ranges
       .map(range => {
@@ -99,7 +102,7 @@ export class CodeReviewPolicy {
 
 Что ревьюить:
 ${sections}
-
+${input.focus ? `\n${input.focus}\n` : ''}
 Планка качества проекта:
 ${input.goals || 'production-уровень: корректность, безопасность, без костылей'}
 
@@ -137,19 +140,25 @@ ${input.settings.rules.trim() ? `\nПравила человека для рев
       .sort((a, b) => rank(a.severity) - rank(b.severity));
   }
 
-  // Задача бэклога из находки: метка [review], важность в названии, подробности и файлы телом задачи
-  public task(finding: ReviewFinding): { title: string; body: string; tags: string[] } {
+  // Задача бэклога, под которой встают находки ревью: метка [review], приёмка ей не нужна
+  public item(title: string): TaskDraft {
+    return { title: `Исправления: ${title.toLowerCase()}`, body: '', tags: [REVIEW_TAG] };
+  }
+
+  // Подзадача из находки: важность в названии, подробности и файлы телом
+  public subtask(finding: ReviewFinding): TaskDraft {
     const lines = [
       ...(finding.details ? finding.details.split('\n') : []),
       ...(finding.files.length > 0 ? [`Файлы: ${finding.files.join(', ')}`] : []),
     ];
     return {
-      title: `Исправь по ревью (${SEVERITY_LABELS[finding.severity]}): ${finding.title}`,
+      title: `Исправь (${SEVERITY_LABELS[finding.severity]}): ${finding.title}`.slice(0, 500),
       body: lines
         .map(line => line.trim())
         .filter(Boolean)
-        .join('\n'),
-      tags: [REVIEW_TAG],
+        .join('\n')
+        .slice(0, 8000),
+      tags: [],
     };
   }
 }

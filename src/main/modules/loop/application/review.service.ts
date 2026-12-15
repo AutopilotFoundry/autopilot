@@ -1,10 +1,9 @@
-import { joinBacklog, segmentBacklog } from '@shared/backlog';
-import type { BacklogSegment } from '@shared/backlog';
 import type { IterationRecord } from '@shared/loop';
 
 import type { GitClient } from '../../../platform/git/git.client';
 import type { Clock } from '../../../shared/clock';
 import { DomainError } from '../../../shared/domain-error';
+import type { BacklogService } from '../../backlog';
 import type { IterationRepositoryPort } from '../../iteration';
 import type { Project, ProjectService } from '../../project';
 
@@ -13,7 +12,6 @@ import type { LoopSupervisor } from './loop-supervisor';
 export type ReviewAction = 'accepted' | 'changes' | 'reverted' | 'resume-failed';
 
 const PATCH_LIMIT = 300_000;
-const WRITE_ATTEMPTS = 3;
 
 // Ревью итерации не держит цикл. Решение становится отметкой или задачей агенту в начало бэклога;
 // отмена коммитов делается git revert сразу, только когда цикл стоит и рабочие папки свободны
@@ -24,6 +22,7 @@ export class ReviewService {
     private readonly git: GitClient,
     private readonly loops: () => LoopSupervisor,
     private readonly clock: Clock,
+    private readonly backlog: BacklogService,
   ) {}
 
   public async patch(
@@ -120,31 +119,16 @@ export class ReviewService {
     return `Отменено коммитов: ${commits.length}`;
   }
 
-  // Новая задача встаёт перед первой: цикл возьмёт её следующей. Запись с версией файла, при гонке с агентом — повтор
+  // Новая задача встаёт перед первой: цикл возьмёт её следующей
   private async prependTask(project: Project, title: string): Promise<void> {
-    for (let attempt = 1; ; attempt += 1) {
-      const current = await this.projects.readFile(project.id, 'backlog');
-      const segments = segmentBacklog(current.content);
-      const task: BacklogSegment = {
-        kind: 'task',
-        task: { line: -1, mark: 'open', title, body: '', tags: [] },
-      };
-      const first = segments.findIndex(segment => segment.kind === 'task');
-      const next =
-        first === -1
-          ? [...segments, task]
-          : [...segments.slice(0, first), task, ...segments.slice(first)];
-      try {
-        await this.projects.writeFile(project.id, 'backlog', joinBacklog(next), current.mtimeMs);
-        return;
-      } catch (error) {
-        if (
-          !(error instanceof DomainError && error.code === 'file-changed') ||
-          attempt >= WRITE_ATTEMPTS
-        )
-          throw error;
-      }
-    }
+    await this.backlog.add(
+      project.id,
+      [{ title, body: '', tags: [] }],
+      'top',
+      'human',
+      null,
+      this.clock.now().toISOString(),
+    );
   }
 
   private async load(iterationId: string): Promise<{ project: Project; record: IterationRecord }> {

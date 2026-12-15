@@ -2,170 +2,461 @@ import { randomUUID } from 'node:crypto';
 import { readFile, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
+import type { FinishedOutcome, IterationKind } from '@shared/loop';
+import { acceptanceActive, reviewerQueue } from '@shared/project-config';
+import type { AgentSetup, ModelProfiles, ProjectConfig } from '@shared/project-config';
+import type { BacklogItemRecord } from '@shared/tasks';
+
+import type { BacklogService } from '../../backlog';
 import { Iteration } from '../../iteration';
 import type { IterationRepositoryPort } from '../../iteration';
-import type { LoopFilesPort } from '../../project';
-import type { AcceptancePolicy, Handoff } from '../domain/polices/acceptance.policy';
+import type { LoopFilesPort, Project } from '../../project';
+import type { AcceptancePolicy, GateStep } from '../domain/polices/acceptance.policy';
 import type { AgentProfile } from '../domain/polices/agent-profile.policy';
-import type { CodeReviewPolicy } from '../domain/polices/code-review.policy';
+import type { BranchPolicy } from '../domain/polices/branch.policy';
+import type { CodeReviewPolicy, ReviewFinding } from '../domain/polices/code-review.policy';
 
 import type { AgentSessionService } from './agent-session.service';
 import type { CodeReviewService } from './code-review.service';
-import { HANDOFF_FILE } from './prompt-renderer';
 import { IterationAborted } from './run-context';
 import type { RunContext } from './run-context';
+
+// Сколько следующих задач бэклога продакт-менеджер видит рядом со своей: чтобы не втянуть их в неё
+const NEXT_ITEMS = 10;
 
 export interface AcceptanceDeps {
   iterations: IterationRepositoryPort;
   files: LoopFilesPort;
+  backlog: BacklogService;
   sessions: AgentSessionService;
   review: CodeReviewService;
   reviewers: CodeReviewPolicy;
   policy: AcceptancePolicy;
+  branches: BranchPolicy;
 }
 
-// Приёмка возможности, которую агент сдал файлом handoff.json: независимый приёмщик (очередь ревьюеров) проверяет
-// слои, аспекты качества и критерии человека, при браузере — протыкивает интерфейс. Код он не меняет — тронутое
-// откатывается. Недостающее встаёт задачами [acceptance] в начало бэклога; неудачей цикла приёмка не считается
+// Итог итерации приёмки
+interface Settled {
+  outcome: FinishedOutcome;
+  reason: string;
+}
+
+// Решение круга: появляется, только если сессия дошла до ответа (или явно не дала его)
+interface Decision {
+  step: GateStep | null;
+  unresolved: ReviewFinding[];
+}
+
+// Приёмка задачи бэклога в режиме complete. До работы продакт-менеджер пишет требования и делит задачу на подзадачи,
+// сверяя её с целью проекта. Когда все подзадачи закрыты, техревьюер смотрит только её коммиты и, пока находит
+// важное, возвращает подзадачами, не тратя сессию продакт-менеджера. Затем продакт-менеджер решает по требованиям.
+// У техревью и продакт-менеджера свои лимиты возвратов; исчерпан — задача уходит человеку (blocked).
+// Проверяющие код не меняют — тронутое откатывается; неудачей цикла приёмка не считается
 export class AcceptanceService {
   public constructor(private readonly deps: AcceptanceDeps) {}
 
-  // Сдача, если она есть и приёмка включена. Файл сдачи убирается сразу: одна сдача — одна приёмка
-  public async takeHandoff(context: RunContext): Promise<Handoff | null> {
-    const project = context.project;
-    const path = join(project.loopDir, HANDOFF_FILE);
-    const text = await readFile(path, 'utf8').catch(() => null);
-    if (text === null) return null;
-    await rm(path, { force: true });
-    const workflow = project.config.workflow;
-    if (workflow.delivery !== 'complete' || !workflow.acceptance.enabled) return null;
-    const handoff = this.deps.policy.handoff(text);
-    if (!handoff)
-      await context.log('warn', `Сдача на приёмку неразборчива: ${HANDOFF_FILE} пропущен`);
-    return handoff;
+  public needsSpec(project: Project, item: BacklogItemRecord): boolean {
+    return (
+      acceptanceActive(project.config.workflow) &&
+      this.deps.policy.needsSpec(item, project.config.workflow.acceptance)
+    );
   }
 
-  public async run(context: RunContext, handoff: Handoff): Promise<{ costUsd: number }> {
+  // Принимается ли задача, у которой закрыты все подзадачи; иначе она просто сделана
+  public gates(project: Project, item: BacklogItemRecord): boolean {
+    return acceptanceActive(project.config.workflow) && this.deps.policy.accepts(item);
+  }
+
+  // Откуда считать код задачи: коммиты на старте первой подзадачи, если продакт-менеджер не записал их раньше
+  public async markStart(context: RunContext, item: BacklogItemRecord): Promise<void> {
+    if (!this.gates(context.project, item) || Object.keys(item.bases).length > 0) return;
+    const heads = await this.deps.review.captureHeads(context.project);
+    await this.deps.backlog.update(item.id, {
+      bases: Object.fromEntries(heads.map(entry => [entry.repo.name, entry.head])),
+    });
+  }
+
+  // Требования к задаче до работы. Без разборчивого ответа задача идёт без требований: следующая итерация не платит
+  // за ту же попытку снова. decided false — сессия оборвалась до ответа, цикл считает это неудачей
+  public async spec(
+    context: RunContext,
+    item: BacklogItemRecord,
+  ): Promise<{ costUsd: number; decided: boolean }> {
+    const project = context.project;
+    const next = (await this.deps.backlog.open(project.id))
+      .filter(entry => entry.id !== item.id)
+      .slice(0, NEXT_ITEMS)
+      .map(entry => entry.title);
+    const heads = await this.deps.review.captureHeads(project);
+    const result = await this.pmSession(context, {
+      kind: 'spec',
+      title: `Требования: ${item.title}`,
+      browser: false,
+      prompt: specPath =>
+        this.deps.policy.specPrompt({ ...this.brief(project), item, nextItems: next, specPath }),
+      settle: async text => {
+        const spec = text === null ? null : this.deps.policy.spec(text);
+        if (spec === null) {
+          await this.deps.backlog.update(item.id, { specced: true });
+          await context.log(
+            'warn',
+            `Продакт-менеджер не оставил разборчивых требований: «${item.title}» идёт без них`,
+          );
+          return { outcome: 'empty', reason: 'Требований нет: задача идёт без них' };
+        }
+        if (spec.decision === 'reject') {
+          await this.deps.backlog.finish(
+            item.id,
+            'blocked',
+            `отклонено продакт-менеджером: ${spec.reason}`,
+            null,
+            context.now(),
+          );
+          await context.log('warn', `Продакт-менеджер отклонил «${item.title}»: ${spec.reason}`);
+          return { outcome: 'backlog-updated', reason: `Отклонено: ${spec.reason}` };
+        }
+        const requirements = this.deps.policy.requirements(spec);
+        await this.deps.backlog.update(item.id, {
+          specced: true,
+          goal: spec.goal,
+          requirements,
+          outOfScope: spec.outOfScope,
+          // Ветку задачи называет продакт-менеджер, пока её не создали
+          ...(project.config.loop.git.taskBranches && item.branch === null && spec.slug
+            ? {
+                branch: this.deps.branches.taskBranch(
+                  project.config.loop.git.taskBranchPattern,
+                  item,
+                  { kind: spec.kind, slug: spec.slug },
+                ),
+              }
+            : {}),
+          bases: Object.fromEntries(heads.map(entry => [entry.repo.name, entry.head])),
+        });
+        await this.deps.backlog.addSubtasks(
+          item.id,
+          spec.subtasks.map(gap => this.deps.policy.subtask(gap, 'spec')),
+          null,
+          'pm',
+          null,
+          context.now(),
+        );
+        await context.log(
+          'info',
+          `Требования к «${item.title}»: ${requirements.length}${spec.subtasks.length > 0 ? `, подзадач добавлено ${spec.subtasks.length}` : ''}`,
+        );
+        return {
+          outcome: 'committed',
+          reason: `Требований ${requirements.length}: ${spec.goal}`,
+        };
+      },
+    });
+    return { costUsd: result.costUsd, decided: result.settled || context.run.stopRequested };
+  }
+
+  // Приёмка задачи, у которой закрыты все подзадачи. decided false — продакт-менеджер оборвался до решения при
+  // идущем цикле: приёмка повторится, а цикл считает это неудачей, чтобы не крутиться бесконечно
+  public async run(
+    context: RunContext,
+    item: BacklogItemRecord,
+  ): Promise<{ costUsd: number; decided: boolean }> {
+    const project = context.project;
+    const acceptance = project.config.workflow.acceptance;
+    let current = item;
+    let costUsd = 0;
+    // Замечания, которые техревью уже не может вернуть (круги исчерпаны): по ним решает продакт-менеджер
+    let unresolved: ReviewFinding[] = [];
+    if (acceptance.techReview.enabled) {
+      const review = await this.techReview(context, current);
+      costUsd += review.costUsd;
+      if (review.item === null) return { costUsd, decided: true };
+      current = review.item;
+      if (review.step.kind !== 'pass' || !acceptance.pm.enabled) {
+        await this.applyStep(context, current, review.step, 'review');
+        return { costUsd, decided: true };
+      }
+      unresolved = review.unresolved;
+    }
+    if (context.run.stopRequested) return { costUsd, decided: true };
+    const browser = project.config.browser.mode !== 'never';
+    const reviewed = current;
+    const decision: Decision = { step: null, unresolved };
+    const verdict = await this.pmSession(context, {
+      kind: 'acceptance',
+      title: `Приёмка: ${reviewed.title}`,
+      browser,
+      prompt: verdictPath =>
+        this.deps.policy.verdictPrompt({
+          ...this.brief(project),
+          item: reviewed,
+          findings: unresolved,
+          browser,
+          verdictPath,
+        }),
+      settle: text => {
+        const parsed = text === null ? null : this.deps.policy.verdict(text);
+        if (parsed === null) {
+          decision.step = this.deps.policy.afterSilence(reviewed, acceptance);
+          return { outcome: 'empty', reason: 'Продакт-менеджер не оставил разборчивого решения' };
+        }
+        decision.step = this.deps.policy.afterVerdict(parsed, reviewed, acceptance);
+        return this.stepOutcome(decision.step, parsed.checked || reviewed.title);
+      },
+    });
+    costUsd += verdict.costUsd;
+    // Сессия оборвалась до решения: задача остаётся, приёмка повторится в следующем круге цикла
+    if (decision.step !== null) await this.applyStep(context, reviewed, decision.step, 'pm');
+    return { costUsd, decided: decision.step !== null || context.run.stopRequested };
+  }
+
+  // Круг техревью: только код задачи, в повторном круге — коммиты после прошлого. item null — круг не состоялся,
+  // потому что цикл останавливается: приёмка повторится после запуска
+  private async techReview(
+    context: RunContext,
+    item: BacklogItemRecord,
+  ): Promise<{
+    costUsd: number;
+    item: BacklogItemRecord | null;
+    step: GateStep;
+    unresolved: ReviewFinding[];
+  }> {
+    const project = context.project;
+    const acceptance = project.config.workflow.acceptance;
+    const heads = await this.deps.review.captureHeads(project);
+    const { ranges, advance } = await this.deps.review.featureRanges(project, heads, item);
+    if (this.deps.review.isEmpty(ranges)) {
+      await context.log('info', `Техревью «${item.title}»: новых коммитов нет, пропущено`);
+      return { costUsd: 0, item, step: { kind: 'pass' }, unresolved: [] };
+    }
+    const decision: Decision = { step: null, unresolved: [] };
+    const result = await this.deps.review.session(
+      context,
+      {
+        heads,
+        ranges,
+        title: `Техревью: ${item.title}`,
+        focus: this.deps.policy.reviewFocus(item),
+      },
+      async findings => {
+        await this.deps.review.advanceMarks(project, heads, advance);
+        const relevant = this.deps.reviewers.relevant(findings, project.config.review.minSeverity);
+        const step = this.deps.policy.afterReview(relevant, item, acceptance);
+        decision.step = step;
+        if (step.kind !== 'pass') return this.stepOutcome(step, '');
+        decision.unresolved = relevant;
+        return {
+          outcome: 'committed',
+          reason:
+            relevant.length > 0
+              ? `Круги техревью исчерпаны, ${relevant.length} замечаний решит продакт-менеджер`
+              : 'Техревью чистое',
+        };
+      },
+    );
+    if (decision.step === null) {
+      if (context.run.stopRequested)
+        return { costUsd: result.costUsd, item: null, step: { kind: 'pass' }, unresolved: [] };
+      // Ревьюер не ответил, но цикл идёт: решение остаётся за продакт-менеджером, без него — задача принята
+      await context.log('warn', `Техревью «${item.title}» без отчёта: дальше без него`);
+      return { costUsd: result.costUsd, item, step: { kind: 'pass' }, unresolved: [] };
+    }
+    const reviewed = {
+      ...item.reviewed,
+      ...Object.fromEntries(heads.map(entry => [entry.repo.name, entry.head])),
+    };
+    await this.deps.backlog.update(item.id, { reviewed });
+    return {
+      costUsd: result.costUsd,
+      item: { ...item, reviewed },
+      step: decision.step,
+      unresolved: decision.unresolved,
+    };
+  }
+
+  // Итог круга: возврат подзадачами (растёт счётчик своего круга), передача человеку или принятие
+  private async applyStep(
+    context: RunContext,
+    item: BacklogItemRecord,
+    step: GateStep,
+    from: 'review' | 'pm',
+  ): Promise<void> {
+    if (step.kind === 'return') {
+      await this.deps.backlog.addSubtasks(
+        item.id,
+        step.gaps.map(gap => this.deps.policy.subtask(gap, from)),
+        null,
+        from === 'review' ? 'review' : 'acceptance',
+        null,
+        context.now(),
+      );
+      await this.deps.backlog.update(item.id, {
+        reviewReturns: item.reviewReturns + (from === 'review' ? 1 : 0),
+        pmReturns: item.pmReturns + (from === 'pm' ? 1 : 0),
+        lastReturned: step.gaps.map(gap => gap.title),
+      });
+      const who = from === 'review' ? 'техревью' : 'продакт-менеджер';
+      await context.log(
+        'warn',
+        step.gaps.length > 0
+          ? `Приёмка «${item.title}»: ${who} вернул ${step.gaps.length} подзадач`
+          : `Приёмка «${item.title}»: ${who} не дал решения, круг засчитан, приёмка повторится`,
+      );
+      return;
+    }
+    if (step.kind === 'block') {
+      await this.deps.backlog.finish(item.id, 'blocked', step.reason, null, context.now());
+      await context.log('warn', `Приёмка «${item.title}» передана человеку: ${step.reason}`);
+      return;
+    }
+    await this.deps.backlog.finish(item.id, 'done', 'принято', null, context.now());
+    await context.log('info', `Приёмка: «${item.title}» принята`);
+  }
+
+  private stepOutcome(step: GateStep, accepted: string): Settled {
+    if (step.kind === 'return')
+      return {
+        outcome: 'backlog-updated',
+        reason: `Возвращено на доработку: подзадач ${step.gaps.length}`,
+      };
+    if (step.kind === 'block')
+      return { outcome: 'backlog-updated', reason: `Передано человеку: ${step.reason}` };
+    return { outcome: 'committed', reason: `Принято: ${accepted}` };
+  }
+
+  // Сессия продакт-менеджера: итерация своего вида, его очередь агентов, ответ JSON-файлом в logs. Код он не меняет:
+  // тронутое откатывается. settle получает текст ответа (null — файла нет) и даёт итог итерации; не вызывается,
+  // если сессия оборвалась
+  private async pmSession(
+    context: RunContext,
+    request: {
+      kind: Extract<IterationKind, 'spec' | 'acceptance'>;
+      title: string;
+      browser: boolean;
+      prompt: (answerPath: string) => string;
+      settle: (text: string | null) => Settled | Promise<Settled>;
+    },
+  ): Promise<{ costUsd: number; settled: boolean }> {
     const project = context.project;
     const heads = await this.deps.review.captureHeads(project);
     const number = (await this.deps.iterations.maxNumber(project.id)) + 1;
-    const chain = this.deps.reviewers.reviewers(project.config);
-    const reviewer = chain[0];
-    if (!reviewer) throw new Error('В очереди нет агентов для приёмки');
-    const { model, effort } = reviewer.models.plan;
-    const browser = project.config.browser.mode !== 'never';
-    const backlogBefore = (await this.deps.files.read(project, 'backlog')).content;
-    const [decisions, analysis, blocked] = await Promise.all(
-      (['decisions', 'analysis', 'blocked'] as const).map(key =>
-        this.deps.files.length(project, key),
-      ),
+    const chain = this.pmChain(project.config);
+    const pm = chain[0];
+    if (!pm) throw new Error('В очереди нет агентов для продакт-менеджера');
+    const { model, effort } = pm.models.plan;
+    const [decisions, analysis] = await Promise.all(
+      (['decisions', 'analysis'] as const).map(key => this.deps.files.length(project, key)),
     );
     const iteration = Iteration.start(
       {
         id: randomUUID(),
         projectId: project.id,
         number,
-        kind: 'acceptance',
-        task: `Приёмка: ${handoff.feature}`,
+        kind: request.kind,
+        task: request.title,
         model,
         effort,
         branch: context.run.branch,
         startedAt: context.now(),
       },
-      { decisions, analysis, blocked },
+      { decisions, analysis },
     );
-    context.run.beginIteration(number, iteration.snapshot().task);
+    context.run.beginIteration(number, request.title);
     context.beginIterationScope();
     await context.saveIteration(iteration);
     context.publishStatus();
     await context.log(
       'info',
-      `Итерация ${number}: приёмка «${handoff.feature}» · ${reviewer.provider}, ${model}, ${effort}${browser ? ', браузер' : ''}`,
+      `Итерация ${number}: ${request.title} · продакт-менеджер ${pm.provider}, ${model}, ${effort}${request.browser ? ', браузер' : ''}`,
     );
-    const verdictPath = join(project.logsDir, `acceptance-${String(number).padStart(3, '0')}.json`);
-    await rm(verdictPath, { force: true });
+    const answerPath = join(
+      project.logsDir,
+      `${request.kind}-${String(number).padStart(3, '0')}.json`,
+    );
+    await rm(answerPath, { force: true });
     const profile: AgentProfile = {
       mode: 'review',
       profile: 'plan',
       model,
       effort,
-      chrome: browser,
+      chrome: request.browser,
       tagModels: [],
       task: null,
       tags: [],
     };
     try {
-      const prompt = this.deps.policy.prompt({
-        projectName: project.name,
-        handoff,
-        workflow: project.config.workflow,
-        goals: project.config.goals,
-        repos: project.config.repos
-          .map(repo => `- ${repo.name}: ${relative(project.workDir, project.repoDir(repo)) || '.'}`)
-          .join('\n'),
-        browser,
-        verdictPath,
-      });
       const outcome = await this.deps.sessions.run(context, {
         iteration,
         profile,
-        prompt,
+        prompt: request.prompt(answerPath),
         logPath: this.deps.files.iterationLogPath(project, number, ''),
         heads,
         chain,
+        tasks: { kind: 'read' },
       });
       if (outcome === 'stopped') {
         iteration.finish('interrupted', context.now(), {
-          reason: 'Цикл остановлен на лимите подписки во время приёмки',
+          reason: 'Цикл остановлен на лимите подписки во время работы продакт-менеджера',
         });
         await context.saveIteration(iteration);
-        return { costUsd: iteration.costUsd };
+        return { costUsd: iteration.costUsd, settled: false };
       }
-      await this.deps.review.undoReviewerEdits(context, heads, backlogBefore, number);
-      const text = await readFile(verdictPath, 'utf8').catch(() => null);
-      const verdict = text === null ? null : this.deps.policy.verdict(text);
-      if (verdict === null) {
-        iteration.finish('empty', context.now(), {
-          reason: `Приёмщик не оставил разборчивого вердикта ${verdictPath}`,
-        });
-        await context.saveIteration(iteration);
-        await context.log('warn', `Приёмка «${handoff.feature}» без вердикта`);
-        return { costUsd: iteration.costUsd };
-      }
-      if (verdict.accepted) {
-        iteration.finish('committed', context.now(), {
-          reason: `Принято: ${verdict.checked || handoff.feature}`,
-        });
-        await context.saveIteration(iteration);
-        await context.log('info', `Приёмка: «${handoff.feature}» принята`);
-        return { costUsd: iteration.costUsd };
-      }
-      await this.deps.review.prependTasks(
-        context,
-        verdict.missing.map(gap => this.deps.policy.task(handoff.feature, gap)),
-      );
-      iteration.finish('backlog-updated', context.now(), {
-        reason: `Не принято: недостающего ${verdict.missing.length}, задачи в начале бэклога`,
-      });
+      await this.deps.review.undoReviewerEdits(context, heads, number);
+      const text = await readFile(answerPath, 'utf8').catch(() => null);
+      const settled = await request.settle(text);
+      iteration.finish(settled.outcome, context.now(), { reason: settled.reason });
       await context.saveIteration(iteration);
-      await context.log(
-        'warn',
-        `Приёмка: «${handoff.feature}» возвращена, ${verdict.missing.length} задач [acceptance] первыми в бэклоге`,
-      );
-      return { costUsd: iteration.costUsd };
+      return { costUsd: iteration.costUsd, settled: true };
     } catch (error) {
       if (iteration.isRunning) {
         if (error instanceof IterationAborted)
-          await this.deps.review.undoReviewerEdits(context, heads, backlogBefore, number);
+          await this.deps.review.undoReviewerEdits(context, heads, number);
         iteration.finish('interrupted', context.now(), {
           reason: error instanceof Error ? error.message : String(error),
         });
         await context.saveIteration(iteration);
       }
-      if (error instanceof IterationAborted) return { costUsd: iteration.costUsd };
+      if (error instanceof IterationAborted) return { costUsd: iteration.costUsd, settled: false };
       throw error;
     } finally {
       context.endIterationScope();
     }
+  }
+
+  // Очередь продакт-менеджера: порядок как у ревьюеров (первым — агент другого провайдера), модели — свои
+  private pmChain(config: ProjectConfig): AgentSetup[] {
+    return reviewerQueue(config, config.workflow.acceptance.pm.models).map(
+      ({ setup, model, effort }) => {
+        const profile = { model, effort };
+        const models: ModelProfiles = {
+          task: profile,
+          simple: profile,
+          hard: profile,
+          plan: profile,
+          fix: profile,
+          summary: profile,
+        };
+        return { ...setup, models };
+      },
+    );
+  }
+
+  private brief(project: Project): {
+    projectName: string;
+    idea: string;
+    goals: string;
+    workflow: ProjectConfig['workflow'];
+    repos: string;
+    taskBranches: boolean;
+  } {
+    return {
+      projectName: project.name,
+      idea: project.config.idea,
+      goals: project.config.goals,
+      workflow: project.config.workflow,
+      repos: project.config.repos
+        .map(repo => `- ${repo.name}: ${relative(project.workDir, project.repoDir(repo)) || '.'}`)
+        .join('\n'),
+      taskBranches: project.config.loop.git.taskBranches,
+    };
   }
 }

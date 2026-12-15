@@ -2,16 +2,21 @@ import { randomUUID } from 'node:crypto';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { joinBacklog, segmentBacklog } from '@shared/backlog';
-import type { BacklogSegment } from '@shared/backlog';
+import type { FinishedOutcome } from '@shared/loop';
 import type { ReviewScopeKind } from '@shared/project-config';
+import type { BacklogItemRecord } from '@shared/tasks';
 
 import type { GitClient } from '../../../platform/git/git.client';
+import type { BacklogService } from '../../backlog';
 import { Iteration } from '../../iteration';
 import type { IterationRepositoryPort } from '../../iteration';
 import type { LoopFilesPort, Project } from '../../project';
 import type { AgentProfile } from '../domain/polices/agent-profile.policy';
-import type { CodeReviewPolicy, RepoReviewRange } from '../domain/polices/code-review.policy';
+import type {
+  CodeReviewPolicy,
+  RepoReviewRange,
+  ReviewFinding,
+} from '../domain/polices/code-review.policy';
 
 import type { AgentSessionService } from './agent-session.service';
 import type { RollbackService } from './rollback.service';
@@ -28,6 +33,7 @@ export interface CodeReviewDeps {
   git: GitClient;
   sessions: AgentSessionService;
   rollback: RollbackService;
+  backlog: BacklogService;
   policy: CodeReviewPolicy;
 }
 
@@ -53,71 +59,185 @@ export class CodeReviewService {
     const marks = scope === 'new' ? await this.deps.files.readReviewMarks(project) : {};
     return Promise.all(
       heads.map(async entry => {
-        const whole = {
-          name: entry.repo.name,
-          dir: entry.dir,
-          base: null,
-          baseLabel: 'весь репозиторий',
-          commits: [],
-          truncated: false,
-        };
-        if (scope === 'project') return whole;
-        const mark = marks[entry.repo.name];
-        let base: string | null = null;
-        let baseLabel = '';
-        if (mark && (await this.deps.git.isAncestor(entry.dir, mark, entry.head))) {
-          base = mark;
-          baseLabel = 'после прошлого ревью';
-        } else {
-          const main = await this.deps.git.mainBranch(entry.dir);
-          const current = await this.deps.git.currentBranch(entry.dir);
-          const fork =
-            main && current !== main
-              ? await this.deps.git.mergeBase(entry.dir, entry.head, main)
-              : null;
-          if (fork) {
-            base = fork;
-            baseLabel = `от ответвления от ${main ?? ''}`;
-          }
-        }
-        if (base === null) return whole;
-        const commits = await this.deps.git.commitsSince(entry.dir, base);
-        const limit = this.deps.policy.maxCommits();
-        return {
-          name: entry.repo.name,
-          dir: entry.dir,
-          base,
-          baseLabel,
-          commits: commits.slice(-limit).reverse(),
-          truncated: commits.length > limit,
-        };
+        if (scope === 'project') return this.wholeRange(entry);
+        const since = await this.sinceReview(entry, marks[entry.repo.name]);
+        return since ? this.rangeFrom(entry, since.base, since.label) : this.wholeRange(entry);
       }),
     );
+  }
+
+  // Код задачи на приёмке: по каждому репозиторию коммиты после прошлого круга техревью, а в первом круге — от
+  // начала задачи. Репозиторий без такой отметки — как обычное ревью новых коммитов, но никогда не целиком:
+  // ревью всего репозитория ради одной задачи слишком дорого, такой репозиторий пропускается.
+  // advance — ревью закрывает всё непроверенное в репозитории, и отметку обычного ревью можно сдвинуть до HEAD
+  public async featureRanges(
+    project: Project,
+    heads: RepoHead[],
+    feature: Pick<BacklogItemRecord, 'bases' | 'reviewed'>,
+  ): Promise<{ ranges: RepoReviewRange[]; advance: string[] }> {
+    const marks = await this.deps.files.readReviewMarks(project);
+    const entries = await Promise.all(
+      heads.map(async (entry): Promise<{ range: RepoReviewRange; advance: boolean }> => {
+        const name = entry.repo.name;
+        const mark = marks[name];
+        const own = feature.reviewed[name] ?? feature.bases[name];
+        if (own && (await this.deps.git.isAncestor(entry.dir, own, entry.head))) {
+          // Всё до начала диапазона уже проверено: отметкой обычного ревью или потому, что это ответвление ветки
+          const checked = mark ?? (await this.sinceReview(entry, undefined))?.base;
+          const label = feature.reviewed[name]
+            ? 'после прошлого круга техревью'
+            : 'от начала задачи';
+          return {
+            range: await this.rangeFrom(entry, own, label),
+            advance:
+              checked !== undefined && (await this.deps.git.isAncestor(entry.dir, own, checked)),
+          };
+        }
+        const since = await this.sinceReview(entry, mark);
+        if (!since)
+          return {
+            range: { ...this.wholeRange(entry), base: entry.head, baseLabel: 'в этой задаче' },
+            advance: false,
+          };
+        return { range: await this.rangeFrom(entry, since.base, since.label), advance: true };
+      }),
+    );
+    return {
+      ranges: entries.map(entry => entry.range),
+      advance: entries.filter(entry => entry.advance).map(entry => entry.range.name),
+    };
+  }
+
+  // Откуда считать непроверенные коммиты репозитория: отметка прошлого ревью или ответвление от основной ветки
+  private async sinceReview(
+    entry: RepoHead,
+    mark: string | undefined,
+  ): Promise<{ base: string; label: string } | null> {
+    if (mark && (await this.deps.git.isAncestor(entry.dir, mark, entry.head)))
+      return { base: mark, label: 'после прошлого ревью' };
+    const main = await this.deps.git.mainBranch(entry.dir);
+    const current = await this.deps.git.currentBranch(entry.dir);
+    const fork =
+      main && current !== main ? await this.deps.git.mergeBase(entry.dir, entry.head, main) : null;
+    return fork ? { base: fork, label: `от ответвления от ${main ?? ''}` } : null;
+  }
+
+  private wholeRange(entry: RepoHead): RepoReviewRange {
+    return {
+      name: entry.repo.name,
+      dir: entry.dir,
+      base: null,
+      baseLabel: 'весь репозиторий',
+      commits: [],
+      truncated: false,
+    };
+  }
+
+  private async rangeFrom(entry: RepoHead, base: string, label: string): Promise<RepoReviewRange> {
+    const commits = await this.deps.git.commitsSince(entry.dir, base);
+    const limit = this.deps.policy.maxCommits();
+    return {
+      name: entry.repo.name,
+      dir: entry.dir,
+      base,
+      baseLabel: label,
+      commits: commits.slice(-limit).reverse(),
+      truncated: commits.length > limit,
+    };
+  }
+
+  // Нечего смотреть: в каждом репозитории есть база и нет коммитов после неё
+  public isEmpty(ranges: RepoReviewRange[]): boolean {
+    return ranges.every(range => range.base !== null && range.commits.length === 0);
   }
 
   public async run(context: RunContext, scope: ReviewScopeKind): Promise<{ costUsd: number }> {
     const project = context.project;
     const heads = await this.captureHeads(project);
     const ranges = await this.ranges(project, heads, scope);
-    if (ranges.every(range => range.base !== null && range.commits.length === 0)) {
+    if (this.isEmpty(ranges)) {
       await context.log('info', 'Ревью: новых коммитов после прошлого ревью нет, проверять нечего');
       return { costUsd: 0 };
     }
-    const number = (await this.deps.iterations.maxNumber(project.id)) + 1;
-    const chain = this.deps.policy.reviewers(project.config);
-    const reviewer = chain[0];
-    if (!reviewer) throw new Error('В очереди нет агентов для ревью');
-    const { model, effort } = reviewer.models.plan;
     const commitCount = ranges.reduce((sum, range) => sum + range.commits.length, 0);
     const title =
       scope === 'project' || ranges.some(range => range.base === null)
         ? `Ревью проекта${commitCount > 0 ? ` и ${commitCount} новых коммитов` : ''}`
         : `Ревью ${commitCount} новых коммитов`;
-    const backlogBefore = (await this.deps.files.read(project, 'backlog')).content;
-    const [decisions, analysis, blocked] = await Promise.all(
-      (['decisions', 'analysis', 'blocked'] as const).map(key =>
-        this.deps.files.length(project, key),
-      ),
+    const { costUsd } = await this.session(
+      context,
+      { heads, ranges, title, focus: '' },
+      async findings => {
+        // Просмотренное отмечается: следующее ревью начнёт с этих коммитов
+        await this.advanceMarks(
+          project,
+          heads,
+          heads.map(entry => entry.repo.name),
+        );
+        const relevant = this.deps.policy.relevant(findings, project.config.review.minSeverity);
+        if (relevant.length > 0) {
+          // Находки — подзадачи одной задачи [review] первой в бэклоге: цикл исправит их по одной за итерацию
+          const [item] = await this.deps.backlog.add(
+            project.id,
+            [this.deps.policy.item(title)],
+            'top',
+            'review',
+            null,
+            context.now(),
+          );
+          if (item)
+            await this.deps.backlog.addSubtasks(
+              item.id,
+              relevant.map(finding => this.deps.policy.subtask(finding)),
+              null,
+              'review',
+              null,
+              context.now(),
+            );
+        }
+        await context.log(
+          relevant.length > 0 ? 'warn' : 'info',
+          relevant.length > 0
+            ? `Ревью: ${relevant.length} находок — подзадачи задачи [review] первой в бэклоге`
+            : 'Ревью: замечаний для исправления нет',
+        );
+        return {
+          outcome: relevant.length > 0 ? 'backlog-updated' : 'committed',
+          reason:
+            relevant.length > 0
+              ? `Находок ревью: ${relevant.length} из ${findings.length}, задача в начале бэклога`
+              : `Ревью чистое${findings.length > 0 ? `: ${findings.length} мелких замечаний ниже порога` : ''}`,
+        };
+      },
+    );
+    return { costUsd };
+  }
+
+  // Отметка обычного ревью сдвигается до HEAD в перечисленных репозиториях, остальные отметки не трогаются
+  public async advanceMarks(project: Project, heads: RepoHead[], repos: string[]): Promise<void> {
+    if (repos.length === 0) return;
+    const marks = await this.deps.files.readReviewMarks(project);
+    for (const entry of heads)
+      if (repos.includes(entry.repo.name)) marks[entry.repo.name] = entry.head;
+    await this.deps.files.writeReviewMarks(project, marks);
+  }
+
+  // Итерация ревью: сессия ревьюера над диапазонами и его отчёт. settle решает, что делать с разборчивыми находками,
+  // и даёт итог итерации. findings null — отчёта нет: цикл остановлен, сессия прервана или отчёт неразборчив
+  public async session(
+    context: RunContext,
+    request: { heads: RepoHead[]; ranges: RepoReviewRange[]; title: string; focus: string },
+    settle: (findings: ReviewFinding[]) => Promise<{ outcome: FinishedOutcome; reason: string }>,
+  ): Promise<{ costUsd: number; findings: ReviewFinding[] | null }> {
+    const project = context.project;
+    const { heads, ranges, title } = request;
+    const number = (await this.deps.iterations.maxNumber(project.id)) + 1;
+    const chain = this.deps.policy.reviewers(project.config);
+    const reviewer = chain[0];
+    if (!reviewer) throw new Error('В очереди нет агентов для ревью');
+    const { model, effort } = reviewer.models.plan;
+    const [decisions, analysis] = await Promise.all(
+      (['decisions', 'analysis'] as const).map(key => this.deps.files.length(project, key)),
     );
     const iteration = Iteration.start(
       {
@@ -131,7 +251,7 @@ export class CodeReviewService {
         branch: context.run.branch,
         startedAt: context.now(),
       },
-      { decisions, analysis, blocked },
+      { decisions, analysis },
     );
     context.run.beginIteration(number, iteration.snapshot().task);
     context.beginIterationScope();
@@ -167,6 +287,7 @@ export class CodeReviewService {
         settings: project.config.review,
         findingsPath,
         goals: project.config.goals,
+        focus: request.focus,
       });
       // Лимит ревьюера передаёт ревью следующему в очереди ревьюеров, каждый со своей моделью ревью
       const outcome = await this.deps.sessions.run(context, {
@@ -182,9 +303,9 @@ export class CodeReviewService {
           reason: 'Цикл остановлен на лимите подписки во время ревью',
         });
         await context.saveIteration(iteration);
-        return { costUsd: iteration.costUsd };
+        return { costUsd: iteration.costUsd, findings: null };
       }
-      await this.undoReviewerEdits(context, heads, backlogBefore, number);
+      await this.undoReviewerEdits(context, heads, number);
       const text = await readFile(findingsPath, 'utf8').catch(() => null);
       const findings = text === null ? null : this.deps.policy.parse(text);
       if (findings === null) {
@@ -193,54 +314,31 @@ export class CodeReviewService {
         });
         await context.saveIteration(iteration);
         await context.log('warn', 'Ревью без отчёта: находки не получены');
-        return { costUsd: iteration.costUsd };
+        return { costUsd: iteration.costUsd, findings: null };
       }
-      // Просмотренное отмечается: следующее ревью начнёт с этих коммитов
-      await this.deps.files.writeReviewMarks(
-        project,
-        Object.fromEntries(heads.map(entry => [entry.repo.name, entry.head])),
-      );
-      const relevant = this.deps.policy.relevant(findings, project.config.review.minSeverity);
-      if (relevant.length > 0)
-        await this.prependTasks(
-          context,
-          relevant.map(f => this.deps.policy.task(f)),
-        );
-      iteration.finish(relevant.length > 0 ? 'backlog-updated' : 'committed', context.now(), {
-        reason:
-          relevant.length > 0
-            ? `Находок ревью: ${relevant.length} из ${findings.length}, задачи в начале бэклога`
-            : `Ревью чистое${findings.length > 0 ? `: ${findings.length} мелких замечаний ниже порога` : ''}`,
-      });
+      const settled = await settle(findings);
+      iteration.finish(settled.outcome, context.now(), { reason: settled.reason });
       await context.saveIteration(iteration);
-      await context.log(
-        relevant.length > 0 ? 'warn' : 'info',
-        relevant.length > 0
-          ? `Ревью: ${relevant.length} находок поставлены задачами [review] первыми в бэклог`
-          : 'Ревью: замечаний для исправления нет',
-      );
-      return { costUsd: iteration.costUsd };
+      return { costUsd: iteration.costUsd, findings };
     } catch (error) {
       if (iteration.isRunning) {
-        if (error instanceof IterationAborted)
-          await this.undoReviewerEdits(context, heads, backlogBefore, number);
+        if (error instanceof IterationAborted) await this.undoReviewerEdits(context, heads, number);
         iteration.finish('interrupted', context.now(), {
           reason: error instanceof Error ? error.message : String(error),
         });
         await context.saveIteration(iteration);
       }
-      if (error instanceof IterationAborted) return { costUsd: iteration.costUsd };
+      if (error instanceof IterationAborted) return { costUsd: iteration.costUsd, findings: null };
       throw error;
     } finally {
       context.endIterationScope();
     }
   }
 
-  // Ревьюер не пишет код: коммиты уходят в ветку -failed-N-review, правки — в stash, бэклог возвращается
+  // Ревьюер не пишет код: коммиты уходят в ветку -failed-N-review, правки — в stash. Бэклог ему недоступен
   public async undoReviewerEdits(
     context: RunContext,
     heads: RepoHead[],
-    backlogBefore: string,
     number: number,
   ): Promise<void> {
     let touched = false;
@@ -251,36 +349,10 @@ export class CodeReviewService {
       )
         touched = true;
     }
-    if (touched) {
-      const report = await this.deps.rollback.rollback(heads, context.run.branch, number, 'review');
-      for (const note of report.notes) await context.log('warn', note);
-      await context.log('warn', 'Ревьюер менял код: правки откатены, ревью только сообщает');
-    }
-    const backlog = (await this.deps.files.read(context.project, 'backlog')).content;
-    if (backlog !== backlogBefore) {
-      await this.deps.files.write(context.project, 'backlog', backlogBefore);
-      context.publishFiles(['backlog']);
-    }
-  }
-
-  // Находки встают перед первой задачей бэклога в порядке важности: цикл исправит их первыми
-  public async prependTasks(
-    context: RunContext,
-    tasks: { title: string; body: string; tags: string[] }[],
-  ): Promise<void> {
-    const current = (await this.deps.files.read(context.project, 'backlog')).content;
-    const segments = segmentBacklog(current);
-    const added: BacklogSegment[] = tasks.map(task => ({
-      kind: 'task',
-      task: { line: -1, mark: 'open', title: task.title, body: task.body, tags: task.tags },
-    }));
-    const first = segments.findIndex(segment => segment.kind === 'task');
-    const next =
-      first === -1
-        ? [...segments, ...added]
-        : [...segments.slice(0, first), ...added, ...segments.slice(first)];
-    await this.deps.files.write(context.project, 'backlog', joinBacklog(next));
-    context.publishFiles(['backlog']);
+    if (!touched) return;
+    const report = await this.deps.rollback.rollback(heads, context.run.branch, number, 'review');
+    for (const note of report.notes) await context.log('warn', note);
+    await context.log('warn', 'Ревьюер менял код: правки откатены, ревью только сообщает');
   }
 
   public async captureHeads(project: Project): Promise<RepoHead[]> {
