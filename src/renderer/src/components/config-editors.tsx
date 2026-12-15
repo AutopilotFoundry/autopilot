@@ -19,6 +19,7 @@ import {
   TASK_BRANCH_PATTERN,
   TASK_FOCUS_KINDS,
   TASK_FOCUS_LABELS,
+  taskAuthor,
   withAgentDocs,
 } from '@shared/project-config';
 import type {
@@ -2053,9 +2054,24 @@ export function BacklogReviewEditor({
       loop: { ...current.loop, backlogReview: { ...current.loop.backlogReview, ...change } },
     }));
   const focusRestricted = config.focus.length < TASK_FOCUS_KINDS.length;
+  // Проверка смотрит задачи, заведённые агентом. Задачи продакт-менеджера она не трогает: он сам сверяет их с целью,
+  // поэтому, пока задачи ставит он, раздел неактивен, а значения сохраняются до возврата к агенту
+  const author = taskAuthor(config.workflow);
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4">
+    <fieldset disabled={author === 'pm'} className="flex min-w-0 flex-col gap-5">
+      {author === 'pm' ? (
+        <p className="text-[12.5px] leading-relaxed text-text-3">
+          Задачи ставит продакт-менеджер и сам сверяет их с целью проекта, а агент новых не заводит:
+          проверка не нужна. Она заработает, если выбрать «Агент заводит сам» в «Доводке, приёмке и
+          задачах».
+        </p>
+      ) : author === 'human' ? (
+        <p className="text-[12.5px] leading-relaxed text-text-3">
+          Задачи ставишь ты: проверка сработает только на задачи сессии «Спланировать задачи».
+        </p>
+      ) : null}
+      <div
+        className={`flex flex-col gap-4 rounded-lg border border-line bg-raised p-4 ${author === 'pm' ? 'opacity-50' : ''}`}>
         <Switch
           id={`${id}-enabled`}
           checked={review.enabled}
@@ -2086,7 +2102,7 @@ export function BacklogReviewEditor({
           </>
         ) : null}
       </div>
-      {review.enabled ? (
+      {review.enabled && author !== 'pm' ? (
         <>
           <Field label="Отклонённые задачи" htmlFor={`${id}-action`}>
             <Select
@@ -2122,7 +2138,7 @@ export function BacklogReviewEditor({
           </Field>
         </>
       ) : null}
-    </div>
+    </fieldset>
   );
 }
 

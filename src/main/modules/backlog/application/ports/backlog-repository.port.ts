@@ -46,12 +46,13 @@ export interface HistoryHit {
 export interface BacklogRepositoryPort {
   // Открытые задачи проекта по порядку, с подзадачами
   open(projectId: string): Promise<BacklogItemRecord[]>;
-  // Сделанные или заблокированные задачи, последние закрытые первыми
+  // Сделанные или заблокированные задачи, последние закрытые первыми; query — только подходящие под поиск
   finished(
     projectId: string,
     status: Exclude<TaskStatus, 'open'>,
     limit: number,
     offset: number,
+    query: string,
   ): Promise<{ items: BacklogItemRecord[]; total: number }>;
   finishedBetween(
     projectId: string,
@@ -87,7 +88,10 @@ export interface BacklogRepositoryPort {
     by: string | null,
     now: string,
   ): Promise<void>;
+  // Задача снова открыта: сделанные подзадачи как были, заблокированные открыты
   reopenItem(itemId: string): Promise<void>;
+  // Задача и все её подзадачи снова открыты, счётчики возвратов приёмки обнулены
+  restartItem(itemId: string): Promise<void>;
   deleteItem(itemId: string): Promise<void>;
   // Поставить открытую задачу на место index среди открытых
   moveItem(projectId: string, itemId: string, index: number): Promise<void>;
@@ -109,6 +113,8 @@ export interface BacklogRepositoryPort {
     now: string,
   ): Promise<void>;
   reopenSubtask(subtaskId: string): Promise<void>;
+  // Переделать подзадачу закрытой задачи: задача и эта подзадача открываются вместе, остальные подзадачи как были
+  redoSubtask(itemId: string, subtaskId: string): Promise<void>;
   deleteSubtask(subtaskId: string): Promise<void>;
 
   // Изменения агента в итерации: сколько записей он завёл или закрыл, и какие задачи завёл

@@ -59,3 +59,25 @@ function writeHidden(version: string | null): void {
     // Хранилище недоступно: скрытие действует до перезапуска окна
   }
 }
+
+// Версия приложения внизу боковой панели: по ней видно, какая сборка запущена; щелчок проверяет обновления
+export function AppVersion() {
+  const update = useUpdate();
+  const [checking, setChecking] = useState(false);
+  const current = update.data?.current;
+  if (!current) return null;
+  return (
+    <button
+      type="button"
+      title="Проверить обновления"
+      disabled={checking}
+      onClick={() => {
+        setChecking(true);
+        void call('app.checkUpdate', null).finally(() => setChecking(false));
+      }}
+      className="px-2.5 pt-1 text-left font-mono text-[11.5px] text-text-3 tabular transition-colors hover:text-text-2 disabled:cursor-wait">
+      Autopilot {current}
+      {checking ? ' · проверяю…' : ''}
+    </button>
+  );
+}

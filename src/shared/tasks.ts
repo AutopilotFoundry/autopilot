@@ -99,3 +99,26 @@ export const agentTaskRequestSchema = z.object({
   text: z.string().max(60_000).default(''),
 });
 export type AgentTaskRequest = z.infer<typeof agentTaskRequestSchema>;
+
+// Поиск по задачам: все слова запроса встречаются в текстах, без учёта регистра. Сравнение в коде, а не LIKE в SQLite:
+// LIKE не сводит регистр кириллицы
+export function matchesQuery(query: string, texts: (string | null)[]): boolean {
+  const words = query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(word => word.length > 0);
+  if (words.length === 0) return true;
+  const haystack = texts.join('\n').toLowerCase();
+  return words.every(word => haystack.includes(word));
+}
+
+// Тексты задачи для поиска: название, описание, заметка, метки и подзадачи
+export function itemSearchTexts(item: BacklogItemRecord): string[] {
+  return [
+    item.title,
+    item.body,
+    item.note ?? '',
+    item.tags.join(' '),
+    ...item.subtasks.map(subtask => subtask.title),
+  ];
+}
