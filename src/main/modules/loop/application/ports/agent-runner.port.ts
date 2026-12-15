@@ -16,7 +16,8 @@ export interface AgentSessionRequest {
   // Запрещённые команды правилами Claude (Bash(git push:*)); остальных агентов обрывает сторож событий
   deniedCommands: string[];
   addDirs: string[];
-  // Сессия только читает (обсуждение проекта): Claude без инструментов правки, Codex в песочнице read-only
+  // Сессия только читает (обсуждение проекта): Claude без инструментов правки, Codex в песочнице read-only,
+  // OpenCode встроенным агентом plan
   readOnly: boolean;
   env: Record<string, string>;
   // Папка с командой autopilot для агента в начало PATH; null — сессии бэклог не нужен

@@ -131,7 +131,7 @@ export interface UpdateState {
 
 export interface AppSettings {
   // Путь или имя в PATH для каждого встроенного агента; свой CLI указывается в проекте
-  agentPaths: { claude: string; codex: string };
+  agentPaths: { claude: string; codex: string; opencode: string };
   notifyOnFailure: boolean;
   notifyOnStop: boolean;
   // В конце запуска — уведомление с короткой сводкой (без модели, бесплатно)
@@ -166,7 +166,7 @@ export interface CustomAgentPreset {
 }
 
 export interface AgentAvailability {
-  provider: 'claude' | 'codex';
+  provider: 'claude' | 'codex' | 'opencode';
   version: string | null;
 }
 
@@ -385,6 +385,8 @@ export interface ApiContract {
   'app.environment': { input: null; output: EnvironmentInfo };
   // Запускается ли команда своего агента: версия или null
   'app.probeAgent': { input: { command: string }; output: { version: string | null } };
+  // Модели, которые видит OpenCode с подключёнными провайдерами: подсказки в полях моделей
+  'app.opencodeModels': { input: null; output: { models: string[] } };
   // Видит ли Claude Code расширение Claude in Chrome из фоновой сессии, как в цикле
   'app.checkBrowser': { input: null; output: { connected: boolean; detail: string } };
   'app.update': { input: null; output: UpdateState };

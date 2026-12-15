@@ -13,7 +13,12 @@ const timeSchema = z.string().regex(/^\d{2}:\d{2}$/);
 
 // Сохраняемая часть настроек: признак токена Telegram вычисляется, сам токен лежит отдельно зашифрованным
 export const appSettingsSchema = z.object({
-  agentPaths: z.object({ claude: z.string().trim().min(1), codex: z.string().trim().min(1) }),
+  // OpenCode добавлен позже: сохранённые до него настройки получают имя команды по умолчанию
+  agentPaths: z.object({
+    claude: z.string().trim().min(1),
+    codex: z.string().trim().min(1),
+    opencode: z.string().trim().min(1).default('opencode'),
+  }),
   notifyOnFailure: z.boolean(),
   notifyOnStop: z.boolean(),
   notifyRunReport: z.boolean(),
@@ -60,7 +65,7 @@ export const appSettingsSchema = z.object({
 export type StoredAppSettings = z.infer<typeof appSettingsSchema>;
 
 export const DEFAULT_APP_SETTINGS: StoredAppSettings = {
-  agentPaths: { claude: 'claude', codex: 'codex' },
+  agentPaths: { claude: 'claude', codex: 'codex', opencode: 'opencode' },
   notifyOnFailure: true,
   notifyOnStop: true,
   notifyRunReport: true,

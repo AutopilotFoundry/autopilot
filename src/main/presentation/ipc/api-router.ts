@@ -45,6 +45,7 @@ export interface DesktopActions {
   openExternal(url: string): Promise<void>;
   environment(): Promise<EnvironmentInfo>;
   probeAgent(command: string): Promise<string | null>;
+  opencodeModels(): Promise<string[]>;
   checkBrowser(): Promise<{ connected: boolean; detail: string }>;
   applyTheme(theme: AppSettings['theme']): void;
   toggleMini(): void;
@@ -593,6 +594,7 @@ export class ApiRouter {
           z.object({ command: z.string().trim().min(1).max(500) }).parse(input).command,
         ),
       }),
+      'app.opencodeModels': async () => ({ models: await desktop.opencodeModels() }),
       'app.update': () => updates.get(),
       'app.checkUpdate': () => updates.check(),
       'app.openRelease': async () => {
