@@ -1,13 +1,16 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link, useParams } from '@tanstack/react-router';
+import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { useState } from 'react';
 
 import type { ProjectAnalytics, WeekStats } from '@shared/api';
 
 import { OutcomeMark } from '../components/marks';
+import { CHART_WINDOWS, fittingWindow, StripChart } from '../components/strip-chart';
 import { Banner, Readout, Readouts, SectionTitle } from '../components/ui';
 import { call, errorText } from '../lib/api';
 import { duration, usd } from '../lib/format';
+import { useIterations } from '../lib/queries';
+import { useNow } from '../lib/use-now';
 
 const PERIODS = [30, 90, 180] as const;
 
@@ -38,6 +41,7 @@ export function AnalyticsScreen() {
           ))}
         </div>
       </div>
+      <TimelineSection projectId={projectId} />
       {analytics.isError ? (
         <Banner tone="fail" title="Аналитика не посчиталась">
           {errorText(analytics.error)}
@@ -48,6 +52,56 @@ export function AnalyticsScreen() {
       ) : null}
       {analytics.data ? <AnalyticsBody data={analytics.data} projectId={projectId} /> : null}
     </div>
+  );
+}
+
+// Лента итераций с осью времени; щелчок по итерации открывает её во вкладке «Ход»
+function TimelineSection({ projectId }: { projectId: string }) {
+  const navigate = useNavigate();
+  const [chosenHours, setHours] = useState<number | null>(null);
+  const now = useNow(15_000);
+  const iterations = useIterations(projectId);
+  const list = iterations.data ?? [];
+  if (list.length === 0) return null;
+  const hours = chosenHours ?? fittingWindow(list, now);
+  return (
+    <section aria-labelledby="strip-title">
+      <SectionTitle
+        aside={
+          <div
+            className="flex rounded-md border border-line bg-raised p-0.5"
+            role="group"
+            aria-label="Окно ленты">
+            {CHART_WINDOWS.map(option => (
+              <button
+                key={option.hours}
+                type="button"
+                aria-pressed={hours === option.hours}
+                onClick={() => setHours(option.hours)}
+                className="rounded px-2.5 py-1 text-[12.5px] text-text-2 transition-colors hover:text-text aria-pressed:bg-sunken aria-pressed:font-medium aria-pressed:text-text">
+                {option.label}
+              </button>
+            ))}
+          </div>
+        }>
+        <span id="strip-title">Лента</span>
+      </SectionTitle>
+      <div className="chart-paper overflow-hidden rounded-lg border border-line shadow-card">
+        <StripChart
+          iterations={list}
+          hours={hours}
+          now={now}
+          selectedId={null}
+          onSelect={id =>
+            void navigate({
+              to: '/projects/$projectId',
+              params: { projectId },
+              search: { iteration: id },
+            })
+          }
+        />
+      </div>
+    </section>
   );
 }
 
