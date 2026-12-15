@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 import { ATTACHMENTS_DIR, attachmentsText } from '@shared/loop';
 import type { AgentNote, IterationCommit } from '@shared/loop';
-import { TASK_FOCUS_KINDS, TASK_FOCUS_LABELS } from '@shared/project-config';
+import { TASK_FOCUS_KINDS, TASK_FOCUS_LABELS, taskAuthor } from '@shared/project-config';
 
 import type { Notifier } from '../../../platform/desktop/desktop';
 import type { GitClient } from '../../../platform/git/git.client';
@@ -33,7 +33,7 @@ import type { AgentCompletionService } from './agent-completion.service';
 import type { AgentSessionService } from './agent-session.service';
 import {
   attachmentsAddendum,
-  docsUpkeepAddendum,
+  docsUpkeepPrompt,
   focusAddendum,
   gitRulesAddendum,
   memoryArchiveAddendum,
@@ -51,6 +51,8 @@ import type { RepoHead, VerificationResult, VerificationService } from './verifi
 
 // Сколько последних заблокированных задач видит проверка новых задач бэклога
 const BLOCKED_FOR_REVIEW = 60;
+// Сколько недавних итераций смотрит сверка документации: дальше прошлая сверка точно есть или неважна
+const DOCS_WINDOW = 200;
 
 export interface IterationRunnerDeps {
   iterations: IterationRepositoryPort;
@@ -80,7 +82,16 @@ export interface IterationRunnerDeps {
 export class IterationRunner {
   public constructor(private readonly deps: IterationRunnerDeps) {}
 
-  // work — подзадача, над которой идёт итерация; null — планирование (работы нет или его попросил человек)
+  // Пора ли сверить документацию с кодом: набралось N задач с коммитами после прошлой сверки
+  public async docsDue(project: Project): Promise<boolean> {
+    const every = project.config.docs.everyIterations;
+    if (every === 0) return false;
+    const recent = await this.deps.iterations.list(project.id, DOCS_WINDOW, null);
+    return this.deps.docs.isDue(recent, every);
+  }
+
+  // work — подзадача, над которой идёт итерация; null — планирование (работы нет или его попросил человек) или
+  // сверка документации (requested docs)
   public async run(
     context: RunContext,
     requested: SessionMode,
@@ -92,6 +103,7 @@ export class IterationRunner {
     const task = requested === 'task' ? this.sessionTask(work) : null;
     const profile = this.deps.profiles.select(project.config, task, requested);
     const subtask = profile.mode === 'task' && work?.subtask ? work.subtask : null;
+    const docs = profile.mode === 'docs';
     // Размеры файлов памяти цикла на старте: отчёт за период найдёт, что агент дописал
     const [decisions, analysis] = await Promise.all(
       (['decisions', 'analysis'] as const).map(key => this.deps.files.length(project, key)),
@@ -101,8 +113,16 @@ export class IterationRunner {
         id: randomUUID(),
         projectId: project.id,
         number,
-        kind: profile.mode === 'plan' ? 'plan' : 'task',
+        kind: profile.mode === 'plan' ? 'plan' : docs ? 'docs' : 'task',
         task: profile.task,
+        work:
+          work && subtask
+            ? {
+                itemId: work.item.id,
+                itemTitle: work.item.title,
+                subtask: { id: subtask.id, title: subtask.title, origin: subtask.origin },
+              }
+            : null,
         model: profile.model,
         effort: profile.effort,
         branch: context.run.branch,
@@ -116,42 +136,38 @@ export class IterationRunner {
     context.publishStatus();
     await context.log(
       'info',
-      `Итерация ${number}: ${profile.mode === 'plan' ? 'планирование' : (profile.task ?? '')} · ${profile.model}, ${profile.effort}${profile.chrome ? ', браузер' : ''}`,
+      `Итерация ${number}: ${profile.mode === 'plan' ? 'планирование' : docs ? `сверка документации (${project.config.docs.files.join(', ')})` : (profile.task ?? '')} · ${profile.model}, ${profile.effort}${profile.chrome ? ', браузер' : ''}`,
     );
 
     const stopWatchingDuration = await this.watchDuration(context, number);
     // Разовые указания расходуются этой итерацией; если человек её прервёт, они вернутся в очередь
     let consumed: AgentNote[] = [];
     try {
-      const template = (await this.deps.files.read(project, 'prompt')).content;
-      const notes = await this.takeNotes(context, profile.mode === 'plan');
-      consumed = notes.consumed;
-      const upkeep =
-        profile.mode === 'task' &&
-        this.deps.docs.isDue(number, project.config.docs.everyIterations);
-      const prompt =
-        this.deps.prompts.render(template, project) +
-        (requested === 'plan' ? PLAN_ONLY_ADDENDUM : '') +
-        focusAddendum(project.config.focus) +
-        taskSizingAddendum(project.config.tagRules) +
-        workflowAddendum(project.config.workflow, profile.mode === 'plan') +
-        (work && subtask
-          ? `\n\n## Твоя задача\n\n${this.deps.taskView.work(work.item, subtask, false)}`
-          : '') +
-        `\n\n${this.deps.taskView.commands(subtask ? 'work' : 'plan', project.config.workflow.newTasks === 'human')}` +
-        protectedPathsAddendum(project.config.protectedPaths) +
-        gitRulesAddendum(project.config.loop, context.run.branch) +
-        memoryArchiveAddendum(join(project.loopDir, ARCHIVE_DIR)) +
-        notesAddendum(notes.texts) +
-        (work && subtask && `${work.item.body}\n${subtask.body}`.includes(`${ATTACHMENTS_DIR}/`)
-          ? attachmentsAddendum(project.rootDir)
-          : '') +
-        (upkeep ? docsUpkeepAddendum(project.config.docs, await this.ignoredDocs(project)) : '');
-      if (upkeep)
-        await context.log(
-          'info',
-          `В этой итерации агент сверит с кодом документацию: ${project.config.docs.files.join(', ')}`,
-        );
+      let prompt: string;
+      if (docs) {
+        prompt = await this.docsPrompt(context, number);
+      } else {
+        const template = (await this.deps.files.read(project, 'prompt')).content;
+        const notes = await this.takeNotes(context, profile.mode === 'plan');
+        consumed = notes.consumed;
+        prompt =
+          this.deps.prompts.render(template, project) +
+          (requested === 'plan' ? PLAN_ONLY_ADDENDUM : '') +
+          focusAddendum(project.config.focus) +
+          taskSizingAddendum(project.config.tagRules) +
+          workflowAddendum(project.config.workflow, profile.mode === 'plan') +
+          (work && subtask
+            ? `\n\n## Твоя задача\n\n${this.deps.taskView.work(work.item, subtask, false)}`
+            : '') +
+          `\n\n${this.deps.taskView.commands(subtask ? 'work' : 'plan', taskAuthor(project.config.workflow))}` +
+          protectedPathsAddendum(project.config.protectedPaths) +
+          gitRulesAddendum(project.config.loop, context.run.branch) +
+          memoryArchiveAddendum(join(project.loopDir, ARCHIVE_DIR)) +
+          notesAddendum(notes.texts) +
+          (work && subtask && `${work.item.body}\n${subtask.body}`.includes(`${ATTACHMENTS_DIR}/`)
+            ? attachmentsAddendum(project.rootDir)
+            : '');
+      }
       const logPath = this.deps.files.iterationLogPath(project, number, '');
       if (
         (await this.deps.sessions.run(context, {
@@ -160,10 +176,11 @@ export class IterationRunner {
           prompt,
           logPath,
           heads,
-          tasks:
-            work && subtask
+          tasks: docs
+            ? { kind: 'read' }
+            : work && subtask
               ? { kind: 'work', itemId: work.item.id, subtaskId: subtask.id }
-              : { kind: 'plan' },
+              : { kind: 'plan', origin: 'agent' },
         })) === 'stopped'
       ) {
         return this.interruptWhileWaiting(context, iteration);
@@ -208,11 +225,12 @@ export class IterationRunner {
           failureReason: result.reason,
           committedRepos: result.committedRepos.length,
           backlogChanged: changes.count > 0,
+          upkeep: docs,
         },
         project.config.loop,
       );
       await this.settle(context, iteration, decision, result, heads, {
-        task: profile.task,
+        task: docs ? 'сверка документации' : profile.task,
         work: work && subtask ? { item: work.item, subtask } : null,
       });
       await this.watchCost(context, iteration);
@@ -375,6 +393,14 @@ export class IterationRunner {
         await context.log('info', 'Бэклог обновлён');
         return;
       case 'empty':
+        if (iteration.snapshot().kind === 'docs') {
+          iteration.finish('empty', context.now(), {
+            reason: 'Документация актуальна: правок не понадобилось',
+          });
+          await context.saveIteration(iteration);
+          await context.log('info', 'Документация актуальна');
+          return;
+        }
         iteration.finish('empty', context.now(), {
           reason: 'Сессия не сделала коммитов и не изменила бэклог',
         });
@@ -558,7 +584,25 @@ export class IterationRunner {
     return { decision: null, costUsd: iteration.costUsd };
   }
 
-  // Репозитории, где документ проекта в .gitignore: агенту нельзя его коммитить
+  // Промпт сверки документации: что изменилось после прошлой сверки и какие файлы скрыты .gitignore
+  private async docsPrompt(context: RunContext, number: number): Promise<string> {
+    const project = context.project;
+    const recent = await this.deps.iterations.list(project.id, DOCS_WINDOW, number);
+    return (
+      docsUpkeepPrompt({
+        projectName: project.name,
+        docs: project.config.docs,
+        repos: project.config.repos
+          .map(repo => `- ${repo.name}: ${relative(project.workDir, project.repoDir(repo)) || '.'}`)
+          .join('\n'),
+        changes: this.deps.docs.changes(recent),
+        localFiles: await this.ignoredDocs(project),
+      }) +
+      protectedPathsAddendum(project.config.protectedPaths) +
+      gitRulesAddendum(project.config.loop, context.run.branch)
+    );
+  }
+
   // Файлы документации, скрытые .gitignore, по репозиториям; шаблоны с * проверить нельзя, они пропускаются
   private async ignoredDocs(project: Project): Promise<{ repo: string; file: string }[]> {
     const pairs = project.config.repos.flatMap(repo =>

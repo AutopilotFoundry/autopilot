@@ -5,6 +5,8 @@ export interface OutcomeFacts {
   failureReason: string | null;
   committedRepos: number;
   backlogChanged: boolean;
+  // Служебная итерация (сверка документации): без правок — не неудача, а «всё актуально»
+  upkeep: boolean;
 }
 
 export interface OutcomeDecision {
@@ -28,6 +30,7 @@ export class IterationOutcomePolicy {
       return { outcome: 'committed', countsAsFailure: false, pauseMs: 0 };
     if (facts.backlogChanged)
       return { outcome: 'backlog-updated', countsAsFailure: false, pauseMs: 0 };
+    if (facts.upkeep) return { outcome: 'empty', countsAsFailure: false, pauseMs: 0 };
     // Ничего не сделано: обычно лимит или ошибка запуска, ждём дольше
     return { outcome: 'empty', countsAsFailure: true, pauseMs: settings.idlePauseMin * 60_000 };
   }

@@ -1,8 +1,9 @@
 import { effectiveTagRules, primaryAgent, sessionModel } from '@shared/project-config';
 import type { ModelProfileKey, ProjectConfig, TagModel } from '@shared/project-config';
 
-// review — сессия независимого ревьюера: модель профиля «Планирование» или своя модель ревью
-export type SessionMode = 'task' | 'fix' | 'plan' | 'review';
+// review — сессия независимого ревьюера: модель профиля «Планирование» или своя модель ревью; docs — сверка
+// документации с кодом моделью профиля «Задача»
+export type SessionMode = 'task' | 'fix' | 'plan' | 'review' | 'docs';
 
 export interface AgentProfile {
   mode: SessionMode;
@@ -32,7 +33,7 @@ export class AgentProfilePolicy {
   ): AgentProfile {
     const mode: SessionMode = requested === 'task' && !work ? 'plan' : requested;
     const tags = work?.tags ?? [];
-    let profile: ModelProfileKey = mode === 'review' ? 'plan' : mode;
+    let profile: ModelProfileKey = mode === 'review' ? 'plan' : mode === 'docs' ? 'task' : mode;
     let chrome = false;
     // При нескольких метках у одного агента побеждает последняя по списку правил, как и с профилем
     const tagModels = new Map<string, TagModel>();
