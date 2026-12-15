@@ -261,3 +261,36 @@ export function Readout({
     </div>
   );
 }
+
+// Выбор одного варианта карточками: название и что он значит на деле
+export function ChoiceCards<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: { value: T; title: string; about: string }[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div
+      className={`grid gap-2 ${options.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}
+      role="radiogroup"
+      aria-label={label}>
+      {options.map(option => (
+        <button
+          key={option.value}
+          type="button"
+          role="radio"
+          aria-checked={value === option.value}
+          onClick={() => onChange(option.value)}
+          className="flex flex-col gap-1 rounded-lg border border-line bg-raised px-4 py-3 text-left transition-colors hover:border-line-strong aria-checked:border-ink aria-checked:bg-ink-soft">
+          <span className="text-[13.5px] font-semibold">{option.title}</span>
+          <span className="text-[12px] leading-snug text-text-3">{option.about}</span>
+        </button>
+      ))}
+    </div>
+  );
+}

@@ -138,7 +138,7 @@ const VIEWS: Record<string, SectionView> = {
         maxIterationsPerRun: config.loop.maxIterationsPerRun,
         maxCostPerRunUsd: config.loop.maxCostPerRunUsd,
         branchPrefix: config.loop.branchPrefix,
-        newBranchPerRun: config.loop.newBranchPerRun,
+        branchMode: config.loop.branchMode,
         backlogReview: config.loop.backlogReview,
         pushBranch: config.loop.pushBranch,
         agentPush: config.loop.agentPush,
