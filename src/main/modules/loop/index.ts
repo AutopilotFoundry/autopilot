@@ -4,6 +4,7 @@ export type { LoopSupervisor } from './application/loop-supervisor';
 export type { AgentRegistryPort } from './application/ports/agent-runner.port';
 export type { AgentCompletionService } from './application/agent-completion.service';
 export type { ReviewService } from './application/review.service';
+export type { AgentTaskGateway } from './application/agent-task.gateway';
 export { readAgentLog } from './infrastructure/agents/agent-log';
 export { LoopRunOrmEntity } from './infrastructure/persistence/loop-run-orm.entity';
 export { LimitPolicy } from './domain/polices/limit.policy';

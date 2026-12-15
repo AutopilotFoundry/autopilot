@@ -1,5 +1,6 @@
 import crossSpawn from 'cross-spawn';
 import { spawn } from 'node:child_process';
+import { delimiter } from 'node:path';
 
 import { terminateTree } from './process-tree';
 import { IS_WINDOWS } from './shell-environment';
@@ -8,6 +9,8 @@ import type { ShellEnvironment } from './shell-environment';
 export interface RunOptions {
   cwd: string;
   env?: Record<string, string>;
+  // Папка в начало PATH: так сессия агента находит команду autopilot приложения раньше любой другой
+  pathPrefix?: string;
   timeoutMs?: number;
   signal?: AbortSignal;
   onStdout?: (chunk: string) => void;
@@ -37,6 +40,18 @@ export class ProcessRunner {
     return this.run(this.environment.shell, this.environment.commandArgs(command), options);
   }
 
+  private env(options: RunOptions): Record<string, string> {
+    const env = { ...this.environment.variables, ...options.env };
+    if (!options.pathPrefix) return env;
+    // На Windows переменная называется Path, регистр в окружении сохраняется
+    const key = Object.keys(env).find(name => name.toUpperCase() === 'PATH') ?? 'PATH';
+    const current = env[key];
+    return {
+      ...env,
+      [key]: current ? `${options.pathPrefix}${delimiter}${current}` : options.pathPrefix,
+    };
+  }
+
   public run(file: string, args: string[], options: RunOptions): Promise<RunResult> {
     return new Promise(resolve => {
       let output = '';
@@ -48,7 +63,7 @@ export class ProcessRunner {
       // cross-spawn находит файл по PATH и экранирует аргументы для cmd.exe
       const child = (IS_WINDOWS ? crossSpawn : spawn)(file, args, {
         cwd: options.cwd,
-        env: { ...this.environment.variables, ...options.env },
+        env: this.env(options),
         // Своя группа процессов на macOS и Linux; на Windows detached открыл бы отдельную консоль
         detached: !IS_WINDOWS,
         windowsHide: true,

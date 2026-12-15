@@ -19,6 +19,8 @@ export interface AgentSessionRequest {
   // Сессия только читает (обсуждение проекта): Claude без инструментов правки, Codex в песочнице read-only
   readOnly: boolean;
   env: Record<string, string>;
+  // Папка с командой autopilot для агента в начало PATH; null — сессии бэклог не нужен
+  pathPrefix: string | null;
   extraArgs: string[];
   // Потолок расхода одной сессии; его соблюдает Claude Code, другие агенты лимит не поддерживают
   maxBudgetUsd: number | null;

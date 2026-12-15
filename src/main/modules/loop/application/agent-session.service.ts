@@ -18,6 +18,7 @@ import type { CommandBanPolicy } from '../domain/polices/command-ban.policy';
 import type { GitGuardPolicy } from '../domain/polices/git-guard.policy';
 import type { LimitHit, LimitPolicy } from '../domain/polices/limit.policy';
 
+import type { AgentTaskGateway, TaskAccess } from './agent-task.gateway';
 import type {
   AgentRegistryPort,
   AgentRunnerPort,
@@ -57,6 +58,11 @@ interface SessionActivity {
 
 export type SessionOutcome = 'done' | 'stopped';
 
+export interface AgentCli {
+  dir: string;
+  socket: string;
+}
+
 export interface SessionRequest {
   iteration: Iteration;
   profile: AgentProfile;
@@ -66,6 +72,8 @@ export interface SessionRequest {
   heads: RepoHead[];
   // Своя очередь агентов сессии (ревьюер); без неё — очередь проекта
   chain?: AgentSetup[];
+  // Доступ сессии к бэклогу командой autopilot task; без него команда сессии недоступна
+  tasks?: TaskAccess;
 }
 
 // Ответ инструмента Claude in Chrome, когда расширение не на связи
@@ -86,6 +94,9 @@ export class AgentSessionService {
     private readonly rollback: RollbackService,
     private readonly paths: ProtectedPathsGuard,
     private readonly gitGuard: GitGuardPolicy,
+    private readonly taskGateway: AgentTaskGateway,
+    // Команда autopilot для агентов: папка с обёрткой и адрес сокета приложения; null — не установлена
+    private readonly agentCli: AgentCli | null,
   ) {}
 
   // Сессию ведёт первый агент очереди без лимита: основной, затем запасные по порядку. Лимит агента обрывает сессию,
@@ -194,13 +205,23 @@ export class AgentSessionService {
   // той же сессией (--resume, контекст сохраняется), у агентов без продолжения — заново с указанием в конце промпта
   private async runOnce(
     context: RunContext,
-    { iteration, profile, prompt, logPath, heads }: SessionRequest,
+    { iteration, profile, prompt, logPath, heads, tasks }: SessionRequest,
     runner: AgentRunnerPort,
     setup: AgentSetup,
   ): Promise<LimitHit | null> {
     const project = context.project;
     const config = project.config;
     const snapshot = await ProtectedFilesSnapshot.take(project);
+    const taskToken =
+      tasks && this.agentCli
+        ? this.taskGateway.open({
+            projectId: project.id,
+            iterationId: iteration.id,
+            access: tasks,
+            humanTasks: config.workflow.newTasks === 'human',
+            now: () => context.now(),
+          })
+        : null;
     const guarded = await this.paths.capture(project);
     const stopAccepting = this.acceptHumanEdits(context, snapshot);
     const silence = this.watchSilence(context);
@@ -236,7 +257,13 @@ export class AgentSessionService {
             .map(repo => project.repoDir(repo))
             .filter(dir => dir !== project.workDir),
           readOnly: false,
-          env: this.sessionEnv(config, setup),
+          env: {
+            ...this.sessionEnv(config, setup),
+            ...(taskToken && this.agentCli
+              ? { AUTOPILOT_TASK_TOKEN: taskToken, AUTOPILOT_SOCKET: this.agentCli.socket }
+              : {}),
+          },
+          pathPrefix: taskToken && this.agentCli ? this.agentCli.dir : null,
           extraArgs: setup.extraArgs,
           maxBudgetUsd: config.loop.maxSessionCostUsd > 0 ? config.loop.maxSessionCostUsd : null,
           logPath,
@@ -308,6 +335,7 @@ export class AgentSessionService {
         return this.limitOf(result, setup, activity);
       }
     } finally {
+      if (taskToken) this.taskGateway.close(taskToken);
       silence.stop();
       stopAccepting();
       const report = await guarded?.restore();

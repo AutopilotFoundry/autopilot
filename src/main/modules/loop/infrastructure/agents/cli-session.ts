@@ -60,6 +60,7 @@ export async function runCliSession(
   const result = await processes.run(session.binary, session.args, {
     cwd: request.cwd,
     env: request.env,
+    ...(request.pathPrefix ? { pathPrefix: request.pathPrefix } : {}),
     input: session.input,
     timeoutMs: request.timeoutMs,
     signal: AbortSignal.any([request.signal, exitStop.signal]),
