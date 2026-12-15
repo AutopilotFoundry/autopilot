@@ -271,7 +271,8 @@ export function ChoiceCards<T extends string>({
 }: {
   label: string;
   value: T;
-  options: { value: T; title: string; about: string }[];
+  // disabled — вариант виден, но выбрать его нельзя: about объясняет почему
+  options: { value: T; title: string; about: string; disabled?: boolean }[];
   onChange: (value: T) => void;
 }) {
   return (
@@ -285,8 +286,9 @@ export function ChoiceCards<T extends string>({
           type="button"
           role="radio"
           aria-checked={value === option.value}
+          disabled={option.disabled}
           onClick={() => onChange(option.value)}
-          className="flex flex-col gap-1 rounded-lg border border-line bg-raised px-4 py-3 text-left transition-colors hover:border-line-strong aria-checked:border-ink aria-checked:bg-ink-soft">
+          className="flex flex-col gap-1 rounded-lg border border-line bg-raised px-4 py-3 text-left transition-colors hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-line aria-checked:border-ink aria-checked:bg-ink-soft">
           <span className="text-[13.5px] font-semibold">{option.title}</span>
           <span className="text-[12px] leading-snug text-text-3">{option.about}</span>
         </button>

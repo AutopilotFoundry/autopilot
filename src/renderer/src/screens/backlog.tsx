@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { useParams } from '@tanstack/react-router';
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import {
   ArrowDown,
   ArrowUp,
@@ -56,6 +56,9 @@ const STATUS_MARK: Record<TaskStatus, string> = { open: '·', done: '✓', block
 
 export function BacklogScreen() {
   const { projectId } = useParams({ from: '/_app/projects/$projectId' });
+  // Задача из ссылки «Хода»: открытая показывается окном поверх списка
+  const { item } = useSearch({ from: '/_app/projects/$projectId/backlog' });
+  const navigate = useNavigate();
   const [tab, setTab] = useState<Tab>('open');
   return (
     <div className="mx-auto flex max-w-[980px] flex-col gap-5 px-8 py-6">
@@ -83,7 +86,18 @@ export function BacklogScreen() {
         </div>
       </div>
       {tab === 'open' ? (
-        <OpenTasks projectId={projectId} />
+        <OpenTasks
+          projectId={projectId}
+          openId={item ?? null}
+          onOpen={itemId =>
+            void navigate({
+              to: '/projects/$projectId/backlog',
+              params: { projectId },
+              search: itemId === null ? {} : { item: itemId },
+              replace: true,
+            })
+          }
+        />
       ) : (
         <History key={tab} projectId={projectId} status={tab} />
       )}
@@ -91,7 +105,15 @@ export function BacklogScreen() {
   );
 }
 
-function OpenTasks({ projectId }: { projectId: string }) {
+function OpenTasks({
+  projectId,
+  openId,
+  onOpen,
+}: {
+  projectId: string;
+  openId: string | null;
+  onOpen: (itemId: string | null) => void;
+}) {
   const backlog = useBacklog(projectId);
   const project = useProject(projectId);
   const invalidate = (): readonly (readonly unknown[])[] => [keys.backlog(projectId)];
@@ -99,7 +121,6 @@ function OpenTasks({ projectId }: { projectId: string }) {
   const move = useAction('backlog.move', invalidate);
   const [adding, setAdding] = useState(false);
   const [pasting, setPasting] = useState(false);
-  const [openId, setOpenId] = useState<string | null>(null);
   const items = backlog.data ?? [];
   // Задача в окне берётся из живого списка: правки агента и цикла видны сразу; ушедшая из открытых закрывает окно
   const opened = items.find(item => item.id === openId) ?? null;
@@ -153,7 +174,7 @@ function OpenTasks({ projectId }: { projectId: string }) {
             index={index}
             last={index === items.length - 1}
             busy={move.isPending}
-            onOpen={() => setOpenId(item.id)}
+            onOpen={() => onOpen(item.id)}
             onMove={target => move.mutate({ itemId: item.id, index: target })}
             onDrop={dragged => {
               if (dragged !== item.id) move.mutate({ itemId: dragged, index });
@@ -169,7 +190,7 @@ function OpenTasks({ projectId }: { projectId: string }) {
           item={opened}
           current={items[0]?.id === opened.id}
           tags={tags}
-          onClose={() => setOpenId(null)}
+          onClose={() => onOpen(null)}
         />
       ) : null}
     </div>

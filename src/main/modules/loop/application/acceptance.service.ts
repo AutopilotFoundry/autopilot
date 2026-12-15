@@ -3,7 +3,12 @@ import { readFile, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
 import type { FinishedOutcome, IterationKind } from '@shared/loop';
-import { acceptanceActive, reviewerQueue, techReviewModels } from '@shared/project-config';
+import {
+  acceptanceActive,
+  reviewerQueue,
+  techReviewModels,
+  techReviewSettings,
+} from '@shared/project-config';
 import type { AgentSetup, ModelProfiles, ProjectConfig } from '@shared/project-config';
 import type { BacklogItemRecord } from '@shared/tasks';
 
@@ -14,17 +19,22 @@ import type { IterationRepositoryPort } from '../../iteration';
 import type { LoopFilesPort, Project } from '../../project';
 import type { AcceptancePolicy, GateStep, RepoDigest } from '../domain/polices/acceptance.policy';
 import type { AgentProfile } from '../domain/polices/agent-profile.policy';
+import type { AgentTaskViewPolicy } from '../domain/polices/agent-task-view.policy';
 import type { BranchPolicy } from '../domain/polices/branch.policy';
 import type { CodeReviewPolicy, ReviewFinding } from '../domain/polices/code-review.policy';
 
 import type { AgentSessionService } from './agent-session.service';
+import type { TaskAccess } from './agent-task.gateway';
 import type { CodeReviewService } from './code-review.service';
+import { focusAddendum, taskSizingAddendum } from './prompt-renderer';
 import { IterationAborted } from './run-context';
 import type { RunContext } from './run-context';
 import type { RepoHead } from './verification.service';
 
 // Сколько следующих задач бэклога продакт-менеджер видит рядом со своей: чтобы не втянуть их в неё
 const NEXT_ITEMS = 10;
+// Сколько задач продакт-менеджер заводит за одно планирование
+const PLAN_TASKS = 5;
 
 export interface AcceptanceDeps {
   iterations: IterationRepositoryPort;
@@ -35,6 +45,7 @@ export interface AcceptanceDeps {
   reviewers: CodeReviewPolicy;
   policy: AcceptancePolicy;
   branches: BranchPolicy;
+  taskView: AgentTaskViewPolicy;
   git: GitClient;
 }
 
@@ -94,6 +105,7 @@ export class AcceptanceService {
     const result = await this.pmSession(context, {
       kind: 'spec',
       title: `Требования: ${item.title}`,
+      item,
       browser: false,
       prompt: specPath =>
         this.deps.policy.specPrompt({ ...this.brief(project), item, nextItems: next, specPath }),
@@ -157,6 +169,43 @@ export class AcceptanceService {
     return { costUsd: result.costUsd, decided: result.settled || context.run.stopRequested };
   }
 
+  // Планирование, когда задачи ставит продакт-менеджер: на пустом бэклоге или по кнопке человека. created — сколько
+  // задач он завёл; 0 цикл считает пустым проходом
+  public async plan(context: RunContext): Promise<{ costUsd: number; created: number }> {
+    const project = context.project;
+    let created = 0;
+    const result = await this.pmSession(context, {
+      kind: 'plan',
+      title: 'Планирование задач',
+      item: null,
+      browser: false,
+      tasks: { kind: 'plan', origin: 'pm' },
+      prompt: () =>
+        this.deps.policy.planPrompt({
+          ...this.brief(project),
+          analysisPath: join(project.loopDir, 'analysis.md'),
+          maxTasks: PLAN_TASKS,
+          rules:
+            focusAddendum(project.config.focus) +
+            taskSizingAddendum(project.config.tagRules) +
+            `\n\n${this.deps.taskView.commands('plan', 'pm')}`,
+        }),
+      settle: async (_text, iterationId) => {
+        created = (await this.deps.backlog.changesBy(iterationId)).createdItems.length;
+        await context.log(
+          created > 0 ? 'info' : 'warn',
+          created > 0
+            ? `Продакт-менеджер завёл задач: ${created}`
+            : 'Продакт-менеджер не завёл задач',
+        );
+        return created > 0
+          ? { outcome: 'backlog-updated', reason: `Задач заведено: ${created}` }
+          : { outcome: 'empty', reason: 'Продакт-менеджер не завёл задач' };
+      },
+    });
+    return { costUsd: result.costUsd, created };
+  }
+
   // Приёмка задачи, у которой закрыты все подзадачи. decided false — продакт-менеджер оборвался до решения при
   // идущем цикле: приёмка повторится, а цикл считает это неудачей, чтобы не крутиться бесконечно
   public async run(
@@ -181,7 +230,12 @@ export class AcceptanceService {
       unresolved = review.unresolved;
     }
     if (context.run.stopRequested) return { costUsd, decided: true };
-    const browser = project.config.browser.mode !== 'never';
+    // Как продакт-менеджер проверяет: code — без браузера; auto и live — с браузером, если проект его не запретил
+    const check = acceptance.pm.check;
+    const live = {
+      browser: check !== 'code' && project.config.browser.mode !== 'never',
+      required: check === 'live',
+    };
     const reviewed = current;
     const decision: Decision = { step: null, unresolved };
     const heads = await this.deps.review.captureHeads(project);
@@ -190,13 +244,14 @@ export class AcceptanceService {
     const verdict = await this.pmSession(context, {
       kind: 'acceptance',
       title: `Приёмка: ${reviewed.title}`,
-      browser,
+      item: reviewed,
+      browser: live.browser,
       prompt: verdictPath =>
         this.deps.policy.verdictPrompt({
           ...this.brief(project),
           item: reviewed,
           findings: unresolved,
-          browser,
+          live,
           verdictPath,
           digest,
           repeat,
@@ -257,7 +312,13 @@ export class AcceptanceService {
     const project = context.project;
     const acceptance = project.config.workflow.acceptance;
     const heads = await this.deps.review.captureHeads(project);
-    const { ranges, advance } = await this.deps.review.featureRanges(project, heads, item);
+    // Охват task: каждый круг смотрит весь код задачи от её начала, а не только после прошлого круга
+    const { ranges, advance } = await this.deps.review.featureRanges(
+      project,
+      heads,
+      acceptance.techReview.scope === 'task' ? { bases: item.bases, reviewed: {} } : item,
+    );
+    const settings = techReviewSettings(project.config);
     if (this.deps.review.isEmpty(ranges)) {
       await context.log('info', `Техревью «${item.title}»: новых коммитов нет, пропущено`);
       return { costUsd: 0, item, step: { kind: 'pass' }, unresolved: [] };
@@ -271,10 +332,12 @@ export class AcceptanceService {
         title: `Техревью: ${item.title}`,
         focus: this.deps.policy.reviewFocus(item),
         models: techReviewModels(project.config),
+        settings,
+        work: { itemId: item.id, itemTitle: item.title, subtask: null },
       },
       async findings => {
         await this.deps.review.advanceMarks(project, heads, advance);
-        const relevant = this.deps.reviewers.relevant(findings, project.config.review.minSeverity);
+        const relevant = this.deps.reviewers.relevant(findings, settings.minSeverity);
         const step = this.deps.policy.afterReview(relevant, item, acceptance);
         decision.step = step;
         if (step.kind !== 'pass') return this.stepOutcome(step, '');
@@ -359,16 +422,20 @@ export class AcceptanceService {
   }
 
   // Сессия продакт-менеджера: итерация своего вида, его очередь агентов, ответ JSON-файлом в logs. Код он не меняет:
-  // тронутое откатывается. settle получает текст ответа (null — файла нет) и даёт итог итерации; не вызывается,
+  // тронутое откатывается. Бэклог он только читает, а при планировании заводит задачи (tasks); прерванная сессия
+  // отменяет заведённое. settle получает текст ответа (null — файла нет) и id итерации и даёт итог; не вызывается,
   // если сессия оборвалась
   private async pmSession(
     context: RunContext,
     request: {
-      kind: Extract<IterationKind, 'spec' | 'acceptance'>;
+      kind: Extract<IterationKind, 'spec' | 'acceptance' | 'plan'>;
       title: string;
+      // Задача, над которой работает продакт-менеджер; у планирования её нет
+      item: BacklogItemRecord | null;
       browser: boolean;
+      tasks?: TaskAccess;
       prompt: (answerPath: string) => string;
-      settle: (text: string | null) => Settled | Promise<Settled>;
+      settle: (text: string | null, iterationId: string) => Settled | Promise<Settled>;
     },
   ): Promise<{ costUsd: number; settled: boolean }> {
     const project = context.project;
@@ -388,6 +455,9 @@ export class AcceptanceService {
         number,
         kind: request.kind,
         task: request.title,
+        work: request.item
+          ? { itemId: request.item.id, itemTitle: request.item.title, subtask: null }
+          : null,
         model,
         effort,
         branch: context.run.branch,
@@ -426,7 +496,7 @@ export class AcceptanceService {
         logPath: this.deps.files.iterationLogPath(project, number, ''),
         heads,
         chain,
-        tasks: { kind: 'read' },
+        tasks: request.tasks ?? { kind: 'read' },
       });
       if (outcome === 'stopped') {
         iteration.finish('interrupted', context.now(), {
@@ -437,14 +507,16 @@ export class AcceptanceService {
       }
       await this.deps.review.undoReviewerEdits(context, heads, number);
       const text = await readFile(answerPath, 'utf8').catch(() => null);
-      const settled = await request.settle(text);
+      const settled = await request.settle(text, iteration.id);
       iteration.finish(settled.outcome, context.now(), { reason: settled.reason });
       await context.saveIteration(iteration);
       return { costUsd: iteration.costUsd, settled: true };
     } catch (error) {
       if (iteration.isRunning) {
-        if (error instanceof IterationAborted)
+        if (error instanceof IterationAborted) {
           await this.deps.review.undoReviewerEdits(context, heads, number);
+          await this.deps.backlog.revert(project.id, iteration.id);
+        }
         iteration.finish('interrupted', context.now(), {
           reason: error instanceof Error ? error.message : String(error),
         });

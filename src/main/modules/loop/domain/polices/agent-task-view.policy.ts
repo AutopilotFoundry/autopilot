@@ -1,3 +1,4 @@
+import type { NewTaskSource } from '@shared/project-config';
 import type { BacklogItemRecord, SubtaskRecord } from '@shared/tasks';
 
 // Сколько символов тела задачи агент видит в промпте; полное тело — в `autopilot task show`
@@ -52,7 +53,15 @@ export class AgentTaskViewPolicy {
   }
 
   // Команды бэклога для промпта. work — сессия над подзадачей; plan — планирование; read — только смотреть
-  public commands(mode: 'work' | 'plan' | 'read', humanTasks: boolean): string {
+  // Почему сессия над подзадачей не может заводить задачи; null — может
+  public addRefusal(author: NewTaskSource): string | null {
+    if (author === 'human') return 'Новые задачи в этом проекте ставит человек';
+    if (author === 'pm') return 'Новые задачи в этом проекте ставит продакт-менеджер';
+    return null;
+  }
+
+  public commands(mode: 'work' | 'plan' | 'read', author: NewTaskSource): string {
+    const refusal = mode === 'work' ? this.addRefusal(author) : null;
     const lines = ['## Бэклог — команда autopilot task', ''];
     if (mode === 'work')
       lines.push(
@@ -62,7 +71,7 @@ export class AgentTaskViewPolicy {
         'EOF',
         'autopilot task block "почему"              — без нарушения требований не сделать: задача уйдёт человеку',
       );
-    if (mode !== 'read' && !humanTasks)
+    if (mode !== 'read' && refusal === null)
       lines.push(
         "autopilot task add <<'EOF'                 — новая задача в конец бэклога (только по фокусу проекта)",
         '[{"title":"…","body":"…","tags":["ui"]}]',
@@ -73,8 +82,7 @@ export class AgentTaskViewPolicy {
       'autopilot task list                        — открытые задачи коротко',
       'autopilot task show                        — текущая задача целиком',
     );
-    if (humanTasks && mode !== 'read')
-      lines.push('', 'Новые задачи в этом проекте ставит человек: add недоступна.');
+    if (refusal !== null) lines.push('', `${refusal}: add недоступна.`);
     return lines.join('\n');
   }
 

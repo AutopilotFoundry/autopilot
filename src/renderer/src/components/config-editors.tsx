@@ -49,6 +49,7 @@ import type {
 import { call } from '../lib/api';
 import { useEnvironment, useSettings } from '../lib/queries';
 import { useDebounced } from '../lib/use-debounced';
+import { SEVERITY_CHOICES } from '../lib/vocabulary';
 
 import { AiFieldButton } from './ai-assist';
 import { Button, ChoiceCards, Field, IconButton, Input, Select, Switch, Textarea } from './ui';
@@ -1603,8 +1604,8 @@ export function DocsEditor({ config, patch }: { config: ProjectConfig; patch: Pa
         htmlFor={`${id}-every`}
         hint={
           every > 0
-            ? `Каждая ${every}-я итерация с задачей: агент правит устаревшее и дописывает новое отдельным коммитом docs`
-            : 'Не напоминать: агент правит документацию только сам по себе'
+            ? `После каждых ${every} задач с коммитами — своя итерация «Документация» в «Ходе»: агент правит устаревшее и дописывает новое отдельным коммитом docs`
+            : 'Не сверять: агент правит документацию только сам по себе'
         }>
         <div className="flex items-center gap-2">
           <span className="text-[13px] text-text-2">раз в</span>
@@ -1624,7 +1625,7 @@ export function DocsEditor({ config, patch }: { config: ProjectConfig; patch: Pa
               })
             }
           />
-          <span className="text-[13px] text-text-2">итераций · 0 — выключено</span>
+          <span className="text-[13px] text-text-2">задач · 0 — выключено</span>
         </div>
       </Field>
     </div>
@@ -2325,9 +2326,11 @@ export function CodeReviewEditor({
             const value = REVIEW_SEVERITIES.find(item => item === event.target.value);
             if (value) set({ minSeverity: value });
           }}>
-          <option value="critical">Только критичные</option>
-          <option value="major">Критичные и важные</option>
-          <option value="minor">Все, включая мелочи</option>
+          {REVIEW_SEVERITIES.map(severity => (
+            <option key={severity} value={severity}>
+              {SEVERITY_CHOICES[severity]}
+            </option>
+          ))}
         </Select>
       </Field>
       <Field

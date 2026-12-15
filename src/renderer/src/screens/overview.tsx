@@ -1,10 +1,17 @@
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { ChevronDown, GitBranch, GitCommitHorizontal, X } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 
 import { NOTE_SCOPES, noteScopeSchema } from '@shared/loop';
-import type { IterationOutcome, IterationRecord, IterationUsage, NoteScope } from '@shared/loop';
+import type {
+  IterationOutcome,
+  IterationRecord,
+  IterationUsage,
+  IterationWork,
+  NoteScope,
+} from '@shared/loop';
+import type { TaskStatus } from '@shared/tasks';
 
 import { AgentFeed } from '../components/agent-feed';
 import {
@@ -26,6 +33,7 @@ import { useLiveAgentEvents } from '../lib/live';
 import {
   keys,
   useAction,
+  useBacklogItem,
   useIterationCounts,
   useIterationPage,
   useIterations,
@@ -35,7 +43,7 @@ import {
 } from '../lib/queries';
 import { useDebounced } from '../lib/use-debounced';
 import { useNow } from '../lib/use-now';
-import { iterationTitle, OUTCOME } from '../lib/vocabulary';
+import { iterationRole, iterationTitle, OUTCOME, TASK_ORIGIN_LABELS } from '../lib/vocabulary';
 
 const HISTORY_PANE: PaneOptions = { initial: 380, min: 260, max: 720, collapsible: true };
 
@@ -479,6 +487,16 @@ function IterationList({
                       {iterationTitle(record).text}
                     </span>
                   </span>
+                  <span className="mt-0.5 flex min-w-0 gap-1.5 text-[12px] text-text-3">
+                    <span className="shrink-0 rounded bg-sunken px-1.5 text-text-2">
+                      {iterationRole(record)}
+                    </span>
+                    {record.work?.subtask ? (
+                      <span className="min-w-0 truncate" title={record.work.itemTitle}>
+                        ↳ {record.work.itemTitle}
+                      </span>
+                    ) : null}
+                  </span>
                   <span className="mt-0.5 flex gap-3 text-[12px] text-text-3">
                     <span>{time(record.startedAt)}</span>
                     <span className="tabular">
@@ -593,6 +611,8 @@ function IterationDetail({ record, now }: { record: IterationRecord; now: number
         </dl>
       </header>
 
+      {record.work ? <IterationTask projectId={record.projectId} work={record.work} /> : null}
+
       {record.usage ? <UsageReport usage={record.usage} costUsd={record.costUsd} /> : null}
 
       {record.reason && record.outcome !== 'committed' ? (
@@ -656,6 +676,72 @@ function IterationDetail({ record, now }: { record: IterationRecord; now: number
         }
       />
     </article>
+  );
+}
+
+const ITEM_STATUS: Record<TaskStatus, string> = {
+  open: 'в работе',
+  done: 'сделана',
+  blocked: 'заблокирована',
+};
+const SUBTASK_MARK: Record<TaskStatus, string> = { open: '·', done: '✓', blocked: '✗' };
+
+// Задача итерации: её состояние сейчас и подзадачи — какая из них шла в этой итерации и кто её поставил.
+// Открытую задачу можно открыть в бэклоге
+function IterationTask({ projectId, work }: { projectId: string; work: IterationWork }) {
+  const item = useBacklogItem(projectId, work.itemId);
+  const current = item.data ?? null;
+  return (
+    <section className="flex flex-col gap-2 rounded-lg border border-line bg-raised p-3 shadow-card">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <span className="text-[12px] text-text-3">Задача</span>
+        {current?.status === 'open' ? (
+          <Link
+            to="/projects/$projectId/backlog"
+            params={{ projectId }}
+            search={{ item: work.itemId }}
+            className="min-w-0 text-[13.5px] font-medium text-ink hover:underline">
+            {current.title}
+          </Link>
+        ) : (
+          <span className="min-w-0 text-[13.5px] font-medium">
+            {current?.title ?? work.itemTitle}
+          </span>
+        )}
+        {current ? (
+          <span className="text-[12px] text-text-3">
+            {ITEM_STATUS[current.status]}
+            {current.requirements.length > 0 ? ` · требований ${current.requirements.length}` : ''}
+            {current.pmReturns + current.reviewReturns > 0
+              ? ` · возвратов: ПМ ${current.pmReturns}, техревью ${current.reviewReturns}`
+              : ''}
+          </span>
+        ) : item.isSuccess ? (
+          <span className="text-[12px] text-text-3">удалена из бэклога</span>
+        ) : null}
+      </div>
+      {current && current.subtasks.length > 0 ? (
+        <ol className="flex flex-col gap-0.5">
+          {current.subtasks.map(subtask => {
+            const active = subtask.id === work.subtask?.id;
+            return (
+              <li
+                key={subtask.id}
+                aria-current={active || undefined}
+                className={`flex items-baseline gap-2 rounded px-1.5 py-0.5 text-[12.5px] ${active ? 'bg-ink-soft text-text' : 'text-text-2'}`}>
+                <span className="w-3 shrink-0 font-mono text-text-3">
+                  {SUBTASK_MARK[subtask.status]}
+                </span>
+                <span className="min-w-0 flex-1">{subtask.title}</span>
+                <span className="shrink-0 text-[11.5px] text-text-3">
+                  {TASK_ORIGIN_LABELS[subtask.origin]}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      ) : null}
+    </section>
   );
 }
 

@@ -60,6 +60,7 @@ export class LegacyJournalParser {
       projectId,
       number,
       kind: 'task',
+      work: null,
       task: null,
       model: 'opus',
       effort: 'low',

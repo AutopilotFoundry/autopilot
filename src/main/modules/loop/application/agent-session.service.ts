@@ -6,6 +6,7 @@ import {
   protectedGlob,
   sessionModel,
   sessionSubagents,
+  taskAuthor,
 } from '@shared/project-config';
 import type { AgentSetup, LoopSettings } from '@shared/project-config';
 
@@ -218,7 +219,7 @@ export class AgentSessionService {
             projectId: project.id,
             iterationId: iteration.id,
             access: tasks,
-            humanTasks: config.workflow.newTasks === 'human',
+            author: taskAuthor(config.workflow),
             now: () => context.now(),
           })
         : null;

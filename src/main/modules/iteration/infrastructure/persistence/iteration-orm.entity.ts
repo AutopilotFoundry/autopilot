@@ -22,6 +22,10 @@ export class IterationOrmEntity {
   @Column({ type: 'text', nullable: true })
   public task: string | null;
 
+  // Задача и подзадача итерации, JSON снимком на старте
+  @Column({ type: 'text', nullable: true })
+  public work: string | null;
+
   @Column({ type: 'varchar' })
   public model: string;
 

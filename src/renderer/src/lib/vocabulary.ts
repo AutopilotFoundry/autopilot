@@ -1,4 +1,6 @@
-import type { IterationKind, IterationOutcome, LoopPhase } from '@shared/loop';
+import type { IterationKind, IterationOutcome, IterationWork, LoopPhase } from '@shared/loop';
+import type { ReviewSeverity } from '@shared/project-config';
+import type { TaskOrigin } from '@shared/tasks';
 
 // Словарь состояний: одни и те же слова и цвета на ленте, в истории, в шапке и в трее
 
@@ -73,20 +75,60 @@ export function isBusy(phase: LoopPhase): boolean {
   );
 }
 
-// Подпись итерации: задача, а если её нет (история старого цикла) — что известно об итерации
+// Подпись итерации: подзадача, задача, а если её нет (история старого цикла) — что известно об итерации
 export function iterationTitle(record: {
   task: string | null;
   kind: IterationKind;
+  work: IterationWork | null;
   commits: { repo: string }[];
 }): { text: string; known: boolean } {
+  if (record.work?.subtask) return { text: record.work.subtask.title, known: true };
   if (record.task) return { text: record.task, known: true };
   if (record.kind === 'plan') return { text: 'Планирование задач', known: false };
   if (record.kind === 'review') return { text: 'Ревью кода', known: false };
   if (record.kind === 'spec') return { text: 'Требования к возможности', known: false };
   if (record.kind === 'acceptance') return { text: 'Приёмка возможности', known: false };
+  if (record.kind === 'docs') return { text: 'Сверка документации с кодом', known: false };
   const repos = [...new Set(record.commits.map(commit => commit.repo))];
   return {
     text: repos.length > 0 ? `Коммиты в ${repos.join(', ')}` : 'Задача не записана',
     known: false,
   };
 }
+
+// Откуда взялась подзадача: кто её поставил
+export const TASK_ORIGIN_LABELS: Record<TaskOrigin, string> = {
+  human: 'от человека',
+  agent: 'от агента',
+  pm: 'из требований ПМ',
+  review: 'возврат техревью',
+  acceptance: 'возврат ПМ',
+  import: 'перенос',
+};
+
+// Вид итерации одним словом для «Хода»: подзадача (и кто её поставил), требования, приёмка, техревью задачи и т. д.
+export function iterationRole(record: { kind: IterationKind; work: IterationWork | null }): string {
+  switch (record.kind) {
+    case 'task':
+      return record.work?.subtask
+        ? `подзадача · ${TASK_ORIGIN_LABELS[record.work.subtask.origin]}`
+        : 'задача';
+    case 'spec':
+      return 'требования ПМ';
+    case 'acceptance':
+      return 'приёмка ПМ';
+    case 'review':
+      return record.work ? 'техревью задачи' : 'ревью кода';
+    case 'plan':
+      return 'планирование';
+    case 'docs':
+      return 'документация';
+  }
+}
+
+// Порог находок ревью: общий для «Ревью кода» и техревью задачи
+export const SEVERITY_CHOICES: Record<ReviewSeverity, string> = {
+  critical: 'Только критичные',
+  major: 'Критичные и важные',
+  minor: 'Все, включая мелочи',
+};

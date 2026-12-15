@@ -139,8 +139,7 @@ export const TASK_FOCUS_LABELS: Record<TaskFocusKind, { label: string; prompt: s
 };
 
 // Как цикл ведёт работу. delivery: iterative — задача за задачей как есть; complete — возможность доводится
-// до конца во всех слоях из layers, прежде чем браться за следующую. newTasks: agent — агент сам дописывает задачи
-// и планирует на пустом бэклоге; human — задачи ставит только человек, на пустом бэклоге цикл останавливается
+// до конца во всех слоях из layers, прежде чем браться за следующую
 export const DELIVERY_MODES = ['iterative', 'complete'] as const;
 export type DeliveryMode = (typeof DELIVERY_MODES)[number];
 export const CONTENT_SCOPES = ['none', 'sample', 'full'] as const;
@@ -161,8 +160,6 @@ export const CONTENT_SCOPE_LABELS: Record<ContentScope, { label: string; prompt:
       'полное наполнение в разумных пределах: весь контент, данные и тексты, без которых возможность не готова к пользователям',
   },
 };
-export const NEW_TASK_SOURCES = ['agent', 'human'] as const;
-export type NewTaskSource = (typeof NEW_TASK_SOURCES)[number];
 export const DEFAULT_DELIVERY_LAYERS = [
   'Логика и данные на сервере',
   'Контракты и API между частями',
@@ -177,35 +174,123 @@ export const DEFAULT_ACCEPTANCE_ASPECTS = [
   'Надёжность и безопасность: права, гонки, повторные действия, сохранение состояния',
   'Производительность: без лишних запросов и тормозов на типичных объёмах',
 ];
+// Порог находок ревью: critical — только критичное, minor — всё. Общий для ревью кода и техревью задачи
+export const REVIEW_SEVERITIES = ['critical', 'major', 'minor'] as const;
+export type ReviewSeverity = (typeof REVIEW_SEVERITIES)[number];
+
+// Что продакт-менеджер проверяет при сдаче. task — только сделанное в задаче: её требования и её код; flow — весь
+// пользовательский сценарий возможности целиком, вместе с частями, которые были до задачи: сломанное в нём он тоже вернёт
+export const PM_SCOPES = ['task', 'flow'] as const;
+export type PmScope = (typeof PM_SCOPES)[number];
+// Как он проверяет. auto — вживую, если сессии доступен браузер, иначе по коду; code — только по коду, без запуска;
+// live — обязательно вживую: без живой проверки задача не принимается
+export const PM_CHECKS = ['auto', 'code', 'live'] as const;
+export type PmCheck = (typeof PM_CHECKS)[number];
+// Что он возвращает. blocking — только то, без чего пользоваться нельзя или нарушено требование; complete — всё
+// недостающее по требованиям, слоям и аспектам
+export const PM_STRICTNESS = ['blocking', 'complete'] as const;
+export type PmStrictness = (typeof PM_STRICTNESS)[number];
+
 // Продакт-менеджер приёмки: до работы над возможностью пишет требования, сверяя их с целью проекта, после сдачи
 // решает, готова ли она. models — его модель у агентов очереди (как у ревью), без записи — профиль «Планирование».
-// maxReturns — сколько раз он может вернуть задачу на доработку, дальше она блокируется и ждёт человека
-export const acceptancePmSchema = z
-  .object({
-    enabled: z.boolean(),
-    models: z.array(tagModelSchema).max(20),
-    maxReturns: z.number().int().min(0).max(10),
-  })
-  .default({ enabled: true, models: [], maxReturns: 2 });
-export type AcceptancePmSettings = z.infer<typeof acceptancePmSchema>;
-// Техническое ревью сданной возможности: ревьюер смотрит только её коммиты, а в повторном круге — коммиты после
-// прошлого круга. models — его модель у агентов очереди; агент без записи берёт модель «Ревью кода», без неё —
-// профиль «Планирование». Свой счётчик возвратов: технические доработки не съедают круги продакт-менеджера
-export const acceptanceTechReviewSchema = z
-  .object({
-    enabled: z.boolean(),
-    models: z.array(tagModelSchema).max(20).default([]),
-    maxReturns: z.number().int().min(0).max(10),
-  })
-  .default({ enabled: true, models: [], maxReturns: 2 });
-export type AcceptanceTechReviewSettings = z.infer<typeof acceptanceTechReviewSchema>;
-export const DEFAULT_ACCEPTANCE = {
+// maxReturns — сколько раз он может вернуть задачу на доработку, дальше она блокируется и ждёт человека.
+// aspects и criteria — по чему он судит: аспекты качества и эталон человека
+const pmObject = z.object({
+  enabled: z.boolean(),
+  models: z.array(tagModelSchema).max(20),
+  maxReturns: z.number().int().min(0).max(10),
+  scope: z.enum(PM_SCOPES).default('task'),
+  check: z.enum(PM_CHECKS).default('auto'),
+  strictness: z.enum(PM_STRICTNESS).default('complete'),
+  aspects: z.array(z.string().trim().min(1).max(200)).max(12).default(DEFAULT_ACCEPTANCE_ASPECTS),
+  criteria: z.string().max(4000).default(''),
+});
+export type AcceptancePmSettings = z.infer<typeof pmObject>;
+export const DEFAULT_ACCEPTANCE_PM: AcceptancePmSettings = {
   enabled: true,
+  models: [],
+  maxReturns: 2,
+  scope: 'task',
+  check: 'auto',
+  strictness: 'complete',
   aspects: DEFAULT_ACCEPTANCE_ASPECTS,
   criteria: '',
-  pm: { enabled: true, models: [], maxReturns: 2 },
-  techReview: { enabled: true, models: [], maxReturns: 2 },
 };
+
+// Что техревьюер смотрит в повторном круге. round — только коммиты после прошлого круга; task — весь код задачи
+// каждый раз: дороже, но видит, как исправления легли на остальное
+export const TECH_REVIEW_SCOPES = ['round', 'task'] as const;
+export type TechReviewScope = (typeof TECH_REVIEW_SCOPES)[number];
+// Порог возврата: inherit — как в «Ревью кода», иначе свой
+export const SEVERITY_INHERIT = 'inherit';
+// Техническое ревью сданной возможности: ревьюер смотрит только её коммиты. models — его модель у агентов очереди;
+// агент без записи берёт модель «Ревью кода», без неё — профиль «Планирование». Свой счётчик возвратов: технические
+// доработки не съедают круги продакт-менеджера. rules дописываются к правилам «Ревью кода», а не заменяют их
+const techReviewObject = z.object({
+  enabled: z.boolean(),
+  models: z.array(tagModelSchema).max(20).default([]),
+  maxReturns: z.number().int().min(0).max(10),
+  scope: z.enum(TECH_REVIEW_SCOPES).default('round'),
+  minSeverity: z.enum([SEVERITY_INHERIT, ...REVIEW_SEVERITIES]).default(SEVERITY_INHERIT),
+  rules: z.string().max(4000).default(''),
+});
+export type AcceptanceTechReviewSettings = z.infer<typeof techReviewObject>;
+export const DEFAULT_ACCEPTANCE_TECH_REVIEW: AcceptanceTechReviewSettings = {
+  enabled: true,
+  models: [],
+  maxReturns: 2,
+  scope: 'round',
+  minSeverity: SEVERITY_INHERIT,
+  rules: '',
+};
+
+// Приёмка в режиме complete: агент сдаёт законченную возможность, её проверяют техревьюер и продакт-менеджер; идёт,
+// если включён хотя бы один. Прежний вид держал общий переключатель и аспекты с критериями на уровне приёмки:
+// выключенная приёмка читается как оба выключенных, аспекты и критерии переходят продакт-менеджеру
+const acceptanceObject = z.object({
+  pm: pmObject.default(DEFAULT_ACCEPTANCE_PM),
+  techReview: techReviewObject.default(DEFAULT_ACCEPTANCE_TECH_REVIEW),
+});
+export type AcceptanceSettings = z.infer<typeof acceptanceObject>;
+export const DEFAULT_ACCEPTANCE: AcceptanceSettings = {
+  pm: DEFAULT_ACCEPTANCE_PM,
+  techReview: DEFAULT_ACCEPTANCE_TECH_REVIEW,
+};
+const legacyAcceptanceSchema = z.object({
+  enabled: z.boolean(),
+  aspects: z.array(z.string()).optional(),
+  criteria: z.string().optional(),
+  pm: z.record(z.unknown()).optional(),
+  techReview: z.record(z.unknown()).optional(),
+});
+export const acceptanceSchema = z
+  .preprocess(value => {
+    const legacy = legacyAcceptanceSchema.safeParse(value);
+    if (!legacy.success) return value;
+    const { enabled, aspects, criteria, pm, techReview } = legacy.data;
+    return {
+      pm: {
+        ...DEFAULT_ACCEPTANCE_PM,
+        ...pm,
+        ...(aspects ? { aspects } : {}),
+        ...(criteria !== undefined ? { criteria } : {}),
+        ...(enabled ? {} : { enabled: false }),
+      },
+      techReview: {
+        ...DEFAULT_ACCEPTANCE_TECH_REVIEW,
+        ...techReview,
+        ...(enabled ? {} : { enabled: false }),
+      },
+    };
+  }, acceptanceObject)
+  .default(() => ({ ...DEFAULT_ACCEPTANCE }));
+
+// Кто ставит новые задачи. agent — агент сам дописывает задачи и планирует на пустом бэклоге; pm — продакт-менеджер
+// планирует на пустом бэклоге, а агент только делит свою задачу; human — задачи ставит только человек, на пустом
+// бэклоге цикл останавливается
+export const NEW_TASK_SOURCES = ['agent', 'pm', 'human'] as const;
+export type NewTaskSource = (typeof NEW_TASK_SOURCES)[number];
+
 const DEFAULT_WORKFLOW_VALUE = {
   delivery: 'iterative' as const,
   layers: DEFAULT_DELIVERY_LAYERS,
@@ -219,35 +304,26 @@ export const workflowSchema = z
     layers: z.array(z.string().trim().min(1).max(200)).min(1).max(12),
     content: z.enum(CONTENT_SCOPES),
     newTasks: z.enum(NEW_TASK_SOURCES),
-    // Приёмка в режиме complete: агент сдаёт законченную возможность, её проверяют техревьюер и продакт-менеджер.
-    // criteria — эталон и критерии проекта своими словами (с чем сверять, что обязательно); пусто — только слои
-    acceptance: z
-      .object({
-        enabled: z.boolean(),
-        // Аспекты, по которым продакт-менеджер оценивает возможность помимо полноты слоёв
-        aspects: z
-          .array(z.string().trim().min(1).max(200))
-          .max(12)
-          .default(DEFAULT_ACCEPTANCE_ASPECTS),
-        criteria: z.string().max(4000),
-        pm: acceptancePmSchema,
-        techReview: acceptanceTechReviewSchema,
-      })
-      .default(() => ({ ...DEFAULT_ACCEPTANCE })),
+    acceptance: acceptanceSchema,
   })
   .default(() => ({ ...DEFAULT_WORKFLOW_VALUE }));
 export type WorkflowSettings = z.infer<typeof workflowSchema>;
-export type AcceptanceSettings = WorkflowSettings['acceptance'];
 export const DEFAULT_WORKFLOW: WorkflowSettings = DEFAULT_WORKFLOW_VALUE;
 
 // Приёмка идёт, только если возможности доводятся до конца и есть кому принимать
 export function acceptanceActive(workflow: WorkflowSettings): boolean {
-  const { acceptance } = workflow;
-  return (
-    workflow.delivery === 'complete' &&
-    acceptance.enabled &&
-    (acceptance.pm.enabled || acceptance.techReview.enabled)
-  );
+  const { pm, techReview } = workflow.acceptance;
+  return workflow.delivery === 'complete' && (pm.enabled || techReview.enabled);
+}
+
+// Продакт-менеджер есть только в приёмке режима complete
+export function pmActive(workflow: WorkflowSettings): boolean {
+  return workflow.delivery === 'complete' && workflow.acceptance.pm.enabled;
+}
+
+// Кто на деле ставит задачи: выбранный продакт-менеджер, которого нет (выключен или режим не complete), уступает агенту
+export function taskAuthor(workflow: WorkflowSettings): NewTaskSource {
+  return workflow.newTasks === 'pm' && !pmActive(workflow) ? 'agent' : workflow.newTasks;
 }
 
 // Метка задач, которые вернула приёмка: недостающее в сданной возможности
@@ -553,8 +629,8 @@ export function agentChain(config: ProjectConfig): AgentSetup[] {
   return [primaryAgent(config), ...config.agent.fallbacks];
 }
 
-// Документация проекта, которую агент время от времени сверяет с кодом и оптимизирует: файлы агентов (CLAUDE.md,
-// AGENTS.md), README, docs/… — пути от корня каждого репозитория. 0 итераций — не напоминать
+// Документация проекта, которую своя итерация раз в everyIterations задач с коммитами сверяет с кодом и оптимизирует:
+// файлы агентов (CLAUDE.md, AGENTS.md), README, docs/… — пути от корня каждого репозитория. 0 — не сверять
 export const DOCS_AGENT_FILES: Record<'claude' | 'codex', string> = {
   claude: 'CLAUDE.md',
   codex: 'AGENTS.md',
@@ -639,8 +715,6 @@ export type MemorySettings = z.infer<typeof memorySchema>;
 // ответвления от основной ветки), либо весь проект — аудит. Кто: очередь ревьюеров из агентов проекта, у каждого своя
 // модель ревью; лимит у одного передаёт ревью следующему. Код ревьюер не правит; находки не ниже minSeverity встают
 // задачами [review] в начало бэклога, и цикл исправляет их первыми
-export const REVIEW_SEVERITIES = ['critical', 'major', 'minor'] as const;
-export type ReviewSeverity = (typeof REVIEW_SEVERITIES)[number];
 export const REVIEW_TAG = 'review';
 // new — коммиты, которых ещё не видел ни один ревьюер; project — весь проект целиком
 export const REVIEW_SCOPES = ['new', 'project'] as const;
@@ -683,6 +757,16 @@ export function techReviewModels(config: ProjectConfig): TagModel[] {
     ...own,
     ...config.review.models.filter(item => !own.some(entry => entry.agent === item.agent)),
   ];
+}
+
+// Настройки ревью для техревью задачи: порог свой или из «Ревью кода», правила — общие и свои поверх них
+export function techReviewSettings(config: ProjectConfig): CodeReviewSettings {
+  const { minSeverity, rules } = config.workflow.acceptance.techReview;
+  return {
+    ...config.review,
+    minSeverity: minSeverity === SEVERITY_INHERIT ? config.review.minSeverity : minSeverity,
+    rules: [config.review.rules.trim(), rules.trim()].filter(Boolean).join('\n\n'),
+  };
 }
 
 export interface ReviewerSetup {

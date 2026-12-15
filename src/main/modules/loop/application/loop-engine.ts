@@ -1,5 +1,5 @@
 import type { LoopStatus, SteerMode, StopMode } from '@shared/loop';
-import { agentChain } from '@shared/project-config';
+import { agentChain, taskAuthor } from '@shared/project-config';
 import type { ReviewScopeKind } from '@shared/project-config';
 import type { BacklogItemRecord } from '@shared/tasks';
 
@@ -251,14 +251,20 @@ export class LoopEngine {
           await this.saveJournal(context);
           continue;
         }
+        // Сверка документации — своя итерация между задачами, когда набралось N задач с коммитами после прошлой
+        if (options.once === null && (await this.deps.iterationRunner.docsDue(context.project))) {
+          const { decision, costUsd } = await this.deps.iterationRunner.run(context, 'docs', null);
+          this.run.recordIteration(costUsd, decision?.countsAsFailure ?? false);
+          await this.saveJournal(context);
+          if (decision && decision.pauseMs > 0 && !this.run.stopRequested)
+            await context.wait('fail-pause', decision.pauseMs);
+          continue;
+        }
         // Работа — первая открытая задача бэклога. Задачи ставит человек: на пустом бэклоге цикл не планирует сам
         const first =
           options.once === 'plan' ? null : await this.deps.backlog.firstOpen(context.project.id);
-        if (
-          options.once === null &&
-          !first &&
-          context.project.config.workflow.newTasks === 'human'
-        ) {
+        const author = taskAuthor(context.project.config.workflow);
+        if (options.once === null && !first && author === 'human') {
           message = 'Бэклог пуст: новые задачи в этом проекте ставит человек';
           break;
         }
@@ -284,6 +290,16 @@ export class LoopEngine {
             await context.log('info', `Задача сделана: ${work.item.title}`);
           }
           await this.saveJournal(context);
+          continue;
+        }
+        // Планирует продакт-менеджер, если задачи ставит он; пустое планирование — пауза, как у пустой итерации
+        if (!work && author === 'pm') {
+          const planned = await this.deps.acceptance.plan(context);
+          this.run.recordIteration(planned.costUsd, planned.created === 0);
+          if (options.once === 'plan') break;
+          await this.saveJournal(context);
+          if (planned.created === 0 && !this.run.stopRequested)
+            await context.wait('idle-pause', settings.idlePauseMin * 60_000);
           continue;
         }
         if (work) {

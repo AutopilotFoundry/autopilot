@@ -18,6 +18,8 @@ export const keys = {
   log: (id: string) => ['log', id] as const,
   notes: (id: string) => ['notes', id] as const,
   backlog: (id: string) => ['backlog', id] as const,
+  backlogItem: (projectId: string, itemId: string) =>
+    ['backlog', projectId, 'item', itemId] as const,
   backlogHistory: (id: string, status: string, page: number, size: number) =>
     ['backlog', id, 'history', status, page, size] as const,
   tree: (id: string) => ['tree', id] as const,
@@ -145,6 +147,15 @@ export function useBacklog(projectId: string) {
   return useQuery({
     queryKey: keys.backlog(projectId),
     queryFn: () => call('backlog.open', { projectId }),
+  });
+}
+
+// Задача итерации: ключ под ['backlog', projectId], поэтому правки бэклога обновляют и её
+export function useBacklogItem(projectId: string, itemId: string | null) {
+  return useQuery({
+    queryKey: keys.backlogItem(projectId, itemId ?? ''),
+    queryFn: () => call('backlog.get', { itemId: itemId ?? '' }),
+    enabled: itemId !== null,
   });
 }
 
