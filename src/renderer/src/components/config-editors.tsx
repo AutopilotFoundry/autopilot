@@ -85,8 +85,32 @@ const MODEL_SUGGESTIONS: Record<AgentProvider, string[]> = {
     'claude-fable-5-1',
   ],
   codex: ['gpt-5-codex', 'gpt-5', 'o4-mini'],
+  // Модели OpenCode зависят от подключённых провайдеров: список берётся у самого CLI (useModelSuggestions)
+  opencode: [],
   custom: [],
 };
+
+// Подсказки моделей агента: у OpenCode — то, что он видит сейчас, у остальных — известные имена
+function useModelSuggestions(provider: AgentProvider): string[] {
+  const opencode = useQuery({
+    queryKey: ['opencode-models'],
+    queryFn: () => call('app.opencodeModels', null),
+    enabled: provider === 'opencode',
+    staleTime: 5 * 60_000,
+  });
+  return provider === 'opencode' ? (opencode.data?.models ?? []) : MODEL_SUGGESTIONS[provider];
+}
+
+function ModelDatalist({ id, provider }: { id: string; provider: AgentProvider }) {
+  const models = useModelSuggestions(provider);
+  return (
+    <datalist id={id}>
+      {models.map(model => (
+        <option key={model} value={model} />
+      ))}
+    </datalist>
+  );
+}
 
 export const AGENT_TEXT: Record<AgentProvider, { name: string; about: string }> = {
   claude: {
@@ -94,6 +118,10 @@ export const AGENT_TEXT: Record<AgentProvider, { name: string; about: string }> 
     about: 'CLI claude: поток событий, расход, браузер для задач с меткой',
   },
   codex: { name: 'Codex', about: 'CLI codex от OpenAI: поток событий и ходы, расход не сообщает' },
+  opencode: {
+    name: 'OpenCode',
+    about: 'CLI opencode: любые провайдеры и бесплатные модели, поток событий и расход',
+  },
   custom: { name: 'Свой CLI', about: 'Любая команда: промпт на stdin, ответ на stdout' },
 };
 
@@ -114,6 +142,15 @@ const DEFAULT_MODELS_BY_AGENT: Record<Exclude<AgentProvider, 'custom'>, ModelPro
     plan: { model: 'gpt-5-codex', effort: 'medium' },
     fix: { model: 'gpt-5-codex', effort: 'low' },
     summary: { model: 'gpt-5-codex', effort: 'low' },
+  },
+  // Бесплатная модель OpenCode: работает без своего провайдера, дальше человек выбирает из списка CLI
+  opencode: {
+    task: { model: 'opencode/big-pickle', effort: 'medium' },
+    simple: { model: 'opencode/big-pickle', effort: 'medium' },
+    hard: { model: 'opencode/big-pickle', effort: 'medium' },
+    plan: { model: 'opencode/big-pickle', effort: 'medium' },
+    fix: { model: 'opencode/big-pickle', effort: 'medium' },
+    summary: { model: 'opencode/big-pickle', effort: 'medium' },
   },
 };
 
@@ -999,12 +1036,25 @@ function CheckRow({
   );
 }
 
-// У Codex нет усилия выше high: лишние уровни он свёл бы к high, поэтому их нет и в списке
+// У Codex нет усилия выше high: лишние уровни он свёл бы к high, поэтому их нет и в списке.
+// У OpenCode усилия нет: уровень рассуждений — вариант в имени модели (провайдер/модель#high)
 const EFFORTS_BY_AGENT: Record<AgentProvider, readonly Effort[]> = {
   claude: EFFORTS,
   codex: ['low', 'medium', 'high'],
+  opencode: [],
   custom: EFFORTS,
 };
+
+// Вместо усилия у агента без него (OpenCode): уровень рассуждений задаётся вариантом модели
+function NoEffortNote() {
+  return (
+    <span
+      className="text-[12px] leading-snug text-text-3"
+      title="Уровень рассуждений — вариант в имени модели: провайдер/модель#high">
+      усилие — в имени: #high
+    </span>
+  );
+}
 
 // Модели по профилям одного агента: основного или запасного
 function ModelRows({
@@ -1023,11 +1073,7 @@ function ModelRows({
     onChange({ ...models, [key]: profile });
   return (
     <div className={compact ? 'flex flex-col gap-1.5' : 'flex flex-col gap-3'}>
-      <datalist id={`${id}-models`}>
-        {MODEL_SUGGESTIONS[provider].map(model => (
-          <option key={model} value={model} />
-        ))}
-      </datalist>
+      <ModelDatalist id={`${id}-models`} provider={provider} />
       {MODEL_PROFILE_KEYS.map(key => {
         const efforts = EFFORTS_BY_AGENT[provider].includes(models[key].effort)
           ? EFFORTS_BY_AGENT[provider]
@@ -1055,19 +1101,23 @@ function ModelRows({
               value={models[key].model}
               onChange={event => set(key, { ...models[key], model: event.target.value })}
             />
-            <Select
-              aria-label={`Усилие: ${PROFILE_TEXT[key].name}`}
-              value={models[key].effort}
-              onChange={event => {
-                const effort = event.target.value;
-                if (isEffort(effort)) set(key, { ...models[key], effort });
-              }}>
-              {efforts.map(effort => (
-                <option key={effort} value={effort}>
-                  {EFFORT_TEXT[effort]}
-                </option>
-              ))}
-            </Select>
+            {EFFORTS_BY_AGENT[provider].length > 0 ? (
+              <Select
+                aria-label={`Усилие: ${PROFILE_TEXT[key].name}`}
+                value={models[key].effort}
+                onChange={event => {
+                  const effort = event.target.value;
+                  if (isEffort(effort)) set(key, { ...models[key], effort });
+                }}>
+                {efforts.map(effort => (
+                  <option key={effort} value={effort}>
+                    {EFFORT_TEXT[effort]}
+                  </option>
+                ))}
+              </Select>
+            ) : (
+              <NoEffortNote />
+            )}
           </div>
         );
       })}
@@ -1194,23 +1244,27 @@ export function TagRulesEditor({ config, patch }: { config: ProjectConfig; patch
                     placeholder={base.model}
                     onChange={event => setModel(index, rule, agent, { model: event.target.value })}
                   />
-                  <Select
-                    aria-label={`Усилие метки ${rule.tag}: ${agentTitle(agent)}`}
-                    value={own?.effort ?? base.effort}
-                    disabled={!own}
-                    onChange={event => {
-                      const effort = event.target.value;
-                      if (isEffort(effort)) setModel(index, rule, agent, { effort });
-                    }}>
-                    {(efforts.includes(own?.effort ?? base.effort)
-                      ? efforts
-                      : [...efforts, own?.effort ?? base.effort]
-                    ).map(effort => (
-                      <option key={effort} value={effort}>
-                        {EFFORT_TEXT[effort]}
-                      </option>
-                    ))}
-                  </Select>
+                  {efforts.length > 0 ? (
+                    <Select
+                      aria-label={`Усилие метки ${rule.tag}: ${agentTitle(agent)}`}
+                      value={own?.effort ?? base.effort}
+                      disabled={!own}
+                      onChange={event => {
+                        const effort = event.target.value;
+                        if (isEffort(effort)) setModel(index, rule, agent, { effort });
+                      }}>
+                      {(efforts.includes(own?.effort ?? base.effort)
+                        ? efforts
+                        : [...efforts, own?.effort ?? base.effort]
+                      ).map(effort => (
+                        <option key={effort} value={effort}>
+                          {EFFORT_TEXT[effort]}
+                        </option>
+                      ))}
+                    </Select>
+                  ) : (
+                    <NoEffortNote />
+                  )}
                 </div>
               );
             })}
@@ -1218,11 +1272,7 @@ export function TagRulesEditor({ config, patch }: { config: ProjectConfig; patch
         </div>
       ))}
       {AGENT_PROVIDERS.map(provider => (
-        <datalist key={provider} id={`${id}-models-${provider}`}>
-          {MODEL_SUGGESTIONS[provider].map(model => (
-            <option key={model} value={model} />
-          ))}
-        </datalist>
+        <ModelDatalist key={provider} id={`${id}-models-${provider}`} provider={provider} />
       ))}
       <Button
         size="sm"

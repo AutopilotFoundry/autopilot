@@ -169,7 +169,7 @@ export function AppSettingsScreen() {
                 <h2 id="env-title" className="text-[15px] font-semibold">
                   Агенты
                 </h2>
-                {(['claude', 'codex'] as const).map(provider => {
+                {(['claude', 'codex', 'opencode'] as const).map(provider => {
                   const found = environment.data?.agents.find(agent => agent.provider === provider);
                   return (
                     <Field

@@ -241,15 +241,19 @@ function desktopActions(autopilot: AutopilotApp) {
     probeAgent(command: string): Promise<string | null> {
       return autopilot.loop.agents.probe(command);
     },
+    opencodeModels(): Promise<string[]> {
+      return autopilot.loop.agents.opencode.models();
+    },
     checkBrowser(): Promise<{ connected: boolean; detail: string }> {
       return autopilot.loop.agents.claude.checkBrowser(app.getPath('userData'));
     },
     async environment(): Promise<EnvironmentInfo> {
       const { agents } = autopilot.loop;
       const presets = autopilot.settings.get().customAgents;
-      const [claude, codex, gitVersion, custom] = await Promise.all([
+      const [claude, codex, opencode, gitVersion, custom] = await Promise.all([
         agents.claude.version(),
         agents.codex.version(),
+        agents.opencode.version(),
         autopilot.git.version(app.getPath('userData')),
         Promise.all(presets.map(preset => agents.probe(preset.command))),
       ]);
@@ -257,6 +261,7 @@ function desktopActions(autopilot: AutopilotApp) {
         agents: [
           { provider: 'claude', version: claude },
           { provider: 'codex', version: codex },
+          { provider: 'opencode', version: opencode },
         ],
         customAgents: presets.map((preset, index) => ({
           id: preset.id,

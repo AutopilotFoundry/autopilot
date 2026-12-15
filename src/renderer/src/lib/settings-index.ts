@@ -64,7 +64,7 @@ export const PROJECT_SETTINGS_SECTIONS: SettingsSectionMeta[] = [
     tab: 'agents',
     title: 'Агент',
     about: 'Кто делает задачи и кто подменяет его при лимите подписки.',
-    keywords: 'claude codex свой cli запасной очередь лимит подписки',
+    keywords: 'claude codex opencode свой cli запасной очередь лимит подписки',
   },
   {
     id: 'models',

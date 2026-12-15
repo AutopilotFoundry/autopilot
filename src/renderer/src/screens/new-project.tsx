@@ -374,7 +374,8 @@ export function NewProjectScreen() {
                 <Hint id="setup.agent" title="Какой агент выбрать">
                   <p>
                     Выбери CLI, который уже установлен и в котором ты вошёл в аккаунт. Claude Code
-                    сообщает расход и умеет работать с браузером, Codex работает по подписке OpenAI.
+                    сообщает расход и умеет работать с браузером, Codex работает по подписке OpenAI,
+                    OpenCode подключает любых провайдеров и бесплатные модели.
                   </p>
                 </Hint>
                 <AgentPicker config={config} patch={patch} />

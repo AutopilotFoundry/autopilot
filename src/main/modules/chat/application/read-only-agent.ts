@@ -39,7 +39,7 @@ export interface ReadOnlyAnswer {
   agent: string;
 }
 
-// Одна сессия агента только для чтения: Claude без инструментов правки, Codex в песочнице read-only.
+// Одна сессия агента только для чтения: Claude без инструментов правки, Codex в песочнице read-only, OpenCode агентом plan.
 // Общая для обсуждения проекта и подсказок ИИ в формах
 export class ReadOnlyAgent {
   public constructor(

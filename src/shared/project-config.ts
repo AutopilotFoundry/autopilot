@@ -516,8 +516,8 @@ export function isValidPattern(pattern: string): boolean {
 }
 export type LoopSettings = z.infer<typeof loopSettingsSchema>;
 
-// Агент цикла: Claude Code, Codex или любой CLI, который принимает промпт на stdin
-export const AGENT_PROVIDERS = ['claude', 'codex', 'custom'] as const;
+// Агент цикла: Claude Code, Codex, OpenCode или любой CLI, который принимает промпт на stdin
+export const AGENT_PROVIDERS = ['claude', 'codex', 'opencode', 'custom'] as const;
 export const agentProviderSchema = z.enum(AGENT_PROVIDERS);
 export type AgentProvider = z.infer<typeof agentProviderSchema>;
 
@@ -631,9 +631,10 @@ export function agentChain(config: ProjectConfig): AgentSetup[] {
 
 // Документация проекта, которую своя итерация раз в everyIterations задач с коммитами сверяет с кодом и оптимизирует:
 // файлы агентов (CLAUDE.md, AGENTS.md), README, docs/… — пути от корня каждого репозитория. 0 — не сверять
-export const DOCS_AGENT_FILES: Record<'claude' | 'codex', string> = {
+export const DOCS_AGENT_FILES: Record<Exclude<AgentProvider, 'custom'>, string> = {
   claude: 'CLAUDE.md',
   codex: 'AGENTS.md',
+  opencode: 'AGENTS.md',
 };
 const docsPathSchema = z
   .string()
