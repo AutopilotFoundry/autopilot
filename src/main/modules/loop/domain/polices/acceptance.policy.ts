@@ -9,6 +9,18 @@ import { CHANGE_KINDS } from './branch.policy';
 import { SEVERITY_LABELS } from './code-review.policy';
 import type { ReviewFinding } from './code-review.policy';
 
+// Сколько коммитов и файлов одного репозитория продакт-менеджер видит в сводке; остальное — git сам
+const DIGEST_COMMITS = 30;
+const DIGEST_FILES = 30;
+
+// Код задачи в одном репозитории для продакт-менеджера: от какого коммита, коммиты и изменённые файлы
+export interface RepoDigest {
+  repo: string;
+  from: string;
+  commits: { sha: string; subject: string }[];
+  files: { path: string; added: number; removed: number }[];
+}
+
 const gapSchema = z.object({
   title: clippedText(300).pipe(z.string().min(1)),
   details: clippedText(4000).default(''),
@@ -221,15 +233,22 @@ ${input.repos}
 `;
   }
 
+  // Повторная сдача после возврата продакт-менеджера: он уже смотрел задачу и видит только новые коммиты
+  public repeatRound(item: BacklogItemRecord): boolean {
+    return item.pmReturns > 0 && Object.keys(item.accepted).length > 0;
+  }
+
   public verdictPrompt(
     input: ProjectBrief & {
       item: BacklogItemRecord;
       findings: ReviewFinding[];
       browser: boolean;
       verdictPath: string;
+      digest: RepoDigest[];
+      repeat: boolean;
     },
   ): string {
-    const { workflow, item } = input;
+    const { workflow, item, repeat } = input;
     const criteria = workflow.acceptance.criteria.trim();
     const bases = Object.entries(item.bases);
     const requirements =
@@ -240,17 +259,32 @@ ${item.requirements.map(requirement => `- ${requirement.id}. ${requirement.text}
           }
 Зачем задача проекту: ${item.goal}`
         : `Требований до работы не писали: готово — это применимые слои ниже${criteria ? ' и критерии человека' : ''}.`;
-    const done = item.subtasks
+    // Что продакт-менеджер вернул в прошлый раз: подзадачи его последнего возврата (заводятся одной пачкой). lastReturned
+    // мог перезаписать техревьюер, поэтому возвращённое берётся из подзадач
+    const fromPm = item.subtasks.filter(subtask => subtask.origin === 'acceptance');
+    const lastReturn = fromPm.reduce(
+      (latest, subtask) => (subtask.createdAt > latest ? subtask.createdAt : latest),
+      '',
+    );
+    const returned = fromPm.filter(subtask => subtask.createdAt === lastReturn);
+    const done = (repeat ? returned : item.subtasks)
       .filter(subtask => subtask.status === 'done')
       .map(
         subtask =>
           `- ${subtask.title}${subtask.note ? ` — ${subtask.note.slice(0, NOTE_LIMIT)}` : ''}`,
       )
       .join('\n');
-    const repeated =
-      item.lastReturned.length > 0
-        ? `\nЭто повторная сдача. В прошлый раз вернули:\n${item.lastReturned.map(title => `- ${title}`).join('\n')}\nСначала проверь, что это исправлено.\n`
+    const repeated = repeat
+      ? `\nЭто повторная сдача. Остальное ты уже проверил в прошлом круге и не возвращал: не перепроверяй это. Проверь
+только, что исправлено возвращённое, по новым коммитам из сводки, и нет ли в них явных поломок:
+${returned.map(subtask => `- ${subtask.title}`).join('\n')}\n`
+      : item.lastReturned.length > 0
+        ? `\nЗадачу возвращал техревьюер:\n${item.lastReturned.map(title => `- ${title}`).join('\n')}\n`
         : '';
+    const digest =
+      input.digest.length > 0
+        ? input.digest.map(entry => this.digestText(entry)).join('\n\n')
+        : '(новых коммитов нет)';
     const findings =
       input.findings.length > 0
         ? `\nТехревьюер исчерпал круги возвратов, но замечания остались. Реши по каждому: важное для пользователя —
@@ -264,12 +298,15 @@ ${input.findings.map(finding => `- (${SEVERITY_LABELS[finding.severity]}) ${find
 
 ${requirements}
 
-Сделанные подзадачи с заметками агента:
+${repeat ? 'Подзадачи, сделанные после возврата' : 'Сделанные подзадачи'} с заметками агента:
 ${done || '(нет заметок)'}
 
 Репозитории:
 ${input.repos}
-${bases.length > 0 ? `\nКод задачи — \`git diff <база>..HEAD\` в каждом репозитории, базы: ${bases.map(([repo, sha]) => `${repo} ${sha.slice(0, 10)}`).join(', ')}.\n` : ''}
+
+Сводка кода ${repeat ? 'после твоего прошлого решения' : 'задачи'} (коммиты и изменённые файлы, +добавлено −удалено строк):
+${digest}
+${bases.length > 0 ? `\nВесь код задачи — \`git diff <база>..HEAD\`, базы: ${bases.map(([repo, sha]) => `${repo} ${sha.slice(0, 10)}`).join(', ')}.\n` : ''}
 Слои «готово»:
 ${workflow.layers.map(layer => `- ${layer}`).join('\n')}
 
@@ -283,8 +320,10 @@ ${input.goals || 'production-уровень'}
 ${criteria ? `\nЭталон и критерии приёмки от человека (важнее остального):\n${criteria}\n` : ''}${repeated}${findings}
 Как принимать:
 1. ${workflow.acceptance.techReview.enabled ? 'Технику кода уже проверил ревьюер: не повторяй ревью, смотри, что задача делает для пользователя.' : 'Отдельного техревью нет: попутно отмечай явные дефекты логики и надёжности, но главное — что задача делает для пользователя.'}
-2. Пройди ${item.requirements.length > 0 ? 'требования по номерам' : 'слои'}: найди каждое в коде (поиском по диффу), убедись, что
-   слои связаны — данные доходят до интерфейса, действия интерфейса доходят до логики, нет заглушек и «пока нет».
+2. Начинай со сводки и заметок: по ним найди, где сделано каждое ${repeat ? 'возвращённое' : item.requirements.length > 0 ? 'требование' : 'применимый слой'}.
+   Открывай только эти места кусками (\`git diff <от>..HEAD -- <файл>\`, grep, sed -n), не исследуй проект и не
+   читай файлы целиком. Убедись, что слои связаны — данные доходят до интерфейса, действия интерфейса доходят до
+   логики, нет заглушек и «пока нет».
 3. ${input.browser ? 'Протыкай задачу в браузере (Claude in Chrome), если у неё есть интерфейс: основной сценарий, пустые и ошибочные состояния. Если браузер недоступен, проверь по коду и запиши это в checked.' : 'Браузера в этой сессии нет: интерфейс проверь по коду — окна, кнопки, состояния и их связь с данными.'}
 4. Не требуй того, чего нет в требованиях, слоях и критериях; не придирайся к стилю. Каждое недостающее — конкретное
    законченное изменение на одну сессию агента${item.requirements.length > 0 ? ', с номером требования в названии' : ''}.
@@ -293,6 +332,20 @@ ${criteria ? `\nЭталон и критерии приёмки от челов�
 {"accepted":false,"checked":"что и как проверил: требования, слои, аспекты","missing":[{"title":"Чего не хватает, коротко","details":"Где и что сделать, файлы"}]}
 accepted: true — только если задача готова целиком; тогда missing пустой.
 `;
+  }
+
+  private digestText(entry: RepoDigest): string {
+    const commits = entry.commits.slice(-DIGEST_COMMITS);
+    const files = [...entry.files]
+      .sort((a, b) => b.added + b.removed - (a.added + a.removed))
+      .slice(0, DIGEST_FILES);
+    const more = (total: number, shown: number): string =>
+      total > shown ? `\n  … и ещё ${total - shown}` : '';
+    return `${entry.repo} (от ${entry.from.slice(0, 10)}):
+Коммиты:
+${commits.map(commit => `  ${commit.sha.slice(0, 10)} ${commit.subject}`).join('\n')}${more(entry.commits.length, commits.length)}
+Файлы:
+${files.map(file => `  ${file.path} +${file.added} −${file.removed}`).join('\n')}${more(entry.files.length, files.length)}`;
   }
 
   private findingGap(finding: ReviewFinding): AcceptanceGap {

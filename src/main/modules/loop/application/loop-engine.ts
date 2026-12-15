@@ -387,7 +387,7 @@ export class LoopEngine {
       );
       return;
     }
-    if (!project.config.loop.newBranchPerRun) {
+    if (project.config.loop.branchMode !== 'run') {
       const first = repos[0];
       const branch = first ? await this.deps.git.currentBranch(first.dir) : null;
       this.run.onBranch(branch);
@@ -423,8 +423,8 @@ export class LoopEngine {
     item: BacklogItemRecord,
   ): Promise<BacklogItemRecord> {
     const { project } = context;
+    if (project.config.loop.branchMode !== 'task') return item;
     const git = project.config.loop.git;
-    if (!git.taskBranches) return item;
     const repos = project.config.repos.map(repo => ({ repo, dir: project.repoDir(repo) }));
     const dirs = repos.map(({ dir }) => dir);
     const branch =

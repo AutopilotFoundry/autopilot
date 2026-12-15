@@ -9,6 +9,7 @@ import type {
   ModelProfiles,
   ProjectConfig,
   ReviewSeverity,
+  TagModel,
 } from '@shared/project-config';
 import type { TaskDraft } from '@shared/tasks';
 
@@ -56,9 +57,10 @@ export class CodeReviewPolicy {
     return settings.enabled && this.iterationsSinceReview(recent) >= settings.everyIterations;
   }
 
-  // Очередь сессии ревью: каждый агент с моделью ревью на всех профилях
-  public reviewers(config: ProjectConfig): AgentSetup[] {
-    return reviewerQueue(config).map(({ setup, model, effort }) => {
+  // Очередь сессии ревью: каждый агент с моделью ревью на всех профилях. models — модели роли (по умолчанию «Ревью
+  // кода»; у техревью задачи свои)
+  public reviewers(config: ProjectConfig, models: TagModel[] = config.review.models): AgentSetup[] {
+    return reviewerQueue(config, models).map(({ setup, model, effort }) => {
       const profile = { model, effort };
       const models: ModelProfiles = {
         task: profile,

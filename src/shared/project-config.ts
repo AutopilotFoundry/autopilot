@@ -188,21 +188,23 @@ export const acceptancePmSchema = z
   })
   .default({ enabled: true, models: [], maxReturns: 2 });
 export type AcceptancePmSettings = z.infer<typeof acceptancePmSchema>;
-// Техническое ревью сданной возможности: ревьюер «Ревью кода» смотрит только её коммиты, а в повторном круге —
-// коммиты после прошлого круга. Свой счётчик возвратов: технические доработки не съедают круги продакт-менеджера
+// Техническое ревью сданной возможности: ревьюер смотрит только её коммиты, а в повторном круге — коммиты после
+// прошлого круга. models — его модель у агентов очереди; агент без записи берёт модель «Ревью кода», без неё —
+// профиль «Планирование». Свой счётчик возвратов: технические доработки не съедают круги продакт-менеджера
 export const acceptanceTechReviewSchema = z
   .object({
     enabled: z.boolean(),
+    models: z.array(tagModelSchema).max(20).default([]),
     maxReturns: z.number().int().min(0).max(10),
   })
-  .default({ enabled: true, maxReturns: 2 });
+  .default({ enabled: true, models: [], maxReturns: 2 });
 export type AcceptanceTechReviewSettings = z.infer<typeof acceptanceTechReviewSchema>;
 export const DEFAULT_ACCEPTANCE = {
   enabled: true,
   aspects: DEFAULT_ACCEPTANCE_ASPECTS,
   criteria: '',
   pm: { enabled: true, models: [], maxReturns: 2 },
-  techReview: { enabled: true, maxReturns: 2 },
+  techReview: { enabled: true, models: [], maxReturns: 2 },
 };
 const DEFAULT_WORKFLOW_VALUE = {
   delivery: 'iterative' as const,
@@ -279,41 +281,55 @@ export type BacklogReviewSettings = z.infer<typeof backlogReviewSchema>;
 // Префикс веток запуска, пока проект не задал свой
 export const BRANCH_PREFIX = 'autopilot';
 
-// Ветки задач и коммиты агента
+// Куда коммитит цикл: current — в текущие ветки репозиториев; run — в новую ветку запуска с префиксом (тихий режим,
+// основные ветки не тронуты); task — каждая задача бэклога в своей ветке по шаблону, имя по смыслу задачи
+export const BRANCH_MODES = ['current', 'run', 'task'] as const;
+export type BranchMode = (typeof BRANCH_MODES)[number];
 export const TASK_BRANCH_BASES = ['stack', 'start'] as const;
 export type TaskBranchBase = (typeof TASK_BRANCH_BASES)[number];
 export const TASK_BRANCH_PATTERN = '{type}/{slug}';
+// Пожелания к коммитам нового проекта: Conventional Commits. Человек правит их под свой проект или стирает
+export const DEFAULT_COMMIT_RULES = `Conventional Commits: type(scope): описание; type — feat, fix, refactor, perf, docs, test или chore, scope — затронутая часть проекта.
+Маленькие самостоятельные коммиты, по одному логическому изменению, описание коротко и по делу.`;
 
+const gitSettingsObject = z.object({
+  // Шаблон ветки задачи: {type} — вид изменения (feat, fix, refactor…), {slug} — короткое имя задачи латиницей
+  taskBranchPattern: z
+    .string()
+    .trim()
+    .regex(/^[\w./{}-]+$/)
+    .refine(pattern => pattern.includes('{slug}'), 'В шаблоне нужен {slug}'),
+  // stack — ветка задачи от ветки прошлой задачи (видит её код); start — от ветки, где начался запуск
+  taskBranchBase: z.enum(TASK_BRANCH_BASES),
+  // Пожелания человека к коммитам и веткам своими словами, попадают в промпт каждой сессии, которая коммитит
+  commitRules: z.string().max(4000),
+});
+const DEFAULT_GIT_VALUE = {
+  taskBranchPattern: TASK_BRANCH_PATTERN,
+  taskBranchBase: 'stack' as const,
+  commitRules: DEFAULT_COMMIT_RULES,
+};
+// Прежний переключатель Conventional Commits становится текстом пожеланий: включённый без своих пожеланий — правила
+// по умолчанию, выключенный — только свои пожелания
 export const gitSettingsSchema = z
-  .object({
-    // Своя ветка на каждую задачу бэклога по шаблону; ветку создаёт и переключает цикл, не агент
-    taskBranches: z.boolean(),
-    // {type} — вид изменения по Conventional Commits (feat, fix, refactor…), {slug} — короткое имя задачи латиницей
-    taskBranchPattern: z
-      .string()
-      .trim()
-      .regex(/^[\w./{}-]+$/)
-      .refine(pattern => pattern.includes('{slug}'), 'В шаблоне нужен {slug}'),
-    // stack — ветка задачи от ветки прошлой задачи (видит её код); start — от ветки, где начался запуск
-    taskBranchBase: z.enum(TASK_BRANCH_BASES),
-    // Коммиты по Conventional Commits: type(scope): описание, маленькими самостоятельными шагами
-    conventionalCommits: z.boolean(),
-    // Пожелания человека к коммитам и веткам своими словами, попадают в промпт каждой сессии, которая коммитит
-    commitRules: z.string().max(4000),
-  })
-  .default({
-    taskBranches: false,
-    taskBranchPattern: TASK_BRANCH_PATTERN,
-    taskBranchBase: 'stack',
-    conventionalCommits: true,
-    commitRules: '',
-  });
+  .preprocess(value => {
+    if (typeof value !== 'object' || value === null || !('conventionalCommits' in value))
+      return value;
+    const { conventionalCommits, ...rest } = value;
+    const rules =
+      'commitRules' in rest && typeof rest.commitRules === 'string' ? rest.commitRules : '';
+    return {
+      ...rest,
+      commitRules: conventionalCommits === false || rules.trim() ? rules : DEFAULT_COMMIT_RULES,
+    };
+  }, gitSettingsObject)
+  .default(() => ({ ...DEFAULT_GIT_VALUE }));
 export type GitSettings = z.infer<typeof gitSettingsSchema>;
 
 export const LIMIT_RETURN_MODES = ['probe', 'stay'] as const;
 export type LimitReturnMode = (typeof LIMIT_RETURN_MODES)[number];
 
-export const loopSettingsSchema = z.object({
+const loopSettingsObject = z.object({
   iterationTimeoutMin: z
     .number()
     .int()
@@ -338,7 +354,7 @@ export const loopSettingsSchema = z.object({
     .min(1)
     .regex(/^[\w./-]+$/)
     .default(BRANCH_PREFIX),
-  newBranchPerRun: z.boolean(),
+  branchMode: z.enum(BRANCH_MODES),
   preventSleep: z.boolean(),
   autoCompactTokens: z.number().int().min(20_000).max(1_000_000),
   // Лимиты одного запуска: дойдя до них, цикл останавливается сам. 0 — без лимита.
@@ -398,6 +414,20 @@ export const loopSettingsSchema = z.object({
     )
     .default([]),
 });
+// Прежние настройки веток (новая ветка на запуск и ветки задач отдельными переключателями) читаются одним режимом
+export const loopSettingsSchema = z.preprocess(value => {
+  if (typeof value !== 'object' || value === null || 'branchMode' in value) return value;
+  const newBranchPerRun = 'newBranchPerRun' in value ? value.newBranchPerRun : true;
+  const git = 'git' in value ? value.git : null;
+  const taskBranches =
+    typeof git === 'object' && git !== null && 'taskBranches' in git && git.taskBranches === true;
+  const branchMode: BranchMode = taskBranches
+    ? 'task'
+    : newBranchPerRun === false
+      ? 'current'
+      : 'run';
+  return { ...value, branchMode };
+}, loopSettingsObject);
 
 // Шаблон запрещённой команды: проверка общая для схемы и формы настроек
 export function isValidPattern(pattern: string): boolean {
@@ -646,6 +676,15 @@ export const codeReviewSchema = z
   }, codeReviewObject)
   .default(() => ({ ...DEFAULT_CODE_REVIEW }));
 
+// Модели техревью задачи: свои записи, а у агентов без них — модели «Ревью кода»
+export function techReviewModels(config: ProjectConfig): TagModel[] {
+  const own = config.workflow.acceptance.techReview.models;
+  return [
+    ...own,
+    ...config.review.models.filter(item => !own.some(entry => entry.agent === item.agent)),
+  ];
+}
+
 export interface ReviewerSetup {
   setup: AgentSetup;
   model: string;
@@ -737,7 +776,7 @@ export const DEFAULT_LOOP_SETTINGS: LoopSettings = {
   failPauseSec: 60,
   limitProbeMin: 30,
   branchPrefix: BRANCH_PREFIX,
-  newBranchPerRun: true,
+  branchMode: 'run',
   preventSleep: true,
   autoCompactTokens: 200_000,
   maxIterationsPerRun: 0,
@@ -760,13 +799,7 @@ export const DEFAULT_LOOP_SETTINGS: LoopSettings = {
   pushBranch: false,
   agentPush: false,
   agentMerge: false,
-  git: {
-    taskBranches: false,
-    taskBranchPattern: TASK_BRANCH_PATTERN,
-    taskBranchBase: 'stack',
-    conventionalCommits: true,
-    commitRules: '',
-  },
+  git: DEFAULT_GIT_VALUE,
   silenceAlertMin: 15,
   bannedCommands: [],
 };

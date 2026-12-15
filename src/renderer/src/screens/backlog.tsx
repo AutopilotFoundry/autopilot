@@ -1,3 +1,4 @@
+import * as Dialog from '@radix-ui/react-dialog';
 import { useParams } from '@tanstack/react-router';
 import {
   ArrowDown,
@@ -6,13 +7,13 @@ import {
   Check,
   ClipboardList,
   GripVertical,
-  Pencil,
   Plus,
   RotateCcw,
   Trash2,
   Undo2,
+  X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { attachmentRef } from '@shared/loop';
@@ -33,6 +34,7 @@ import {
   stripAttachments,
   useAttachments,
 } from '../components/attachments';
+import { ConfirmDialog } from '../components/confirm';
 import { LoadMore, useRevealed } from '../components/infinite-list';
 import { Pagination } from '../components/pagination';
 import { Banner, Button, IconButton, Input, Textarea } from '../components/ui';
@@ -97,7 +99,10 @@ function OpenTasks({ projectId }: { projectId: string }) {
   const move = useAction('backlog.move', invalidate);
   const [adding, setAdding] = useState(false);
   const [pasting, setPasting] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
   const items = backlog.data ?? [];
+  // Задача в окне берётся из живого списка: правки агента и цикла видны сразу; ушедшая из открытых закрывает окно
+  const opened = items.find(item => item.id === openId) ?? null;
   const revealed = useRevealed(items, projectId);
   const tags = (project.data?.config?.tagRules ?? []).map(rule => rule.tag);
   const error = add.error ?? move.error;
@@ -144,12 +149,11 @@ function OpenTasks({ projectId }: { projectId: string }) {
         {revealed.visible.map((item, index) => (
           <ItemRow
             key={item.id}
-            projectId={projectId}
             item={item}
             index={index}
             last={index === items.length - 1}
-            tags={tags}
             busy={move.isPending}
+            onOpen={() => setOpenId(item.id)}
             onMove={target => move.mutate({ itemId: item.id, index: target })}
             onDrop={dragged => {
               if (dragged !== item.id) move.mutate({ itemId: dragged, index });
@@ -158,61 +162,42 @@ function OpenTasks({ projectId }: { projectId: string }) {
         ))}
       </ol>
       <LoadMore hasMore={revealed.hasMore} onMore={revealed.more} />
+      {opened ? (
+        <TaskDialog
+          key={opened.id}
+          projectId={projectId}
+          item={opened}
+          current={items[0]?.id === opened.id}
+          tags={tags}
+          onClose={() => setOpenId(null)}
+        />
+      ) : null}
     </div>
   );
 }
 
+// Строка задачи в списке: коротко, по щелчку задача открывается в окне. Порядок — перетаскиванием или стрелками
 function ItemRow({
-  projectId,
   item,
   index,
   last,
-  tags,
   busy,
+  onOpen,
   onMove,
   onDrop,
 }: {
-  projectId: string;
   item: BacklogItemRecord;
   index: number;
   last: boolean;
-  tags: string[];
   busy: boolean;
+  onOpen: () => void;
   onMove: (index: number) => void;
   onDrop: (draggedId: string) => void;
 }) {
-  const invalidate = (): readonly (readonly unknown[])[] => [keys.backlog(projectId)];
-  const update = useAction('backlog.update', invalidate);
-  const remove = useAction('backlog.remove', invalidate);
-  const block = useAction('backlog.block', invalidate);
-  const resetSpec = useAction('backlog.resetSpec', invalidate);
-  const addSubtasks = useAction('backlog.addSubtasks', invalidate);
-  const [expanded, setExpanded] = useState(index === 0);
-  const [editing, setEditing] = useState(false);
-  const [addingSubtask, setAddingSubtask] = useState(false);
   const [dropTarget, setDropTarget] = useState(false);
-  const pending =
-    busy || update.isPending || remove.isPending || block.isPending || resetSpec.isPending;
-  const error = update.error ?? remove.error ?? block.error ?? resetSpec.error ?? addSubtasks.error;
-  const done = item.subtasks.filter(subtask => subtask.status === 'done').length;
-  if (editing)
-    return (
-      <li>
-        <TaskForm
-          projectId={projectId}
-          initial={item}
-          tags={tags}
-          busy={update.isPending}
-          onCancel={() => setEditing(false)}
-          onSubmit={draft =>
-            update.mutate({ itemId: item.id, ...draft }, { onSuccess: () => setEditing(false) })
-          }
-        />
-      </li>
-    );
   return (
     <li
-      draggable={!pending}
+      draggable={!busy}
       onDragStart={event => {
         event.dataTransfer.effectAllowed = 'move';
         event.dataTransfer.setData(DRAG_TYPE, item.id);
@@ -229,57 +214,144 @@ function ItemRow({
         const dragged = event.dataTransfer.getData(DRAG_TYPE);
         if (dragged) onDrop(dragged);
       }}
-      className={`group rounded-lg border bg-raised shadow-card transition-colors ${index === 0 ? 'border-ink/50 ring-1 ring-ink/20' : 'border-line'} ${dropTarget ? 'border-t-2 border-t-ink' : ''}`}>
+      className={`group rounded-lg border bg-raised shadow-card transition-colors hover:border-line-strong ${index === 0 ? 'border-ink/50 ring-1 ring-ink/20' : 'border-line'} ${dropTarget ? 'border-t-2 border-t-ink' : ''}`}>
       <div className="flex items-start gap-3 px-4 py-3">
         <GripVertical
           className="mt-0.5 size-4 shrink-0 cursor-grab text-text-3 opacity-0 transition-opacity group-hover:opacity-100 active:cursor-grabbing"
           aria-hidden
         />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {index === 0 ? <Badge tone="ink">в работе</Badge> : null}
-            {item.subtasks.length > 0 ? (
-              <Badge tone="plain">
-                подзадач {done}/{item.subtasks.length}
-              </Badge>
-            ) : null}
-            {item.requirements.length > 0 ? (
-              <Badge tone="plain">требований {item.requirements.length}</Badge>
-            ) : null}
-            {item.reviewReturns + item.pmReturns > 0 ? (
-              <Badge tone="warn">
-                возвратов: техревью {item.reviewReturns}, ПМ {item.pmReturns}
-              </Badge>
-            ) : null}
-            {item.tags.map(tag => (
-              <span
-                key={tag}
-                className="rounded border border-line bg-sunken px-1.5 py-0.5 font-mono text-[11px] text-text-2">
-                {tag}
-              </span>
-            ))}
+        <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left">
+          <ItemBadges item={item} current={index === 0} />
+          <span className="mt-1 block text-[13.5px] leading-relaxed">{item.title}</span>
+        </button>
+        <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100">
+          <IconButton
+            icon={ArrowUp}
+            label="Выше"
+            disabled={index === 0 || busy}
+            onClick={() => onMove(index - 1)}
+          />
+          <IconButton
+            icon={ArrowDown}
+            label="Ниже"
+            disabled={last || busy}
+            onClick={() => onMove(index + 1)}
+          />
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function ItemBadges({ item, current }: { item: BacklogItemRecord; current: boolean }) {
+  const done = item.subtasks.filter(subtask => subtask.status === 'done').length;
+  return (
+    <span className="flex flex-wrap items-center gap-1.5">
+      {current ? <Badge tone="ink">в работе</Badge> : null}
+      {item.subtasks.length > 0 ? (
+        <Badge tone="plain">
+          подзадач {done}/{item.subtasks.length}
+        </Badge>
+      ) : null}
+      {item.requirements.length > 0 ? (
+        <Badge tone="plain">требований {item.requirements.length}</Badge>
+      ) : null}
+      {item.reviewReturns + item.pmReturns > 0 ? (
+        <Badge tone="warn">
+          возвратов: техревью {item.reviewReturns}, ПМ {item.pmReturns}
+        </Badge>
+      ) : null}
+      {item.branch ? <Badge tone="plain">{item.branch}</Badge> : null}
+      {item.tags.map(tag => (
+        <span
+          key={tag}
+          className="rounded border border-line bg-sunken px-1.5 py-0.5 font-mono text-[11px] text-text-2">
+          {tag}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+// Задача в окне: текст и метки правятся на месте, ниже — требования и подзадачи, внизу — действия. Несохранённые
+// правки (текст задачи или новая подзадача) не теряются молча: закрытие спрашивает подтверждение
+function TaskDialog({
+  projectId,
+  item,
+  current,
+  tags,
+  onClose,
+}: {
+  projectId: string;
+  item: BacklogItemRecord;
+  current: boolean;
+  tags: string[];
+  onClose: () => void;
+}) {
+  const invalidate = (): readonly (readonly unknown[])[] => [keys.backlog(projectId)];
+  const update = useAction('backlog.update', invalidate);
+  const remove = useAction('backlog.remove', invalidate);
+  const block = useAction('backlog.block', invalidate);
+  const resetSpec = useAction('backlog.resetSpec', invalidate);
+  const addSubtasks = useAction('backlog.addSubtasks', invalidate);
+  const [formDirty, setFormDirty] = useState(false);
+  const [subtaskDirty, setSubtaskDirty] = useState(false);
+  const [addingSubtask, setAddingSubtask] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
+  // Сохранённый текст перерисовывает форму с новыми исходными значениями
+  const [formKey, setFormKey] = useState(0);
+  const dirty = formDirty || (addingSubtask && subtaskDirty);
+  const pending = update.isPending || remove.isPending || block.isPending || resetSpec.isPending;
+  const error = update.error ?? remove.error ?? block.error ?? resetSpec.error ?? addSubtasks.error;
+  const requestClose = (): void => {
+    if (dirty) setConfirmClose(true);
+    else onClose();
+  };
+  return (
+    <Dialog.Root open onOpenChange={open => (open ? undefined : requestClose())}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40 data-[state=open]:animate-[fade_150ms_ease-out]" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          className="fixed top-1/2 left-1/2 z-40 flex max-h-[calc(100vh-48px)] w-[min(760px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-line bg-raised shadow-pop focus:outline-none">
+          <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+            <div className="min-w-0">
+              <ItemBadges item={item} current={current} />
+              <Dialog.Title className="mt-1.5 text-[16px] leading-snug font-semibold">
+                {item.title}
+              </Dialog.Title>
+            </div>
+            <IconButton icon={X} label="Закрыть" onClick={requestClose} />
           </div>
-          <button
-            type="button"
-            onClick={() => setExpanded(value => !value)}
-            aria-expanded={expanded}
-            className="mt-1 block w-full text-left text-[13.5px] leading-relaxed">
-            {item.title}
-          </button>
-          {expanded ? (
+          <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-4">
+            <TaskForm
+              key={formKey}
+              projectId={projectId}
+              initial={item}
+              tags={tags}
+              busy={update.isPending}
+              embedded
+              onDirtyChange={setFormDirty}
+              onCancel={() => setFormKey(value => value + 1)}
+              onSubmit={draft =>
+                update.mutate(
+                  { itemId: item.id, ...draft },
+                  { onSuccess: () => setFormKey(value => value + 1) },
+                )
+              }
+            />
             <ItemDetails
               projectId={projectId}
               item={item}
               onAddSubtask={() => setAddingSubtask(true)}
             />
-          ) : null}
-          {expanded && addingSubtask ? (
-            <div className="mt-3">
+            {addingSubtask ? (
               <TaskForm
                 projectId={projectId}
                 tags={tags}
                 busy={addSubtasks.isPending}
                 subtask
+                onDirtyChange={setSubtaskDirty}
                 onCancel={() => setAddingSubtask(false)}
                 onSubmit={draft =>
                   addSubtasks.mutate(
@@ -288,53 +360,55 @@ function ItemRow({
                   )
                 }
               />
+            ) : null}
+            {error ? <p className="text-[12.5px] text-fail">{errorText(error)}</p> : null}
+          </div>
+          <div className="flex flex-wrap justify-between gap-2 border-t border-line px-5 py-3">
+            <div className="flex flex-wrap gap-2">
+              {item.specced ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={Undo2}
+                  disabled={pending}
+                  onClick={() => resetSpec.mutate({ itemId: item.id })}>
+                  Сбросить требования
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={Ban}
+                disabled={pending}
+                onClick={() =>
+                  block.mutate({ itemId: item.id, reason: 'заблокировано человеком' })
+                }>
+                Заблокировать
+              </Button>
             </div>
-          ) : null}
-          {error ? <p className="mt-2 text-[12.5px] text-fail">{errorText(error)}</p> : null}
-        </div>
-        <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100">
-          <IconButton
-            icon={ArrowUp}
-            label="Выше"
-            disabled={index === 0 || pending}
-            onClick={() => onMove(index - 1)}
-          />
-          <IconButton
-            icon={ArrowDown}
-            label="Ниже"
-            disabled={last || pending}
-            onClick={() => onMove(index + 1)}
-          />
-          <IconButton
-            icon={Pencil}
-            label="Изменить"
-            disabled={pending}
-            onClick={() => setEditing(true)}
-          />
-          {item.specced ? (
-            <IconButton
-              icon={Undo2}
-              label="Сбросить требования: продакт-менеджер напишет их заново"
+            <Button
+              size="sm"
+              variant="danger"
+              icon={Trash2}
               disabled={pending}
-              onClick={() => resetSpec.mutate({ itemId: item.id })}
-            />
-          ) : null}
-          <IconButton
-            icon={Ban}
-            label="Заблокировать"
-            disabled={pending}
-            onClick={() => block.mutate({ itemId: item.id, reason: 'заблокировано человеком' })}
-          />
-          <IconButton
-            icon={Trash2}
-            label="Удалить"
-            disabled={pending}
-            className="hover:text-fail"
-            onClick={() => remove.mutate({ itemId: item.id })}
-          />
-        </div>
-      </div>
-    </li>
+              onClick={() => remove.mutate({ itemId: item.id })}>
+              Удалить задачу
+            </Button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+      <ConfirmDialog
+        open={confirmClose}
+        onOpenChange={setConfirmClose}
+        title="Закрыть без сохранения?"
+        confirmLabel="Закрыть"
+        onConfirm={() => {
+          setConfirmClose(false);
+          onClose();
+        }}>
+        Изменения в задаче не сохранены и пропадут.
+      </ConfirmDialog>
+    </Dialog.Root>
   );
 }
 
@@ -350,7 +424,7 @@ function ItemDetails({
   const body = stripAttachments(item.body);
   const files = attachmentsIn(item.body);
   return (
-    <div className="mt-2 flex flex-col gap-3 text-[13px] leading-relaxed text-text-2">
+    <div className="flex flex-col gap-3 text-[13px] leading-relaxed text-text-2">
       {body ? <p className="whitespace-pre-wrap">{body}</p> : null}
       {files.length > 0 ? (
         <div className="flex flex-wrap gap-1.5">
@@ -583,6 +657,8 @@ function TaskForm({
   tags,
   busy,
   subtask = false,
+  embedded = false,
+  onDirtyChange,
   onCancel,
   onSubmit,
 }: {
@@ -591,6 +667,10 @@ function TaskForm({
   tags: string[];
   busy: boolean;
   subtask?: boolean;
+  // Форма внутри окна задачи: без своей рамки, «Отмена» возвращает сохранённый текст
+  embedded?: boolean;
+  // Отличается ли форма от исходного: окно задачи спрашивает подтверждение перед закрытием
+  onDirtyChange?: (dirty: boolean) => void;
   onCancel: () => void;
   onSubmit: (draft: TaskDraft, place: TaskPlace) => void;
 }) {
@@ -604,6 +684,15 @@ function TaskForm({
   const [selected, setSelected] = useState<string[]>(initial?.tags ?? []);
   const allTags = [...new Set([...tags, ...selected])];
   const valid = title.trim().length > 0 && !title.includes('\n') && !attachments.uploading;
+  const initialFiles = attachmentsIn(initial?.body ?? '').map(file => file.file);
+  const dirty =
+    title !== (initial?.title ?? '') ||
+    body !== stripAttachments(initial?.body ?? '') ||
+    selected.join('\n') !== (initial?.tags ?? []).join('\n') ||
+    attachments.items.map(file => file.file).join('\n') !== initialFiles.join('\n');
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
   const submit = (place: TaskPlace): void => {
     if (!valid) return;
     onSubmit(
@@ -617,13 +706,17 @@ function TaskForm({
   };
   return (
     <form
-      className="flex flex-col gap-3 rounded-lg border border-ink/40 bg-raised p-4 shadow-card"
+      className={
+        embedded
+          ? 'flex flex-col gap-3'
+          : 'flex flex-col gap-3 rounded-lg border border-ink/40 bg-raised p-4 shadow-card'
+      }
       onSubmit={event => {
         event.preventDefault();
         submit('bottom');
       }}>
       <Input
-        autoFocus
+        autoFocus={!embedded}
         value={title}
         onChange={event => setTitle(event.target.value)}
         placeholder={
@@ -664,10 +757,12 @@ function TaskForm({
         </div>
       ) : null}
       <div className="flex justify-end gap-2">
-        <Button variant="ghost" onClick={onCancel}>
-          Отмена
-        </Button>
-        {initial || subtask ? (
+        {embedded && !dirty ? null : (
+          <Button variant="ghost" onClick={onCancel}>
+            Отмена
+          </Button>
+        )}
+        {embedded && !dirty ? null : initial || subtask ? (
           <Button variant="primary" type="submit" busy={busy} disabled={!valid}>
             {initial ? 'Сохранить' : 'Добавить'}
           </Button>

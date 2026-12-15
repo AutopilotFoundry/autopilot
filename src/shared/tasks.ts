@@ -51,9 +51,10 @@ export interface BacklogItemRecord {
   reviewReturns: number;
   pmReturns: number;
   lastReturned: string[];
-  // Коммиты, с которых началась задача, и до которых её уже смотрел техревьюер, по именам репозиториев
+  // Коммиты, с которых началась задача, до которых её уже смотрел техревьюер и продакт-менеджер, по репозиториям
   bases: Record<string, string>;
   reviewed: Record<string, string>;
+  accepted: Record<string, string>;
   createdAt: string;
   finishedAt: string | null;
   subtasks: SubtaskRecord[];

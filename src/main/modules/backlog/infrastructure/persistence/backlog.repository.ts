@@ -170,6 +170,7 @@ export class BacklogRepository implements BacklogRepositoryPort {
           lastReturned: '[]',
           bases: '{}',
           reviewed: '{}',
+          accepted: '{}',
           createdAt: now,
           finishedAt: status === 'open' ? null : now,
           createdBy: null,
@@ -225,6 +226,7 @@ export class BacklogRepository implements BacklogRepositoryPort {
           lastReturned: '[]',
           bases: '{}',
           reviewed: '{}',
+          accepted: '{}',
           createdAt: now,
           finishedAt: null,
           createdBy,
@@ -255,6 +257,7 @@ export class BacklogRepository implements BacklogRepositoryPort {
         : {}),
       ...(patch.bases !== undefined ? { bases: JSON.stringify(patch.bases) } : {}),
       ...(patch.reviewed !== undefined ? { reviewed: JSON.stringify(patch.reviewed) } : {}),
+      ...(patch.accepted !== undefined ? { accepted: JSON.stringify(patch.accepted) } : {}),
     };
     if (Object.keys(row).length === 0) return;
     await this.items.update({ id: itemId }, row);

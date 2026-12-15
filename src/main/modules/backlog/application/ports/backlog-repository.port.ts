@@ -24,6 +24,7 @@ export type ItemPatch = Partial<
     | 'lastReturned'
     | 'bases'
     | 'reviewed'
+    | 'accepted'
   >
 >;
 export type SubtaskPatch = Partial<Pick<SubtaskRecord, 'title' | 'body' | 'tags'>>;

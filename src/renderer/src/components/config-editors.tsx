@@ -6,6 +6,7 @@ import {
   AGENT_PROVIDERS,
   agentChain,
   agentKey,
+  DEFAULT_COMMIT_RULES,
   EFFORTS,
   isValidPattern,
   LIMIT_RETURN_MODES,
@@ -24,6 +25,7 @@ import type {
   AgentProvider,
   AgentSetup,
   BacklogReviewSettings,
+  BranchMode,
   Check,
   CheckKind,
   CodeReviewSettings,
@@ -40,6 +42,7 @@ import type {
   Subagent,
   TagModel,
   TagRule,
+  TaskBranchBase,
   TaskFocusKind,
 } from '@shared/project-config';
 
@@ -48,7 +51,7 @@ import { useEnvironment, useSettings } from '../lib/queries';
 import { useDebounced } from '../lib/use-debounced';
 
 import { AiFieldButton } from './ai-assist';
-import { Button, Field, IconButton, Input, Select, Switch, Textarea } from './ui';
+import { Button, ChoiceCards, Field, IconButton, Input, Select, Switch, Textarea } from './ui';
 
 type Patch = (change: (config: ProjectConfig) => ProjectConfig) => void;
 
@@ -1628,73 +1631,97 @@ export function DocsEditor({ config, patch }: { config: ProjectConfig; patch: Pa
   );
 }
 
-const BRANCH_PREFIX_PATTERN = /^[\w./-]+$/;
-const BRANCH_PREFIX_SUGGESTIONS = ['night', 'autopilot', 'agent', 'auto/loop'];
+const BRANCH_MODE_OPTIONS: { value: BranchMode; title: string; about: string }[] = [
+  {
+    value: 'current',
+    title: 'В текущие ветки',
+    about: 'Цикл коммитит туда, где стоят репозитории в момент запуска',
+  },
+  {
+    value: 'run',
+    title: 'Ветка на запуск',
+    about: 'Тихий режим: новая ветка с префиксом и датой, основные ветки не тронуты',
+  },
+  {
+    value: 'task',
+    title: 'Ветка на задачу',
+    about: 'Каждая задача бэклога в своей ветке с именем по смыслу: feat/…, fix/…',
+  },
+];
+const TASK_BRANCH_PATTERN_SUGGESTIONS = [TASK_BRANCH_PATTERN, 'feature/{slug}', 'autopilot/{slug}'];
+const SUGGESTION_CLASS =
+  'rounded border border-line px-2 py-0.5 font-mono text-[12px] text-text-2 hover:border-line-strong hover:text-text';
 
-// Ветка запуска: префикс, пример полного имени и выбор между новой веткой и текущими
+// Ветки, коммиты, пуш и слияние: куда коммитит цикл (один режим), пожелания к коммитам и что можно агенту
 export function BranchEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
   const id = useId();
   const set = <K extends keyof LoopSettings>(key: K, value: LoopSettings[K]): void =>
     patch(current => ({ ...current, loop: { ...current.loop, [key]: value } }));
-  const prefix = config.loop.branchPrefix;
-  const valid =
-    BRANCH_PREFIX_PATTERN.test(prefix) && !prefix.endsWith('/') && !prefix.startsWith('/');
-  const now = new Date();
-  const pad = (value: number): string => String(value).padStart(2, '0');
-  const example = `${prefix || '…'}/${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+  const setGit = <K extends keyof GitSettings>(key: K, value: GitSettings[K]): void =>
+    patch(current => ({
+      ...current,
+      loop: { ...current.loop, git: { ...current.loop.git, [key]: value } },
+    }));
+  const { branchMode, git } = config.loop;
   return (
-    <div className="flex flex-col gap-4">
-      <Switch
-        id={`${id}-newbranch`}
-        checked={config.loop.newBranchPerRun}
-        onChange={value => set('newBranchPerRun', value)}
-        label="Новая ветка на каждый запуск"
-        description="Иначе цикл коммитит в текущие ветки репозиториев"
-      />
-      {config.loop.newBranchPerRun ? (
+    <div className="flex flex-col gap-6">
+      <section className="flex flex-col gap-4">
+        <h3 className="text-[13.5px] font-semibold">Куда коммитит цикл</h3>
+        <ChoiceCards
+          label="Куда коммитит цикл"
+          value={branchMode}
+          options={BRANCH_MODE_OPTIONS}
+          onChange={mode => set('branchMode', mode)}
+        />
+        {branchMode === 'run' ? (
+          <RunBranchFields config={config} onPrefix={prefix => set('branchPrefix', prefix)} />
+        ) : null}
+        {branchMode === 'task' ? (
+          <TaskBranchFields
+            git={git}
+            onPattern={pattern => setGit('taskBranchPattern', pattern)}
+            onBase={base => setGit('taskBranchBase', base)}
+          />
+        ) : null}
+      </section>
+      <section className="flex flex-col gap-2 border-t border-line pt-5">
         <Field
-          label="Префикс ветки"
-          hint="Латиница, цифры, точки, дефисы и / внутри: например night или team/autopilot"
-          htmlFor={`${id}-branch`}>
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              id={`${id}-branch`}
-              className="max-w-[240px] font-mono"
-              value={prefix}
-              aria-invalid={!valid}
-              onChange={event => set('branchPrefix', event.target.value.trim())}
-            />
-            {BRANCH_PREFIX_SUGGESTIONS.filter(option => option !== prefix).map(option => (
-              <button
-                key={option}
-                type="button"
-                onClick={() => set('branchPrefix', option)}
-                className="rounded border border-line px-2 py-0.5 font-mono text-[12px] text-text-2 hover:border-line-strong hover:text-text">
-                {option}
-              </button>
-            ))}
-          </div>
-          <p className={`mt-2 text-[12.5px] ${valid ? 'text-text-3' : 'text-fail'}`}>
-            {valid ? (
-              <>
-                Ветка запуска сейчас: <span className="font-mono text-text-2">{example}</span>,
-                откаты — <span className="font-mono text-text-2">{example}-failed-N</span>
-              </>
-            ) : (
-              'Такой префикс git не примет: оставь латиницу, цифры, . _ - и / между словами'
-            )}
-          </p>
+          label="Пожелания к коммитам и веткам"
+          htmlFor={`${id}-commit-rules`}
+          hint="Своими словами: формат сообщений, язык, глаголы, scope, что нельзя. Попадает в промпт каждой сессии, которая коммитит. Пусто — агент коммитит как привык">
+          <Textarea
+            id={`${id}-commit-rules`}
+            rows={5}
+            maxLength={4000}
+            placeholder="Например: описание на английском, без слов через дефис; scope — имя модуля; не добавляй Co-Authored-By"
+            value={git.commitRules}
+            onChange={event => setGit('commitRules', event.target.value)}
+          />
         </Field>
-      ) : null}
-      <TaskBranchesEditor config={config} patch={patch} />
-      <div className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4">
-        <p className="text-[13.5px] font-medium">Пуш и слияние</p>
+        {git.commitRules.trim() !== DEFAULT_COMMIT_RULES ? (
+          <button
+            type="button"
+            className={`self-start ${SUGGESTION_CLASS}`}
+            onClick={() =>
+              setGit(
+                'commitRules',
+                git.commitRules.trim()
+                  ? `${DEFAULT_COMMIT_RULES}\n${git.commitRules.trim()}`
+                  : DEFAULT_COMMIT_RULES,
+              )
+            }>
+            + Conventional Commits
+          </button>
+        ) : null}
+      </section>
+      <section className="flex flex-col gap-4 border-t border-line pt-5">
+        <h3 className="text-[13.5px] font-semibold">Пуш и слияние</h3>
         <Switch
           id={`${id}-push-branch`}
           checked={config.loop.pushBranch}
           onChange={value => set('pushBranch', value)}
-          label="Цикл отправляет ветку после запуска"
-          description="git push -u origin в репозиториях с origin, когда цикл остановится"
+          label="Цикл отправляет ветки после запуска"
+          description="git push -u origin в репозиториях с origin, когда цикл остановится: ветку запуска или ветки задач"
         />
         <Switch
           id={`${id}-agent-push`}
@@ -1710,109 +1737,127 @@ export function BranchEditor({ config, patch }: { config: ProjectConfig; patch: 
           label="Агенту можно вливать в main и master"
           description="git merge, переход на main или master, gh pr merge. Выключено: команда обрывается у любого агента"
         />
-      </div>
+      </section>
     </div>
   );
 }
 
-const TASK_BRANCH_PATTERN_SUGGESTIONS = [TASK_BRANCH_PATTERN, 'feature/{slug}', 'autopilot/{slug}'];
+const BRANCH_PREFIX_PATTERN = /^[\w./-]+$/;
+const BRANCH_PREFIX_SUGGESTIONS = ['night', 'autopilot', 'agent', 'auto/loop'];
 
-// Ветка на каждую задачу бэклога и правила коммитов агента
-function TaskBranchesEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
+// Ветка запуска: префикс и пример полного имени
+function RunBranchFields({
+  config,
+  onPrefix,
+}: {
+  config: ProjectConfig;
+  onPrefix: (prefix: string) => void;
+}) {
   const id = useId();
-  const git = config.loop.git;
-  const set = <K extends keyof GitSettings>(key: K, value: GitSettings[K]): void =>
-    patch(current => ({
-      ...current,
-      loop: { ...current.loop, git: { ...current.loop.git, [key]: value } },
-    }));
+  const prefix = config.loop.branchPrefix;
+  const valid =
+    BRANCH_PREFIX_PATTERN.test(prefix) && !prefix.endsWith('/') && !prefix.startsWith('/');
+  const now = new Date();
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  const example = `${prefix || '…'}/${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+  return (
+    <Field label="Префикс ветки" htmlFor={`${id}-branch`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          id={`${id}-branch`}
+          className="max-w-[240px] font-mono"
+          value={prefix}
+          aria-invalid={!valid}
+          onChange={event => onPrefix(event.target.value.trim())}
+        />
+        {BRANCH_PREFIX_SUGGESTIONS.filter(option => option !== prefix).map(option => (
+          <button
+            key={option}
+            type="button"
+            onClick={() => onPrefix(option)}
+            className={SUGGESTION_CLASS}>
+            {option}
+          </button>
+        ))}
+      </div>
+      <p className={`mt-2 text-[12.5px] ${valid ? 'text-text-3' : 'text-fail'}`}>
+        {valid ? (
+          <>
+            Например: <span className="font-mono text-text-2">{example}</span>, откаты —{' '}
+            <span className="font-mono text-text-2">{example}-failed-N</span>
+          </>
+        ) : (
+          'Такой префикс git не примет: оставь латиницу, цифры, . _ - и / между словами'
+        )}
+      </p>
+    </Field>
+  );
+}
+
+// Ветка на задачу: шаблон имени и от чего растёт ветка
+function TaskBranchFields({
+  git,
+  onPattern,
+  onBase,
+}: {
+  git: GitSettings;
+  onPattern: (pattern: string) => void;
+  onBase: (base: TaskBranchBase) => void;
+}) {
+  const id = useId();
   const pattern = git.taskBranchPattern;
   const valid = /^[\w./{}-]+$/.test(pattern) && pattern.includes('{slug}');
   const example = pattern.replaceAll('{type}', 'feat').replaceAll('{slug}', 'item-durability');
   return (
-    <div className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4">
-      <p className="text-[13.5px] font-medium">Ветки задач и коммиты</p>
-      <Switch
-        id={`${id}-task-branches`}
-        checked={git.taskBranches}
-        onChange={value => set('taskBranches', value)}
-        label="Своя ветка на каждую задачу бэклога"
-        description="Цикл сам создаёт ветку задачи и переключает на неё все репозитории перед работой и приёмкой. Имя предлагает продакт-менеджер, без него — по тегам и названию задачи"
-      />
-      {git.taskBranches ? (
-        <>
-          <Field
-            label="Шаблон имени"
-            hint="{type} — вид изменения по Conventional Commits (feat, fix, refactor…), {slug} — короткое имя задачи латиницей"
-            htmlFor={`${id}-pattern`}>
-            <div className="flex flex-wrap items-center gap-2">
-              <Input
-                id={`${id}-pattern`}
-                className="max-w-[240px] font-mono"
-                value={pattern}
-                aria-invalid={!valid}
-                onChange={event => set('taskBranchPattern', event.target.value.trim())}
-              />
-              {TASK_BRANCH_PATTERN_SUGGESTIONS.filter(option => option !== pattern).map(option => (
-                <button
-                  key={option}
-                  type="button"
-                  onClick={() => set('taskBranchPattern', option)}
-                  className="rounded border border-line px-2 py-0.5 font-mono text-[12px] text-text-2 hover:border-line-strong hover:text-text">
-                  {option}
-                </button>
-              ))}
-            </div>
-            <p className={`mt-2 text-[12.5px] ${valid ? 'text-text-3' : 'text-fail'}`}>
-              {valid ? (
-                <>
-                  Например: <span className="font-mono text-text-2">{example}</span>
-                </>
-              ) : (
-                'Нужен {slug}; остальное — латиница, цифры, . _ - и /'
-              )}
-            </p>
-          </Field>
-          <Field
-            label="От чего растёт ветка задачи"
-            hint="Задачи часто опираются на код прошлых: от ветки прошлой задачи следующая его видит">
-            <Select
-              aria-label="От чего растёт ветка задачи"
-              className="max-w-[420px]"
-              value={git.taskBranchBase}
-              onChange={event => {
-                const base = TASK_BRANCH_BASES.find(option => option === event.target.value);
-                if (base) set('taskBranchBase', base);
-              }}>
-              <option value="stack">От ветки прошлой задачи (стопкой)</option>
-              <option value="start">
-                {config.loop.newBranchPerRun ? 'От ветки запуска' : 'От ветки, где начался запуск'}
-              </option>
-            </Select>
-          </Field>
-        </>
-      ) : null}
-      <Switch
-        id={`${id}-conventional`}
-        checked={git.conventionalCommits}
-        onChange={value => set('conventionalCommits', value)}
-        label="Коммиты по Conventional Commits"
-        description="type(scope): описание, маленькие самостоятельные коммиты по одному изменению"
-      />
+    <>
       <Field
-        label="Пожелания к коммитам и веткам"
-        htmlFor={`${id}-commit-rules`}
-        hint="Своими словами: язык описаний, глаголы, scope, что нельзя. Попадает в промпт каждой сессии, которая коммитит, и важнее общих правил">
-        <Textarea
-          id={`${id}-commit-rules`}
-          rows={4}
-          maxLength={4000}
-          placeholder="Например: описание на английском, без слов через дефис; scope — имя модуля; не добавляй Co-Authored-By"
-          value={git.commitRules}
-          onChange={event => set('commitRules', event.target.value)}
-        />
+        label="Шаблон имени ветки"
+        hint="{type} — вид изменения (feat, fix, refactor…), {slug} — короткое имя задачи латиницей. Имя предлагает продакт-менеджер, без него — по тегам и названию задачи"
+        htmlFor={`${id}-pattern`}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            id={`${id}-pattern`}
+            className="max-w-[240px] font-mono"
+            value={pattern}
+            aria-invalid={!valid}
+            onChange={event => onPattern(event.target.value.trim())}
+          />
+          {TASK_BRANCH_PATTERN_SUGGESTIONS.filter(option => option !== pattern).map(option => (
+            <button
+              key={option}
+              type="button"
+              onClick={() => onPattern(option)}
+              className={SUGGESTION_CLASS}>
+              {option}
+            </button>
+          ))}
+        </div>
+        <p className={`mt-2 text-[12.5px] ${valid ? 'text-text-3' : 'text-fail'}`}>
+          {valid ? (
+            <>
+              Например: <span className="font-mono text-text-2">{example}</span>
+            </>
+          ) : (
+            'Нужен {slug}; остальное — латиница, цифры, . _ - и /'
+          )}
+        </p>
       </Field>
-    </div>
+      <Field
+        label="От чего растёт ветка задачи"
+        hint="Задачи часто опираются на код прошлых: от ветки прошлой задачи следующая его видит">
+        <Select
+          aria-label="От чего растёт ветка задачи"
+          className="max-w-[420px]"
+          value={git.taskBranchBase}
+          onChange={event => {
+            const base = TASK_BRANCH_BASES.find(option => option === event.target.value);
+            if (base) onBase(base);
+          }}>
+          <option value="stack">От ветки прошлой задачи (стопкой)</option>
+          <option value="start">От ветки, где стоял репозиторий при запуске</option>
+        </Select>
+      </Field>
+    </>
   );
 }
 
@@ -2081,10 +2126,13 @@ export function BacklogReviewEditor({
 }
 
 // Модели очереди ревьюеров для одной роли (ревью кода, продакт-менеджер): порядок общий, модель и усилие у каждой
-// роли свои. Пустое поле убирает запись, и агент работает моделью своего профиля «Планирование»
+// роли свои. Пустое поле убирает запись, и агент работает унаследованной моделью (inherited, например «Ревью кода»
+// у техревью задачи), без неё — моделью своего профиля «Планирование»
 export function QueueModelsEditor({
   config,
   models,
+  inherited = [],
+  inheritedLabel = 'как в планировании',
   title,
   role,
   firstLabel,
@@ -2092,12 +2140,17 @@ export function QueueModelsEditor({
 }: {
   config: ProjectConfig;
   models: TagModel[];
+  inherited?: TagModel[];
+  inheritedLabel?: string;
   title: string;
   role: string;
   firstLabel: string;
   onChange: (models: TagModel[]) => void;
 }) {
-  const queue = reviewerQueue(config, models);
+  const queue = reviewerQueue(config, [
+    ...models,
+    ...inherited.filter(item => !models.some(entry => entry.agent === item.agent)),
+  ]);
   const setModel = (setup: AgentSetup, change: Partial<TagModel>): void => {
     const key = agentKey(setup);
     const current = models.find(item => item.agent === key) ?? {
@@ -2131,7 +2184,7 @@ export function QueueModelsEditor({
                 aria-label={`Модель (${role}) ${agentTitle(entry.setup)}`}
                 className="font-mono text-[13px]"
                 value={own?.model ?? ''}
-                placeholder={`${entry.setup.models.plan.model} — как в планировании`}
+                placeholder={`${entry.model} — ${inherited.some(item => item.agent === agentKey(entry.setup)) ? inheritedLabel : 'как в планировании'}`}
                 onChange={event => setModel(entry.setup, { model: event.target.value })}
               />
               <Select

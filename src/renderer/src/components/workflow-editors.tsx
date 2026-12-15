@@ -19,44 +19,11 @@ import type {
 import { call, errorText } from '../lib/api';
 
 import { QueueModelsEditor } from './config-editors';
-import { Button, Field, IconButton, Input, Switch, Textarea } from './ui';
+import { Button, ChoiceCards, Field, IconButton, Input, Switch, Textarea } from './ui';
 
 type Patch = (change: (config: ProjectConfig) => ProjectConfig) => void;
 
 const MAX_ITEMS = 12;
-
-// Выбор одного варианта карточками: название и что он значит на деле
-function ChoiceCards<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  options: { value: T; title: string; about: string }[];
-  onChange: (value: T) => void;
-}) {
-  return (
-    <div
-      className={`grid gap-2 ${options.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}
-      role="radiogroup"
-      aria-label={label}>
-      {options.map(option => (
-        <button
-          key={option.value}
-          type="button"
-          role="radio"
-          aria-checked={value === option.value}
-          onClick={() => onChange(option.value)}
-          className="flex flex-col gap-1 rounded-lg border border-line bg-raised px-4 py-3 text-left transition-colors hover:border-line-strong aria-checked:border-ink aria-checked:bg-ink-soft">
-          <span className="text-[13.5px] font-semibold">{option.title}</span>
-          <span className="text-[12px] leading-snug text-text-3">{option.about}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
 
 const DELIVERY_OPTIONS: { value: DeliveryMode; title: string; about: string }[] = [
   {
@@ -299,7 +266,7 @@ export function WorkflowEditor({ config, patch }: { config: ProjectConfig; patch
                 <RoleBlock
                   id={`${id}-tech`}
                   label="Техревью задачи"
-                  description="Ревьюер из «Ревью кода» (его очередь, модели, порог и правила) смотрит только коммиты задачи, в повторном круге — только новые. Пока он находит важное, продакт-менеджер не тратит сессию"
+                  description="Смотрит только коммиты задачи, в повторном круге — только новые. Порог и правила — из «Ревью кода». Пока он находит важное, продакт-менеджер не тратит сессию"
                   enabled={acceptance.techReview.enabled}
                   maxReturns={acceptance.techReview.maxReturns}
                   onEnabled={enabled =>
@@ -307,8 +274,20 @@ export function WorkflowEditor({ config, patch }: { config: ProjectConfig; patch
                   }
                   onMaxReturns={maxReturns =>
                     setAcceptance({ techReview: { ...acceptance.techReview, maxReturns } })
-                  }
-                />
+                  }>
+                  <QueueModelsEditor
+                    config={config}
+                    models={acceptance.techReview.models}
+                    inherited={config.review.models}
+                    inheritedLabel="как в «Ревью кода»"
+                    title="Модели техревьюера по очереди"
+                    role="техревью"
+                    firstLabel="проверяет первым"
+                    onChange={models =>
+                      setAcceptance({ techReview: { ...acceptance.techReview, models } })
+                    }
+                  />
+                </RoleBlock>
                 {!acceptance.pm.enabled && !acceptance.techReview.enabled ? (
                   <p className="text-[12.5px] text-warn">
                     Оба проверяющих выключены: принимать некому, приёмка не идёт.

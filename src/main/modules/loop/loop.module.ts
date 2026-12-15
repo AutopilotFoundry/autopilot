@@ -104,6 +104,7 @@ export function createLoopModule(deps: LoopModuleDeps) {
     reviewers: new CodeReviewPolicy(),
     policy: new AcceptancePolicy(),
     branches,
+    git: deps.git,
   });
   const iterationRunner = new IterationRunner({
     iterations: deps.iterations.repository,

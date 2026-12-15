@@ -325,9 +325,9 @@ function ActionDescription({
         {project ? <li>В бэклоге задач: {project.openTasks}</li> : null}
         {config ? (
           <li>
-            {config.loop.git.taskBranches
-              ? `Каждая задача — в своей ветке ${config.loop.git.taskBranchPattern}${config.loop.newBranchPerRun ? `, начало — ветка ${config.loop.branchPrefix}/…` : ''}`
-              : config.loop.newBranchPerRun
+            {config.loop.branchMode === 'task'
+              ? `Каждая задача — в своей ветке ${config.loop.git.taskBranchPattern}`
+              : config.loop.branchMode === 'run'
                 ? `Коммиты пойдут в новую ветку ${config.loop.branchPrefix}/… — основные ветки не тронуты`
                 : 'Коммиты пойдут в текущие ветки репозиториев'}
           </li>
