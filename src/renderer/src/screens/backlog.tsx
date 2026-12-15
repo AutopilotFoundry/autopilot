@@ -24,6 +24,7 @@ import type {
   BacklogItemRecord,
   SubtaskRecord,
   TaskDraft,
+  TaskOrigin,
   TaskPlace,
   TaskStatus,
 } from '@shared/tasks';
@@ -40,6 +41,8 @@ import {
 import { ConfirmDialog } from '../components/confirm';
 import { LoadMore, useRevealed } from '../components/infinite-list';
 import { Pagination } from '../components/pagination';
+import { SplitView, usePane } from '../components/resizable';
+import type { PaneOptions } from '../components/resizable';
 import { Banner, Button, IconButton, Input, Textarea } from '../components/ui';
 import { errorText } from '../lib/api';
 import {
@@ -64,7 +67,17 @@ const TABS: { value: Tab; label: string }[] = [
 // Перетаскивание задачи: в данных — только её id
 const DRAG_TYPE = 'application/x-backlog-item';
 const PAGE_SIZE = 25;
+const COLUMNS_PANE: PaneOptions = { initial: 820, min: 420, max: 1200 };
 const STATUS_MARK: Record<TaskStatus, string> = { open: '·', done: '✓', blocked: '✗' };
+// Цвет подписи «кто поставил»: возвраты приёмки видны сразу
+const ORIGIN_TONE: Record<TaskOrigin, string> = {
+  human: 'bg-ink-soft text-ink',
+  agent: 'bg-idle-soft text-text-2',
+  pm: 'bg-plan-soft text-plan',
+  review: 'bg-fail-soft text-fail',
+  acceptance: 'bg-warn-soft text-warn',
+  import: 'bg-idle-soft text-text-2',
+};
 
 export function BacklogScreen() {
   const { projectId } = useParams({ from: '/_app/projects/$projectId' });
@@ -398,6 +411,8 @@ function TaskDialog({
   const restart = useAction('backlog.restart', invalidate);
   // Сделанная или заблокированная задача открывается для просмотра: правки — после «Вернуть в работу»
   const finished = item.status !== 'open';
+  // Граница между подзадачами и описанием тянется мышью; ширина запоминается для всех задач
+  const columns = usePane('backlog.task-dialog', COLUMNS_PANE);
   const [formDirty, setFormDirty] = useState(false);
   const [subtaskDirty, setSubtaskDirty] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
@@ -423,7 +438,7 @@ function TaskDialog({
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40 data-[state=open]:animate-[fade_150ms_ease-out]" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="fixed top-1/2 left-1/2 z-40 flex h-[min(860px,calc(100vh-48px))] w-[min(1120px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-line bg-raised shadow-pop focus:outline-none">
+          className="fixed top-1/2 left-1/2 z-40 flex h-[calc(100vh-48px)] w-[min(1600px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-line bg-raised shadow-pop focus:outline-none">
           <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
             <div className="min-w-0">
               <ItemBadges item={item} current={current} />
@@ -433,50 +448,55 @@ function TaskDialog({
             </div>
             <IconButton icon={X} label="Закрыть" onClick={requestClose} />
           </div>
-          <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto bg-sunken/40 px-6 py-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-            <div className="flex min-w-0 flex-col gap-4">
-              <SubtasksSection
-                projectId={projectId}
-                item={item}
-                readOnly={finished}
-                onDirtyChange={setSubtaskDirty}
-              />
-              <RequirementsSection item={item} />
-            </div>
-            <div className="flex min-w-0 flex-col gap-4">
-              <Section
-                title="Описание и метки"
-                summary={item.tags.length > 0 ? item.tags.join(' ') : undefined}
-                defaultOpen={!item.specced || finished}
-                keepOpen={formDirty}>
-                {finished ? (
-                  <p className="text-[13px] leading-relaxed whitespace-pre-wrap text-text-2">
-                    {stripAttachments(item.body).trim() || 'Без описания'}
-                  </p>
-                ) : (
-                  <TaskForm
-                    key={formKey}
+          <div className="min-h-0 flex-1 overflow-y-auto bg-sunken px-6 py-5">
+            <SplitView
+              pane={columns}
+              label="Ширина колонки подзадач"
+              restoreLabel="Подзадачи"
+              side={
+                <div className="flex min-w-0 flex-col gap-4">
+                  <SubtasksSection
                     projectId={projectId}
-                    initial={item}
-                    tags={tags}
-                    busy={update.isPending}
-                    embedded
-                    onDirtyChange={setFormDirty}
-                    onCancel={() => setFormKey(value => value + 1)}
-                    onSubmit={draft =>
-                      update.mutate(
-                        { itemId: item.id, ...draft },
-                        { onSuccess: () => setFormKey(value => value + 1) },
-                      )
-                    }
+                    item={item}
+                    readOnly={finished}
+                    onDirtyChange={setSubtaskDirty}
                   />
-                )}
-              </Section>
-              <FactsSection item={item} current={current} />
-            </div>
-            {error ? (
-              <p className="text-[12.5px] text-fail lg:col-span-2">{errorText(error)}</p>
-            ) : null}
+                  <RequirementsSection item={item} />
+                </div>
+              }>
+              <div className="flex min-w-0 flex-col gap-4">
+                <Section
+                  title="Описание и метки"
+                  summary={item.tags.length > 0 ? item.tags.join(' ') : undefined}
+                  defaultOpen={!item.specced || finished}
+                  keepOpen={formDirty}>
+                  {finished ? (
+                    <p className="text-[13px] leading-relaxed whitespace-pre-wrap text-text-2">
+                      {stripAttachments(item.body).trim() || 'Без описания'}
+                    </p>
+                  ) : (
+                    <TaskForm
+                      key={formKey}
+                      projectId={projectId}
+                      initial={item}
+                      tags={tags}
+                      busy={update.isPending}
+                      embedded
+                      onDirtyChange={setFormDirty}
+                      onCancel={() => setFormKey(value => value + 1)}
+                      onSubmit={draft =>
+                        update.mutate(
+                          { itemId: item.id, ...draft },
+                          { onSuccess: () => setFormKey(value => value + 1) },
+                        )
+                      }
+                    />
+                  )}
+                </Section>
+                <FactsSection item={item} current={current} />
+              </div>
+              {error ? <p className="text-[12.5px] mt-3 text-fail">{errorText(error)}</p> : null}
+            </SplitView>
           </div>
           <div className="flex flex-wrap justify-between gap-2 border-t border-line px-6 py-3">
             <div className="flex flex-wrap gap-2">
@@ -571,8 +591,8 @@ function Section({
   const [open, setOpen] = useState(defaultOpen);
   const shown = open || keepOpen;
   return (
-    <section className="rounded-lg border border-line bg-raised shadow-card">
-      <div className="flex items-center gap-2 px-4 py-2.5">
+    <section className="rounded-lg border border-line-strong bg-raised shadow-card">
+      <div className="flex items-center gap-2 px-4 py-3">
         <button
           type="button"
           aria-expanded={shown}
@@ -583,9 +603,11 @@ function Section({
             className={`size-4 shrink-0 text-text-3 transition-transform ${shown ? 'rotate-90' : ''}`}
             aria-hidden
           />
-          <h3 className="shrink-0 text-[13.5px] font-semibold">{title}</h3>
+          <h3 className="shrink-0 text-[14px] font-semibold text-text">{title}</h3>
           {summary ? (
-            <span className="min-w-0 truncate text-[12px] text-text-3">{summary}</span>
+            <span className="min-w-0 truncate rounded-full bg-sunken px-2 py-0.5 text-[12px] text-text-2">
+              {summary}
+            </span>
           ) : null}
         </button>
         {action}
@@ -900,11 +922,13 @@ function SubtaskRow({
             else if (!readOnly) onEdit();
           }}
           className="min-w-0 flex-1 cursor-pointer text-left">
-          <span className={subtask.status === 'done' ? 'text-text-3' : 'text-text'}>
-            <span className="mr-1.5 font-mono text-[11.5px] text-text-3">{index + 1}.</span>
+          <span
+            className={`text-[13.5px] ${subtask.status === 'open' ? 'font-medium text-text' : 'text-text-2'}`}>
+            <span className="mr-1.5 font-mono text-[12px] text-text-3">{index + 1}.</span>
             {subtask.title}
           </span>
-          <span className="ml-2 text-[11.5px] whitespace-nowrap text-text-3">
+          <span
+            className={`ml-2 inline-block rounded px-1.5 py-px text-[11px] whitespace-nowrap ${ORIGIN_TONE[subtask.origin]}`}>
             {TASK_ORIGIN_LABELS[subtask.origin]}
           </span>
         </button>
@@ -1198,7 +1222,7 @@ function TaskForm({
         <Textarea
           value={body}
           onChange={event => setBody(event.target.value)}
-          rows={3}
+          rows={embedded ? 12 : 3}
           placeholder="Подробности, DoD, репозитории и файлы (необязательно). Скриншот — ⌘V или перетащи"
           aria-label="Подробности"
         />
