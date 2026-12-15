@@ -7,11 +7,42 @@ import type { ProjectConfig } from '@shared/project-config';
 
 // Предложения агента в ответе — блоки кода с особым языком. Всё остальное в ответе — просто текст разговора
 // У блока задач после языка может стоять top: задачи встанут в начало бэклога
-const BLOCK = /```(autopilot-backlog|autopilot-config|autopilot-note)([^\n]*)\n([\s\S]*?)\n```/g;
+const BLOCK =
+  /```(autopilot-task|autopilot-backlog|autopilot-config|autopilot-note)([^\n]*)\n([\s\S]*?)\n```/g;
 const noteSchema = z.object({
   scope: z.enum(NOTE_SCOPES).default('next'),
   // Длиннее не сохранится: такой блок остаётся текстом ответа, а не кнопкой, которая потеряет указание
   text: z.string().trim().min(1).max(MAX_NOTE_TEXT),
+});
+// ТЗ задачи от собеседника-продакт-менеджера: пределы те же, что у требований цикла
+const draftFields = {
+  tags: z
+    .array(
+      z
+        .string()
+        .trim()
+        .regex(/^[\w-]+$/)
+        .max(40),
+    )
+    .max(10)
+    .default([]),
+};
+const taskSchema = z.object({
+  title: z.string().trim().min(1).max(500),
+  body: z.string().max(8000).default(''),
+  ...draftFields,
+  goal: z.string().trim().min(1).max(2000),
+  requirements: z.array(z.string().trim().min(1).max(1000)).min(1).max(40),
+  outOfScope: z.array(z.string().trim().min(1).max(500)).max(20).default([]),
+  subtasks: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1).max(300),
+        details: z.string().max(4000).default(''),
+      }),
+    )
+    .max(20)
+    .default([]),
 });
 const patchSchema = z.record(z.unknown());
 const MAX_CHANGE_TEXT = 120;
@@ -47,6 +78,24 @@ export class ChatProposalPolicy {
         : null;
     }
     const json = safeJson(body);
+    if (kind === 'autopilot-task') {
+      const task = taskSchema.safeParse(json);
+      if (!task.success) return null;
+      return {
+        kind: 'task',
+        task: { title: task.data.title, body: task.data.body, tags: task.data.tags },
+        goal: task.data.goal,
+        requirements: task.data.requirements,
+        outOfScope: task.data.outOfScope,
+        subtasks: task.data.subtasks.map(subtask => ({
+          title: subtask.title,
+          body: subtask.details,
+          tags: [],
+        })),
+        place: info === 'top' ? 'top' : 'bottom',
+        status: 'pending',
+      };
+    }
     if (kind === 'autopilot-note') {
       const note = noteSchema.safeParse(json);
       return note.success

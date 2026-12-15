@@ -98,6 +98,37 @@ export class BacklogService {
     return items;
   }
 
+  // Задача сразу с требованиями (ТЗ из обсуждения): задача, требования и подзадачи пишутся одной транзакцией
+  public async addSpecced(
+    projectId: string,
+    draft: TaskDraft,
+    spec: { goal: string; requirements: string[]; outOfScope: string[]; subtasks: TaskDraft[] },
+    place: TaskPlace,
+    now: string,
+  ): Promise<BacklogItemRecord> {
+    const [item] = await this.repository.insertItems(
+      projectId,
+      [
+        {
+          ...draft,
+          origin: 'human',
+          spec: {
+            goal: spec.goal,
+            requirements: spec.requirements.map((text, index) => ({ id: `R${index + 1}`, text })),
+            outOfScope: spec.outOfScope,
+            subtasks: spec.subtasks,
+          },
+        },
+      ],
+      place,
+      null,
+      now,
+    );
+    if (!item) throw new DomainError('task-not-created', 'Задача не создана');
+    this.changed(projectId);
+    return item;
+  }
+
   // Задачи текстом markdown (мастер проекта, обсуждение, перенос): открытые встают в бэклог по месту place,
   // сделанные и заблокированные уходят сразу в историю
   public async importMarkdown(

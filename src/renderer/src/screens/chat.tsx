@@ -1,5 +1,14 @@
 import { useParams } from '@tanstack/react-router';
-import { Check, CircleStop, ListChecks, MessageSquarePlus, Send, Settings2, X } from 'lucide-react';
+import {
+  Check,
+  CircleStop,
+  ClipboardList,
+  ListChecks,
+  MessageSquarePlus,
+  Send,
+  Settings2,
+  X,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { parseBacklog } from '@shared/backlog';
@@ -280,11 +289,13 @@ function ProposalCard({
   const [open, setOpen] = useState(false);
   const pending = proposal.status === 'pending';
   const title =
-    proposal.kind === 'backlog'
-      ? 'Новые задачи'
-      : proposal.kind === 'config'
-        ? 'Правка настроек'
-        : `Указание ${NOTE_SCOPE_TEXT[proposal.scope] ?? ''}`;
+    proposal.kind === 'task'
+      ? 'Задача с ТЗ'
+      : proposal.kind === 'backlog'
+        ? 'Новые задачи'
+        : proposal.kind === 'config'
+          ? 'Правка настроек'
+          : `Указание ${NOTE_SCOPE_TEXT[proposal.scope] ?? ''}`;
   return (
     <div
       className={`flex flex-col gap-3 rounded-xl border px-5 py-4 ${pending ? 'border-ink/50 bg-raised' : 'border-line opacity-75'}`}>
@@ -292,6 +303,8 @@ function ProposalCard({
         <p className="flex items-center gap-2 text-[13.5px] font-semibold">
           {proposal.kind === 'config' ? (
             <Settings2 className="size-4" aria-hidden />
+          ) : proposal.kind === 'task' ? (
+            <ClipboardList className="size-4" aria-hidden />
           ) : (
             <ListChecks className="size-4" aria-hidden />
           )}
@@ -305,7 +318,9 @@ function ProposalCard({
               : 'ждёт решения'}
         </span>
       </div>
-      {proposal.kind === 'backlog' ? (
+      {proposal.kind === 'task' ? (
+        <TaskSpec proposal={proposal} open={open} />
+      ) : proposal.kind === 'backlog' ? (
         <BacklogDiff
           projectId={projectId}
           content={proposal.content}
@@ -340,15 +355,86 @@ function ProposalCard({
             onClick={() => resolve.mutate({ projectId, messageId, index, action: 'dismiss' })}>
             Отклонить
           </Button>
-          {proposal.kind === 'backlog' ? (
+          {proposal.kind === 'backlog' || proposal.kind === 'task' ? (
             <button
               type="button"
               className="ml-auto text-[12.5px] text-ink hover:underline"
               onClick={() => setOpen(!open)}>
-              {open ? 'Скрыть текст' : 'Весь текст'}
+              {open ? 'Скрыть текст' : proposal.kind === 'task' ? 'Всё ТЗ' : 'Весь текст'}
             </button>
           ) : null}
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+// ТЗ задачи: название, цель и требования видны сразу, остальное — по кнопке «Всё ТЗ»
+function TaskSpec({
+  proposal,
+  open,
+}: {
+  proposal: Extract<ChatProposal, { kind: 'task' }>;
+  open: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-3 text-[13px]">
+      <div>
+        <p className="font-medium">
+          {proposal.task.tags.map(tag => `[${tag}] `).join('')}
+          {proposal.task.title}
+        </p>
+        <p className="mt-1 text-text-2">{proposal.goal}</p>
+        <p className="mt-1 text-[12px] text-text-3">
+          {proposal.place === 'top' ? 'В начало' : 'В конец'} бэклога · требований{' '}
+          {proposal.requirements.length} · подзадач {proposal.subtasks.length}
+        </p>
+      </div>
+      <SpecList
+        title="Требования"
+        items={proposal.requirements.map((text, index) => `R${index + 1}. ${text}`)}
+        limit={open ? null : 5}
+      />
+      {open ? (
+        <>
+          {proposal.task.body ? (
+            <p className="whitespace-pre-wrap text-text-2">{proposal.task.body}</p>
+          ) : null}
+          <SpecList title="Не входит" items={proposal.outOfScope} limit={null} />
+          <SpecList
+            title="Подзадачи"
+            items={proposal.subtasks.map(
+              subtask => `${subtask.title}${subtask.body ? ` — ${subtask.body}` : ''}`,
+            )}
+            limit={null}
+          />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function SpecList({
+  title,
+  items,
+  limit,
+}: {
+  title: string;
+  items: string[];
+  limit: number | null;
+}) {
+  if (items.length === 0) return null;
+  const shown = limit === null ? items : items.slice(0, limit);
+  return (
+    <div>
+      <p className="text-[12px] font-medium tracking-wide text-text-3 uppercase">{title}</p>
+      <ul className="mt-1 flex flex-col gap-1 text-text-2">
+        {shown.map(item => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+      {shown.length < items.length ? (
+        <p className="mt-1 text-[12px] text-text-3">и ещё {items.length - shown.length}</p>
       ) : null}
     </div>
   );

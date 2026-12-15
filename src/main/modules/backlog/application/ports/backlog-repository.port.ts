@@ -1,5 +1,6 @@
 import type {
   BacklogItemRecord,
+  Requirement,
   SubtaskRecord,
   TaskDraft,
   TaskOrigin,
@@ -32,6 +33,15 @@ export type SubtaskPatch = Partial<Pick<SubtaskRecord, 'title' | 'body' | 'tags'
 // Новая запись: черновик, кто её завёл и итерация агента (null — не агент), чей откат её уберёт
 export interface NewEntry extends TaskDraft {
   origin: TaskOrigin;
+  // Задача приходит сразу с требованиями (ТЗ из обсуждения): пишутся вместе с ней, и цикл не заказывает их снова
+  spec?: NewSpec;
+}
+
+export interface NewSpec {
+  goal: string;
+  requirements: Requirement[];
+  outOfScope: string[];
+  subtasks: TaskDraft[];
 }
 
 // Найденное в истории проекта: задача или подзадача, сделанная или заблокированная
