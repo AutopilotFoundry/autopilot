@@ -208,8 +208,9 @@ export class BacklogRepository implements BacklogRepositoryPort {
           : place === 'top'
             ? edge.edge - entries.length
             : edge.edge + 1;
-      const rows = entries.map((entry, index) =>
-        repository.create({
+      const created = entries.map((entry, index) => ({
+        entry,
+        row: repository.create({
           id: randomUUID(),
           projectId,
           title: entry.title,
@@ -219,10 +220,10 @@ export class BacklogRepository implements BacklogRepositoryPort {
           origin: entry.origin,
           position: start + index,
           note: null,
-          specced: false,
-          goal: '',
-          requirements: '[]',
-          outOfScope: '[]',
+          specced: entry.spec !== undefined,
+          goal: entry.spec?.goal ?? '',
+          requirements: JSON.stringify(entry.spec?.requirements ?? []),
+          outOfScope: JSON.stringify(entry.spec?.outOfScope ?? []),
           branch: null,
           reviewReturns: 0,
           pmReturns: 0,
@@ -235,9 +236,37 @@ export class BacklogRepository implements BacklogRepositoryPort {
           createdBy,
           finishedBy: null,
         }),
-      );
+      }));
+      const rows = created.map(({ row }) => row);
       await repository.save(rows);
-      return rows.map(row => BacklogMapper.item(row, []));
+      // Подзадачи из требований — в той же транзакции: задача не остаётся с требованиями, но без подзадач
+      const subtaskRepository = manager.getRepository(SubtaskOrmEntity);
+      const subtaskRows = created.flatMap(({ entry, row }) =>
+        (entry.spec?.subtasks ?? []).map((draft, position) =>
+          subtaskRepository.create({
+            id: randomUUID(),
+            itemId: row.id,
+            title: draft.title,
+            body: draft.body,
+            tags: JSON.stringify(draft.tags),
+            status: 'open',
+            origin: 'pm',
+            position,
+            note: null,
+            createdAt: now,
+            finishedAt: null,
+            createdBy,
+            finishedBy: null,
+          }),
+        ),
+      );
+      if (subtaskRows.length > 0) await subtaskRepository.save(subtaskRows);
+      return rows.map(row =>
+        BacklogMapper.item(
+          row,
+          subtaskRows.filter(subtask => subtask.itemId === row.id),
+        ),
+      );
     });
   }
 

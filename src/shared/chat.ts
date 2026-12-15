@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { NOTE_SCOPES } from './loop';
-import { TASK_PLACES } from './tasks';
+import { TASK_PLACES, taskDraftSchema } from './tasks';
 
 // Обсуждение проекта с агентом: разговор о бэклоге, плане и настройках. Агент только читает; всё, что он хочет
 // изменить, приходит предложением, и человек применяет его кнопкой
@@ -15,6 +15,18 @@ export const chatProposalSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('backlog'),
     content: z.string(),
+    place: z.enum(TASK_PLACES).default('bottom'),
+    status: z.enum(CHAT_PROPOSAL_STATUSES),
+  }),
+  // Задача с ТЗ: собеседник в роли продакт-менеджера обсудил её с человеком и записал цель, требования, что не
+  // входит, и подзадачи. Встаёт в бэклог сразу с требованиями, отдельная сессия требований ей не нужна
+  z.object({
+    kind: z.literal('task'),
+    task: taskDraftSchema,
+    goal: z.string().min(1),
+    requirements: z.array(z.string().min(1)).min(1),
+    outOfScope: z.array(z.string()),
+    subtasks: z.array(taskDraftSchema),
     place: z.enum(TASK_PLACES).default('bottom'),
     status: z.enum(CHAT_PROPOSAL_STATUSES),
   }),
