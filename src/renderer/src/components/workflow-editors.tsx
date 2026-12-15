@@ -6,20 +6,31 @@ import {
   CONTENT_SCOPES,
   DEFAULT_ACCEPTANCE_ASPECTS,
   DEFAULT_DELIVERY_LAYERS,
+  pmActive,
+  REVIEW_SEVERITIES,
+  SEVERITY_INHERIT,
+  taskAuthor,
 } from '@shared/project-config';
 import type {
+  AcceptancePmSettings,
+  AcceptanceTechReviewSettings,
   BrowserMode,
   ContentScope,
   DeliveryMode,
   NewTaskSource,
+  PmCheck,
+  PmScope,
+  PmStrictness,
   ProjectConfig,
+  TechReviewScope,
   WorkflowSettings,
 } from '@shared/project-config';
 
 import { call, errorText } from '../lib/api';
+import { SEVERITY_CHOICES } from '../lib/vocabulary';
 
 import { QueueModelsEditor } from './config-editors';
-import { Button, ChoiceCards, Field, IconButton, Input, Switch, Textarea } from './ui';
+import { Button, ChoiceCards, Field, IconButton, Input, Select, Switch, Textarea } from './ui';
 
 type Patch = (change: (config: ProjectConfig) => ProjectConfig) => void;
 
@@ -45,6 +56,12 @@ const NEW_TASK_OPTIONS: { value: NewTaskSource; title: string; about: string }[]
     title: 'Агент заводит сам',
     about:
       'Дописывает задачи по ходу работы, а на пустом бэклоге планирует новые по идее и целям проекта',
+  },
+  {
+    value: 'pm',
+    title: 'Продакт-менеджер',
+    about:
+      'Планирует на пустом бэклоге по цели проекта и эталону. Агент только делит текущую задачу на части',
   },
   {
     value: 'human',
@@ -131,6 +148,7 @@ function TextList({
 }
 
 const MAX_RETURNS = 10;
+const TECH_SEVERITIES = [SEVERITY_INHERIT, ...REVIEW_SEVERITIES] as const;
 
 // Роль приёмки: включена ли, сколько раз может вернуть задачу, и свои настройки ниже
 function RoleBlock({
@@ -188,15 +206,77 @@ function RoleBlock({
   );
 }
 
+const PM_SCOPE_OPTIONS: { value: PmScope; title: string; about: string }[] = [
+  {
+    value: 'task',
+    title: 'Сделанное в задаче',
+    about: 'Её требования и её код. Что было до задачи и не менялось, не оценивает',
+  },
+  {
+    value: 'flow',
+    title: 'Сценарий целиком',
+    about:
+      'Проходит возможность от входа до результата, вместе со старыми частями: сломанное в сценарии вернёт, даже если задача его не трогала',
+  },
+];
+
+const PM_CHECK_OPTIONS: { value: PmCheck; title: string; about: string }[] = [
+  {
+    value: 'auto',
+    title: 'Как получится',
+    about: 'Вживую в браузере, если он доступен сессии, иначе по коду',
+  },
+  {
+    value: 'code',
+    title: 'По коду',
+    about: 'Без запуска приложения и браузера: дешевле и быстрее',
+  },
+  {
+    value: 'live',
+    title: 'Только вживую',
+    about: 'Запускает и протыкивает. Не смог проверить вживую — не принимает',
+  },
+];
+
+const PM_STRICTNESS_OPTIONS: { value: PmStrictness; title: string; about: string }[] = [
+  {
+    value: 'complete',
+    title: 'Всё недостающее',
+    about: 'Возвращает всё, чего не хватает по требованиям, слоям и аспектам',
+  },
+  {
+    value: 'blocking',
+    title: 'Только блокирующее',
+    about: 'Нарушенные требования и поломки. Мелкие недочёты отмечает и принимает',
+  },
+];
+
+const TECH_SCOPE_OPTIONS: { value: TechReviewScope; title: string; about: string }[] = [
+  {
+    value: 'round',
+    title: 'Только новые коммиты',
+    about: 'В повторном круге смотрит исправления после прошлого круга',
+  },
+  {
+    value: 'task',
+    title: 'Весь код задачи',
+    about:
+      'Каждый круг заново от начала задачи: дороже, но видит, как исправления легли на остальное',
+  },
+];
+
 // Как цикл ведёт работу: доводка возможностей до конца, из чего состоит «готово», приёмка, кто ставит задачи
 export function WorkflowEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
   const id = useId();
   const workflow = config.workflow;
-  const acceptance = workflow.acceptance;
+  const { pm, techReview } = workflow.acceptance;
   const set = (change: Partial<WorkflowSettings>): void =>
     patch(current => ({ ...current, workflow: { ...current.workflow, ...change } }));
-  const setAcceptance = (change: Partial<WorkflowSettings['acceptance']>): void =>
-    set({ acceptance: { ...acceptance, ...change } });
+  const setPm = (change: Partial<AcceptancePmSettings>): void =>
+    set({ acceptance: { ...workflow.acceptance, pm: { ...pm, ...change } } });
+  const setTech = (change: Partial<AcceptanceTechReviewSettings>): void =>
+    set({ acceptance: { ...workflow.acceptance, techReview: { ...techReview, ...change } } });
+  const pmAvailable = pmActive(workflow);
   return (
     <div className="flex flex-col gap-6">
       <Field label="Как делать задачи">
@@ -234,96 +314,151 @@ export function WorkflowEditor({ config, patch }: { config: ProjectConfig; patch
               onChange={content => set({ content })}
             />
           </Field>
-          <div className="flex flex-col gap-5 rounded-lg border border-line bg-raised p-4">
-            <Switch
-              id={`${id}-acceptance`}
-              checked={acceptance.enabled}
-              onChange={enabled => setAcceptance({ enabled })}
-              label="Приёмка возможностей"
-              description="Когда все подзадачи задачи закрыты, цикл сдаёт её на приёмку: сначала техревьюер смотрит только её код, затем продакт-менеджер решает по требованиям, которые сам написал до работы. Недостающее возвращается подзадачами той же задачи"
-            />
-            {acceptance.enabled ? (
-              <>
-                <RoleBlock
-                  id={`${id}-pm`}
-                  label="Продакт-менеджер"
-                  description="До первой строки кода сверяет задачу с целью проекта и эталоном, пишет проверяемые требования и делит её на подзадачи (или отклоняет). Когда подзадачи закрыты, решает, готова ли задача. Две сессии на задачу плюс по одной на каждый возврат"
-                  enabled={acceptance.pm.enabled}
-                  maxReturns={acceptance.pm.maxReturns}
-                  onEnabled={enabled => setAcceptance({ pm: { ...acceptance.pm, enabled } })}
-                  onMaxReturns={maxReturns =>
-                    setAcceptance({ pm: { ...acceptance.pm, maxReturns } })
-                  }>
-                  <QueueModelsEditor
-                    config={config}
-                    models={acceptance.pm.models}
-                    title="Модели продакт-менеджера по очереди"
-                    role="продакт-менеджер"
-                    firstLabel="работает первым"
-                    onChange={models => setAcceptance({ pm: { ...acceptance.pm, models } })}
-                  />
-                </RoleBlock>
-                <RoleBlock
-                  id={`${id}-tech`}
-                  label="Техревью задачи"
-                  description="Смотрит только коммиты задачи, в повторном круге — только новые. Порог и правила — из «Ревью кода». Пока он находит важное, продакт-менеджер не тратит сессию"
-                  enabled={acceptance.techReview.enabled}
-                  maxReturns={acceptance.techReview.maxReturns}
-                  onEnabled={enabled =>
-                    setAcceptance({ techReview: { ...acceptance.techReview, enabled } })
-                  }
-                  onMaxReturns={maxReturns =>
-                    setAcceptance({ techReview: { ...acceptance.techReview, maxReturns } })
-                  }>
-                  <QueueModelsEditor
-                    config={config}
-                    models={acceptance.techReview.models}
-                    inherited={config.review.models}
-                    inheritedLabel="как в «Ревью кода»"
-                    title="Модели техревьюера по очереди"
-                    role="техревью"
-                    firstLabel="проверяет первым"
-                    onChange={models =>
-                      setAcceptance({ techReview: { ...acceptance.techReview, models } })
-                    }
-                  />
-                </RoleBlock>
-                {!acceptance.pm.enabled && !acceptance.techReview.enabled ? (
-                  <p className="text-[12.5px] text-warn">
-                    Оба проверяющих выключены: принимать некому, приёмка не идёт.
-                  </p>
-                ) : null}
-                <p className="text-[12.5px] leading-relaxed text-text-3">
-                  У каждого свой счётчик возвратов: технические доработки не съедают круги
-                  продакт-менеджера. Исчерпал круги техревьюер — его замечания решает
-                  продакт-менеджер; исчерпал продакт-менеджер — задача с причиной уходит в
-                  заблокированные, и цикл берётся за следующую.
-                </p>
-                <Field
-                  label="Аспекты качества"
-                  hint="По каждому продакт-менеджер выносит суждение: интерфейс, логика, надёжность — что важно в этом проекте">
-                  <TextList
-                    label="Аспекты"
-                    items={acceptance.aspects}
-                    defaults={DEFAULT_ACCEPTANCE_ASPECTS}
-                    placeholder="Например: доступность с клавиатуры, мобильная вёрстка"
-                    onChange={aspects => setAcceptance({ aspects })}
-                  />
-                </Field>
-                <Field
-                  label="Эталон и критерии"
-                  hint="С чем сверять и что обязательно: оригинал, который повторяете, макеты, ТЗ, пути к документации. Пусто — только слои и аспекты"
-                  htmlFor={`${id}-criteria`}>
-                  <Textarea
-                    id={`${id}-criteria`}
-                    rows={4}
-                    value={acceptance.criteria}
-                    placeholder="Например: сверяй с макетами в docs/design и с поведением в docs/spec.md; окно должно открываться из главного меню"
-                    onChange={event => setAcceptance({ criteria: event.target.value })}
-                  />
-                </Field>
-              </>
-            ) : null}
+          <div className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4">
+            <div className="flex flex-col gap-1">
+              <h3 className="text-[14px] font-semibold">Приёмка возможностей</h3>
+              <p className="text-[12.5px] leading-relaxed text-text-3">
+                Когда все подзадачи закрыты, задачу проверяют включённые роли: сначала техревьюер,
+                затем продакт-менеджер. Недостающее возвращается подзадачами той же задачи. Обе роли
+                выключены — задача считается сделанной сразу.
+              </p>
+            </div>
+            <RoleBlock
+              id={`${id}-pm`}
+              label="Продакт-менеджер"
+              description="До первой строки кода сверяет задачу с целью проекта и эталоном, пишет проверяемые требования и делит её на подзадачи (или отклоняет). Когда подзадачи закрыты, решает, готова ли задача. Две сессии на задачу плюс по одной на каждый возврат"
+              enabled={pm.enabled}
+              maxReturns={pm.maxReturns}
+              onEnabled={enabled => setPm({ enabled })}
+              onMaxReturns={maxReturns => setPm({ maxReturns })}>
+              <Field label="Что проверяет при сдаче">
+                <ChoiceCards
+                  label="Что проверяет продакт-менеджер"
+                  value={pm.scope}
+                  options={PM_SCOPE_OPTIONS}
+                  onChange={scope => setPm({ scope })}
+                />
+              </Field>
+              <Field
+                label="Как проверяет"
+                hint={
+                  config.browser.mode === 'never'
+                    ? 'Браузер в проекте выключен: вживую — только запуском приложения командами'
+                    : 'Браузер — Claude in Chrome, настраивается в разделе «Браузер»'
+                }>
+                <ChoiceCards
+                  label="Как проверяет продакт-менеджер"
+                  value={pm.check}
+                  options={PM_CHECK_OPTIONS}
+                  onChange={check => setPm({ check })}
+                />
+              </Field>
+              <Field label="Что возвращает">
+                <ChoiceCards
+                  label="Что возвращает продакт-менеджер"
+                  value={pm.strictness}
+                  options={PM_STRICTNESS_OPTIONS}
+                  onChange={strictness => setPm({ strictness })}
+                />
+              </Field>
+              <Field
+                label="Аспекты качества"
+                hint="По каждому продакт-менеджер выносит суждение: интерфейс, логика, надёжность — что важно в этом проекте">
+                <TextList
+                  label="Аспекты"
+                  items={pm.aspects}
+                  defaults={DEFAULT_ACCEPTANCE_ASPECTS}
+                  placeholder="Например: доступность с клавиатуры, мобильная вёрстка"
+                  onChange={aspects => setPm({ aspects })}
+                />
+              </Field>
+              <Field
+                label="Эталон и критерии"
+                hint="С чем сверять и что обязательно: оригинал, который повторяете, макеты, ТЗ, пути к документации. Пусто — только слои и аспекты"
+                htmlFor={`${id}-criteria`}>
+                <Textarea
+                  id={`${id}-criteria`}
+                  rows={4}
+                  value={pm.criteria}
+                  placeholder="Например: сверяй с макетами в docs/design и с поведением в docs/spec.md; окно должно открываться из главного меню"
+                  onChange={event => setPm({ criteria: event.target.value })}
+                />
+              </Field>
+              <QueueModelsEditor
+                config={config}
+                models={pm.models}
+                title="Модели продакт-менеджера по очереди"
+                role="продакт-менеджер"
+                firstLabel="работает первым"
+                onChange={models => setPm({ models })}
+              />
+            </RoleBlock>
+            <RoleBlock
+              id={`${id}-tech`}
+              label="Техревью задачи"
+              description="Смотрит только коммиты задачи. Пока он находит важное, продакт-менеджер не тратит сессию"
+              enabled={techReview.enabled}
+              maxReturns={techReview.maxReturns}
+              onEnabled={enabled => setTech({ enabled })}
+              onMaxReturns={maxReturns => setTech({ maxReturns })}>
+              <Field label="Повторный круг">
+                <ChoiceCards
+                  label="Что техревьюер смотрит в повторном круге"
+                  value={techReview.scope}
+                  options={TECH_SCOPE_OPTIONS}
+                  onChange={scope => setTech({ scope })}
+                />
+              </Field>
+              <Field
+                label="Что возвращает"
+                hint="Находки ниже порога остаются в отчёте и не возвращают задачу"
+                htmlFor={`${id}-tech-severity`}>
+                <Select
+                  id={`${id}-tech-severity`}
+                  className="max-w-[360px]"
+                  value={techReview.minSeverity}
+                  onChange={event => {
+                    const value = TECH_SEVERITIES.find(item => item === event.target.value);
+                    if (value) setTech({ minSeverity: value });
+                  }}>
+                  <option value={SEVERITY_INHERIT}>
+                    Как в «Ревью кода» — {SEVERITY_CHOICES[config.review.minSeverity].toLowerCase()}
+                  </option>
+                  {REVIEW_SEVERITIES.map(severity => (
+                    <option key={severity} value={severity}>
+                      {SEVERITY_CHOICES[severity]}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field
+                label="Свои правила техревью"
+                hint="Дописываются к правилам «Ревью кода», а не заменяют их. Например: в задаче не требовать тестов"
+                htmlFor={`${id}-tech-rules`}>
+                <Textarea
+                  id={`${id}-tech-rules`}
+                  rows={3}
+                  value={techReview.rules}
+                  onChange={event => setTech({ rules: event.target.value })}
+                />
+              </Field>
+              <QueueModelsEditor
+                config={config}
+                models={techReview.models}
+                inherited={config.review.models}
+                inheritedLabel="как в «Ревью кода»"
+                title="Модели техревьюера по очереди"
+                role="техревью"
+                firstLabel="проверяет первым"
+                onChange={models => setTech({ models })}
+              />
+            </RoleBlock>
+            <p className="text-[12.5px] leading-relaxed text-text-3">
+              У каждой роли свой счётчик возвратов: технические доработки не съедают круги
+              продакт-менеджера. Исчерпал круги техревьюер — его замечания решает продакт-менеджер;
+              исчерпал продакт-менеджер — задача с причиной уходит в заблокированные, и цикл берётся
+              за следующую.
+            </p>
           </div>
         </>
       ) : null}
@@ -331,10 +466,30 @@ export function WorkflowEditor({ config, patch }: { config: ProjectConfig; patch
         <ChoiceCards
           label="Кто ставит новые задачи"
           value={workflow.newTasks}
-          options={NEW_TASK_OPTIONS}
+          options={NEW_TASK_OPTIONS.map(option =>
+            option.value === 'pm' && !pmAvailable
+              ? {
+                  ...option,
+                  disabled: workflow.newTasks !== 'pm',
+                  about: 'Нужен продакт-менеджер: режим «Доводить до конца» и роль в приёмке',
+                }
+              : option,
+          )}
           onChange={newTasks => set({ newTasks })}
         />
       </Field>
+      {workflow.newTasks === 'pm' && !pmAvailable ? (
+        <p className="text-[12.5px] text-warn">
+          Продакт-менеджер выключен: пока его нет, задачи ставит агент.
+        </p>
+      ) : null}
+      {taskAuthor(workflow) === 'pm' ? (
+        <p className="text-[12.5px] leading-relaxed text-text-3">
+          Продакт-менеджер планирует своей моделью, когда бэклог опустел, и по кнопке «Спланировать
+          задачи». Агент только делит текущую задачу на части, а идеи записывает в analysis.md —
+          продакт-менеджер их прочтёт.
+        </p>
+      ) : null}
       {workflow.newTasks === 'human' ? (
         <p className="text-[12.5px] leading-relaxed text-text-3">
           Ревью кода и приёмка по-прежнему ставят найденное в бэклог, если включены. Кнопка

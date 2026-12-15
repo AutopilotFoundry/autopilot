@@ -2,7 +2,12 @@ import { z } from 'zod';
 
 import { cappedList, clippedText } from '@shared/agent-output';
 import { CONTENT_SCOPE_LABELS, REVIEW_TAG } from '@shared/project-config';
-import type { AcceptanceSettings, WorkflowSettings } from '@shared/project-config';
+import type {
+  AcceptanceSettings,
+  PmScope,
+  PmStrictness,
+  WorkflowSettings,
+} from '@shared/project-config';
 import type { BacklogItemRecord, Requirement, TaskDraft } from '@shared/tasks';
 
 import { CHANGE_KINDS } from './branch.policy';
@@ -182,7 +187,7 @@ export class AcceptancePolicy {
     },
   ): string {
     const { workflow, item } = input;
-    const criteria = workflow.acceptance.criteria.trim();
+    const criteria = workflow.acceptance.pm.criteria.trim();
     const existing = item.subtasks.map(subtask => `- ${subtask.title}`).join('\n');
     return `Ты продакт-менеджер проекта «${input.projectName}». Автономный агент собирается делать задачу бэклога; до первой
 строки кода ты определяешь, что значит «готово», и делишь задачу на подзадачи. Агент делает по одной подзадаче за
@@ -233,6 +238,43 @@ ${input.repos}
 `;
   }
 
+  // Планирование продакт-менеджером, когда задачи ставит он: открытых задач нет, он заводит следующие по цели
+  // проекта. rules — фокус, размер задач и команды бэклога, общие с планированием агента
+  public planPrompt(
+    input: ProjectBrief & { analysisPath: string; maxTasks: number; rules: string },
+  ): string {
+    const { workflow } = input;
+    const criteria = workflow.acceptance.pm.criteria.trim();
+    return `Ты продакт-менеджер проекта «${input.projectName}». Открытых задач в бэклоге нет, и новые задачи в этом проекте
+ставишь ты: автономный агент только делает их. Реши, что проекту нужнее всего дальше. Никого не спрашивай.
+
+Идея проекта:
+${input.idea || '(не описана)'}
+
+Цели и планка качества:
+${input.goals || '(не описаны)'}
+${criteria ? `\nЭталон и критерии от человека (важнее остального):\n${criteria}\n` : ''}
+Готово у каждой задачи — это все применимые слои:
+${workflow.layers.map(layer => `- ${layer}`).join('\n')}
+
+Репозитории:
+${input.repos}
+
+Как работать:
+1. Найди в CLAUDE.md или AGENTS.md репозиториев раздел о направлении проекта и эталоне. Сверь с ним, что уже есть:
+   код (grep) и сделанное раньше (\`autopilot task search "слова"\`). Заблокированное там же: не ставь его снова без
+   новой причины.
+2. Прочитай идеи агента в ${input.analysisPath}: он записывает туда то, что заметил по ходу работы.
+3. Сначала — начатые и недоделанные возможности (нет интерфейса, нет связки частей, нет наполнения), затем новые по
+   эталону, по важности для пользователя.
+4. Заведи до ${input.maxTasks} задач командой autopilot task add. Каждая — возможность целиком для пользователя, с телом:
+   зачем она цели проекта и что в неё входит. Требования и подзадачи ты напишешь отдельно, перед работой над задачей.
+
+Код и файлы не правь, не коммить: любая правка будет откатена.
+${input.rules}
+`;
+  }
+
   // Повторная сдача после возврата продакт-менеджера: он уже смотрел задачу и видит только новые коммиты
   public repeatRound(item: BacklogItemRecord): boolean {
     return item.pmReturns > 0 && Object.keys(item.accepted).length > 0;
@@ -242,14 +284,16 @@ ${input.repos}
     input: ProjectBrief & {
       item: BacklogItemRecord;
       findings: ReviewFinding[];
-      browser: boolean;
+      // Проверка вживую: у сессии есть браузер; required — без живой проверки не принимать
+      live: { browser: boolean; required: boolean };
       verdictPath: string;
       digest: RepoDigest[];
       repeat: boolean;
     },
   ): string {
-    const { workflow, item, repeat } = input;
-    const criteria = workflow.acceptance.criteria.trim();
+    const { workflow, item, repeat, live } = input;
+    const pm = workflow.acceptance.pm;
+    const criteria = workflow.acceptance.pm.criteria.trim();
     const bases = Object.entries(item.bases);
     const requirements =
       item.requirements.length > 0
@@ -311,7 +355,7 @@ ${bases.length > 0 ? `\nВесь код задачи — \`git diff <база>..
 ${workflow.layers.map(layer => `- ${layer}`).join('\n')}
 
 Аспекты качества, по каждому применимому вынеси суждение:
-${workflow.acceptance.aspects.map(aspect => `- ${aspect}`).join('\n') || '- (не заданы)'}
+${workflow.acceptance.pm.aspects.map(aspect => `- ${aspect}`).join('\n') || '- (не заданы)'}
 
 Наполнение по решению человека: ${CONTENT_SCOPE_LABELS[workflow.content].prompt}. Больше этого не требуй, меньше — не принимай.
 
@@ -326,14 +370,39 @@ ${criteria ? `\nЭталон и критерии приёмки от челов�
    коммита или заметкой. Не нашёл места по сводке — ищи grep по диффу, прежде чем решать. Изменённые файлы, которые не
    относятся ни к одному требованию, тоже просмотри: там бывают поломки соседнего. Убедись, что слои связаны — данные доходят до интерфейса, действия интерфейса доходят до
    логики, нет заглушек и «пока нет».
-3. ${input.browser ? 'Протыкай задачу в браузере (Claude in Chrome), если у неё есть интерфейс: основной сценарий, пустые и ошибочные состояния. Если браузер недоступен, проверь по коду и запиши это в checked.' : 'Браузера в этой сессии нет: интерфейс проверь по коду — окна, кнопки, состояния и их связь с данными.'}
-4. Не требуй того, чего нет в требованиях, слоях и критериях; не придирайся к стилю. Каждое недостающее — конкретное
-   законченное изменение на одну сессию агента${item.requirements.length > 0 ? ', с номером требования в названии' : ''}.
+3. ${this.liveStep(live)}
+4. ${this.scopeStep(pm.scope, repeat)}
+5. ${this.strictnessStep(pm.strictness)} Не требуй того, чего нет в требованиях, слоях и критериях; не придирайся к
+   стилю. Каждое недостающее — конкретное законченное изменение на одну сессию агента${item.requirements.length > 0 ? ', с номером требования в названии' : ''}.
 
 Код не правь, не коммить: любая правка будет откатена. Единственное, что ты пишешь, — файл ${input.verdictPath} с JSON:
 {"accepted":false,"checked":"что и как проверил: требования, слои, аспекты","missing":[{"title":"Чего не хватает, коротко","details":"Где и что сделать, файлы"}]}
 accepted: true — только если задача готова целиком; тогда missing пустой.
 `;
+  }
+
+  // Как проверять: вживую в браузере или по коду; при обязательной живой проверке без неё задача не принимается
+  private liveStep(live: { browser: boolean; required: boolean }): string {
+    if (live.required)
+      return live.browser
+        ? 'Проверь задачу вживую в браузере (Claude in Chrome): запусти приложение, пройди основной сценарий, пустые и ошибочные состояния. Это обязательно: если браузер или приложение не запустились, не принимай — верни в missing подзадачу «Проверить вживую: …» с причиной.'
+        : 'Человек требует живой проверки, а браузера у сессии нет: запусти приложение командами и проверь сценарий так, как увидит пользователь. Не смог проверить вживую — не принимай, верни в missing подзадачу «Проверить вживую: …» с причиной.';
+    return live.browser
+      ? 'Протыкай задачу в браузере (Claude in Chrome), если у неё есть интерфейс: основной сценарий, пустые и ошибочные состояния. Если браузер недоступен, проверь по коду и запиши это в checked.'
+      : 'Проверяй по коду, приложение не запускай: окна, кнопки, состояния и их связь с данными.';
+  }
+
+  // Охват приёмки: только сделанное в задаче или весь пользовательский сценарий возможности
+  private scopeStep(scope: PmScope, repeat: boolean): string {
+    if (scope === 'flow' && !repeat)
+      return 'Проверь возможность целиком, как её увидит пользователь: весь сценарий от входа до результата, вместе с частями, которые были до задачи. Сломанное или недоделанное в этом сценарии верни, даже если задача его не трогала.';
+    return 'Проверяй только сделанное в задаче: её требования и её код. Что было до задачи и в ней не менялось, не оценивай.';
+  }
+
+  private strictnessStep(strictness: PmStrictness): string {
+    return strictness === 'blocking'
+      ? 'Возвращай только блокирующее: без чего возможностью нельзя пользоваться, нарушенное требование, поломку. Мелкие недочёты упомяни в checked и прими.'
+      : 'Возвращай всё недостающее по требованиям, слоям и аспектам.';
   }
 
   private digestText(entry: RepoDigest): string {

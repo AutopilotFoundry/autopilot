@@ -6,6 +6,7 @@ import {
   effectiveTagRules,
   TASK_FOCUS_KINDS,
   TASK_FOCUS_LABELS,
+  taskAuthor,
 } from '@shared/project-config';
 import type {
   Check,
@@ -21,6 +22,7 @@ import type {
 } from '@shared/project-config';
 
 import type { Project } from '../../project';
+import type { DocsChange } from '../domain/polices/docs-upkeep.policy';
 
 // Подстановки в промптах: {{loopDir}}, {{workDir}}, {{repos}}, {{checks}}, {{idea}}, {{goals}}, {{name}}, {{docs}}
 export class PromptRenderer {
@@ -77,25 +79,37 @@ export const PLAN_ONLY_ADDENDUM = `
 правилам выше и заведи до 5 новых задач по важности командой autopilot task add, кратко запиши обоснование в
 analysis.md и выйди.`;
 
-// Раз в несколько задач: агент сверяет общий документ проекта с кодом, чтобы следующие сессии и другие агенты
-// начинали с верной картины. В репозиториях, где документ в .gitignore, он локальный: правится без коммита
-// localFiles — файлы в .gitignore по репозиториям: их правят на месте, но не коммитят
-export function docsUpkeepAddendum(
-  docs: DocsSettings,
-  localFiles: { repo: string; file: string }[],
-): string {
+// Сверка документации — своя итерация раз в несколько задач: агент сверяет документы проекта с кодом, изменённым
+// после прошлой сверки, чтобы следующие сессии и другие агенты начинали с верной картины. В репозиториях, где документ
+// в .gitignore, он локальный: правится без коммита. localFiles — такие файлы по репозиториям
+export function docsUpkeepPrompt(input: {
+  projectName: string;
+  docs: DocsSettings;
+  repos: string;
+  changes: DocsChange[];
+  localFiles: { repo: string; file: string }[];
+}): string {
+  const { docs } = input;
   const [primary = 'CLAUDE.md'] = docs.files;
   const list = docs.files.map(file => `\`${file}\``).join(', ');
-  const local = localFiles.length
-    ? `\nВ .gitignore (правь на месте, не коммить и не добавляй через git add -f): ${localFiles.map(item => `${item.repo}/${item.file}`).join(', ')}.`
+  const local = input.localFiles.length
+    ? `\nВ .gitignore (правь на месте, не коммить и не добавляй через git add -f): ${input.localFiles.map(item => `${item.repo}/${item.file}`).join(', ')}.`
     : '';
   const scope =
     docs.scope === 'auto'
-      ? `документацию каждого репозитория, который менял. Найди её сам: файлы инструкций агентов (CLAUDE.md и
-AGENTS.md в корне и в подпапках, GEMINI.md, .cursor/rules, .github/copilot-instructions.md и подобные), README,
-папку docs и другие описания устройства проекта. Обязательно поддерживай: ${list}.`
-      : `документацию в корне каждого репозитория, который менял, — только эти файлы: ${list} (шаблоны с * — все
-подходящие файлы).`;
+      ? `Найди документацию сам: файлы инструкций агентов (CLAUDE.md и AGENTS.md в корне и в подпапках, GEMINI.md,
+.cursor/rules, .github/copilot-instructions.md и подобные), README, папку docs и другие описания устройства проекта.
+Обязательно поддерживай: ${list}.`
+      : `Только эти файлы в корне репозитория: ${list} (шаблоны с * — все подходящие файлы).`;
+  const changes =
+    input.changes.length > 0
+      ? input.changes
+          .map(
+            change =>
+              `${change.repo}:\n${change.commits.map(subject => `  - ${subject}`).join('\n')}${change.more > 0 ? `\n  … и ещё ${change.more} раньше` : ''}`,
+          )
+          .join('\n')
+      : '(коммитов задач не было: сверь документацию с кодом целиком)';
   const agents = docs.files.filter(file => file === 'CLAUDE.md' || file === 'AGENTS.md');
   const sync =
     agents.length > 1
@@ -108,14 +122,19 @@ AGENTS.md в корне и в подпапках, GEMINI.md, .cursor/rules, .git
 сворачивай историю изменений в правила, оставляй то, без чего агент ошибётся: устройство, команды, конвенции,
 неочевидные решения и их причины. Длинные справочные разделы выноси в docs/ и ссылайся на них.`
     : '';
-  return `
+  return `Ты автономный агент проекта «${input.projectName}». Эта сессия — только сверка документации проекта с кодом:
+задач бэклога не делай и код не меняй.
 
-## Документация проекта
+Репозитории:
+${input.repos}
 
-После задачи сверь с текущим кодом ${scope} Назначение, архитектура, команды, конвенции, важные решения: исправь
-устаревшее, допиши новое, убери неверное. Пиши как справочник, а не журнал изменений. Если ${primary} нет — создай
-его; остальные файлы не заводи без нужды. Если всё актуально — ничего не меняй.${sync}${optimize}${local}
-Правку закоммить отдельным коммитом docs.`;
+Что изменилось после прошлой сверки (коммиты задач по репозиториям):
+${changes}
+
+Сверь с текущим кодом документацию репозиториев, где был код. ${scope} Назначение, архитектура, команды, конвенции,
+важные решения: исправь устаревшее, допиши новое, убери неверное. Пиши как справочник, а не журнал изменений. Если
+${primary} нет — создай его; остальные файлы не заводи без нужды. Если всё актуально — ничего не меняй.${sync}${optimize}${local}
+Правку закоммить отдельным коммитом docs в каждом изменённом репозитории.`;
 }
 
 // Фокус проекта: какие задачи агент заводит сам. Все виды включены — ограничения нет и приписки тоже
@@ -159,11 +178,13 @@ ${
 а не новой задачей.${acceptanceActive(workflow) ? ' Когда закроются все подзадачи, задачу проверят техревьюер и продакт-менеджер и вернут недостающее подзадачами.' : ''}`
 }`);
   }
-  if (workflow.newTasks === 'human' && !planning) {
-    parts.push(`## Задачи ставит человек
+  const author = taskAuthor(workflow);
+  if (author !== 'agent' && !planning) {
+    const who = author === 'pm' ? 'продакт-менеджер' : 'человек';
+    parts.push(`## Задачи ставит ${who}
 
 Решение человека: новых задач не заводи — ни когда открытых не осталось, ни «заодно» по ходу работы. Можно только
-разбить свою подзадачу на части (split). Идеи для новых задач кратко запиши в analysis.md.`);
+разбить свою подзадачу на части (split). Идеи для новых задач кратко запиши в analysis.md${author === 'pm' ? ': продакт-менеджер прочтёт их при планировании' : ''}.`);
   }
   return parts.length > 0 ? `\n\n${parts.join('\n\n')}` : '';
 }

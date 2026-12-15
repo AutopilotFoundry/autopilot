@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 
+import type { NewTaskSource } from '@shared/project-config';
 import { taskDraftSchema } from '@shared/tasks';
 import type { AgentTaskRequest, TaskDraft } from '@shared/tasks';
 
@@ -8,16 +9,20 @@ import { DomainError } from '../../../shared/domain-error';
 import type { BacklogService } from '../../backlog';
 import type { AgentTaskViewPolicy } from '../domain/polices/agent-task-view.policy';
 
-// Что сессии можно делать с бэклогом: work — над своей подзадачей, plan — заводить задачи, read — только смотреть
+// Что сессии можно делать с бэклогом: work — над своей подзадачей, plan — заводить задачи от имени origin
+// (агент или продакт-менеджер), read — только смотреть
 export type TaskAccess =
-  { kind: 'work'; itemId: string; subtaskId: string } | { kind: 'plan' } | { kind: 'read' };
+  | { kind: 'work'; itemId: string; subtaskId: string }
+  | { kind: 'plan'; origin: 'agent' | 'pm' }
+  | { kind: 'read' };
 
 interface Binding {
   projectId: string;
   // Итерация агента: её откат отменит то, что агент сделал с бэклогом
   iterationId: string;
   access: TaskAccess;
-  humanTasks: boolean;
+  // Кто ставит задачи в проекте: сессия над подзадачей заводит новые, только если агент
+  author: NewTaskSource;
   now: () => string;
 }
 
@@ -123,19 +128,26 @@ export class AgentTaskGateway {
   }
 
   private async add(binding: Binding, text: string): Promise<string> {
-    if (binding.access.kind === 'read')
-      throw new DomainError('task-access', 'В этой сессии бэклог только для чтения');
-    if (binding.humanTasks)
-      throw new DomainError('task-access', 'Новые задачи в этом проекте ставит человек');
+    const origin = this.addOrigin(binding);
     const items = await this.backlog.add(
       binding.projectId,
       this.drafts(text),
       'bottom',
-      'agent',
+      origin,
       binding.iterationId,
       binding.now(),
     );
     return `Добавлено задач в конец бэклога: ${items.length}`;
+  }
+
+  // От чьего имени сессия заводит задачи: планирование — от своего, работа над подзадачей — только если задачи ставит агент
+  private addOrigin(binding: Binding): 'agent' | 'pm' {
+    if (binding.access.kind === 'read')
+      throw new DomainError('task-access', 'В этой сессии бэклог только для чтения');
+    if (binding.access.kind === 'plan') return binding.access.origin;
+    const refusal = this.view.addRefusal(binding.author);
+    if (refusal !== null) throw new DomainError('task-access', refusal);
+    return 'agent';
   }
 
   private requireWork(binding: Binding): Extract<TaskAccess, { kind: 'work' }> {

@@ -15,7 +15,7 @@ import { useState } from 'react';
 
 import type { ProjectDetails } from '@shared/api';
 import type { LoopStatus, SteerMode } from '@shared/loop';
-import { reviewerQueue } from '@shared/project-config';
+import { reviewerQueue, taskAuthor } from '@shared/project-config';
 import type { ReviewScopeKind } from '@shared/project-config';
 
 import { AttachBar, AttachDropZone, useAttachments } from '../components/attachments';
@@ -295,15 +295,17 @@ function ActionDescription({
     );
   }
   if (kind === 'plan') {
+    const byPm = config !== null && taskAuthor(config.workflow) === 'pm';
     return (
       <div className="flex flex-col gap-2">
         <p>
-          Одна сессия планирования: агент изучит проект, сверит его с целями и допишет задачи в
-          бэклог. Код он не меняет, после сессии цикл остановится.
+          Одна сессия планирования: {byPm ? 'продакт-менеджер' : 'агент'} изучит проект, сверит его
+          с целями и допишет задачи в бэклог. Код он не меняет, после сессии цикл остановится.
         </p>
         <p className="text-text-3">
           Удобно перед запуском: посмотреть и поправить план, а потом запустить цикл.
-          {config ? ` Модель — ${config.models.plan.model}.` : ''}
+          {config && !byPm ? ` Модель — ${config.models.plan.model}.` : ''}
+          {byPm ? ' Модель — как у продакт-менеджера в приёмке.' : ''}
         </p>
       </div>
     );
