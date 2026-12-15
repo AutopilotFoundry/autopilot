@@ -20,6 +20,7 @@ import {
   AttachmentChip,
   useAttachments,
 } from '../components/attachments';
+import { useConfirm } from '../components/confirm';
 import { CommitPatchDialog, IterationReviewBar } from '../components/iteration-review';
 import { OutcomeBadge, OutcomeMark } from '../components/marks';
 import { Pagination } from '../components/pagination';
@@ -182,6 +183,7 @@ function NotesBox({ projectId }: { projectId: string }) {
   const notes = useNotes(projectId);
   const add = useAction('notes.add', () => [keys.notes(projectId)]);
   const remove = useAction('notes.remove', () => [keys.notes(projectId)]);
+  const confirm = useConfirm();
   const [text, setText] = useState('');
   const [scope, setScope] = useState<NoteScope>('next');
   const [open, setOpen] = useState(() => readNotesOpen(projectId));
@@ -264,12 +266,20 @@ function NotesBox({ projectId }: { projectId: string }) {
                   icon={X}
                   label="Убрать указание"
                   className="hover:text-fail"
-                  onClick={() => remove.mutate({ projectId, noteId: note.id })}
+                  onClick={() =>
+                    confirm.ask({
+                      title: 'Убрать указание?',
+                      body: 'Агент его больше не получит. Текст указания не сохранится.',
+                      confirmLabel: 'Убрать',
+                      onConfirm: () => remove.mutate({ projectId, noteId: note.id }),
+                    })
+                  }
                 />
               </li>
             ))}
           </ul>
         ) : null}
+        {confirm.dialog}
         <AttachDropZone attachments={attachments}>
           <Textarea
             aria-label="Новое указание"

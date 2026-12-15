@@ -38,7 +38,7 @@ import {
   stripAttachments,
   useAttachments,
 } from '../components/attachments';
-import { ConfirmDialog } from '../components/confirm';
+import { ConfirmDialog, useConfirm } from '../components/confirm';
 import { LoadMore, useRevealed } from '../components/infinite-list';
 import { Pagination } from '../components/pagination';
 import { SplitView, usePane } from '../components/resizable';
@@ -409,6 +409,7 @@ function TaskDialog({
   const resetSpec = useAction('backlog.resetSpec', invalidate);
   const reopen = useAction('backlog.reopen', invalidate);
   const restart = useAction('backlog.restart', invalidate);
+  const confirm = useConfirm();
   // Сделанная или заблокированная задача открывается для просмотра: правки — после «Вернуть в работу»
   const finished = item.status !== 'open';
   // Граница между подзадачами и описанием тянется мышью; ширина запоминается для всех задач
@@ -507,7 +508,15 @@ function TaskDialog({
                     icon={RotateCcw}
                     disabled={pending}
                     title="Сделанные подзадачи остаются, заблокированные открываются заново"
-                    onClick={() => reopen.mutate({ itemId: item.id })}>
+                    onClick={() =>
+                      confirm.ask({
+                        title: 'Вернуть задачу в работу?',
+                        body: 'Задача встанет в конец бэклога. Сделанные подзадачи останутся сделанными, заблокированные откроются заново. Если открытых подзадач не будет, цикл сразу отдаст задачу на приёмку.',
+                        confirmLabel: 'Вернуть в работу',
+                        tone: 'primary',
+                        onConfirm: () => reopen.mutate({ itemId: item.id }),
+                      })
+                    }>
                     Вернуть в работу
                   </Button>
                   <Button
@@ -516,7 +525,14 @@ function TaskDialog({
                     icon={Undo2}
                     disabled={pending}
                     title="Все подзадачи, и сделанные тоже, открываются заново; возвраты приёмки обнуляются"
-                    onClick={() => restart.mutate({ itemId: item.id })}>
+                    onClick={() =>
+                      confirm.ask({
+                        title: 'Начать задачу заново?',
+                        body: 'Все подзадачи, и сделанные тоже, откроются заново, счётчики возвратов приёмки обнулятся. Агент пройдёт задачу с начала.',
+                        confirmLabel: 'Начать заново',
+                        onConfirm: () => restart.mutate({ itemId: item.id }),
+                      })
+                    }>
                     Начать заново: все подзадачи
                   </Button>
                 </>
@@ -528,7 +544,14 @@ function TaskDialog({
                       variant="ghost"
                       icon={Undo2}
                       disabled={pending}
-                      onClick={() => resetSpec.mutate({ itemId: item.id })}>
+                      onClick={() =>
+                        confirm.ask({
+                          title: 'Сбросить требования?',
+                          body: 'Цель, требования и «не входит» удалятся, счётчики возвратов обнулятся. Перед следующей подзадачей продакт-менеджер напишет требования заново.',
+                          confirmLabel: 'Сбросить',
+                          onConfirm: () => resetSpec.mutate({ itemId: item.id }),
+                        })
+                      }>
                       Сбросить требования
                     </Button>
                   ) : null}
@@ -538,7 +561,13 @@ function TaskDialog({
                     icon={Ban}
                     disabled={pending}
                     onClick={() =>
-                      block.mutate({ itemId: item.id, reason: 'заблокировано человеком' })
+                      confirm.ask({
+                        title: 'Заблокировать задачу?',
+                        body: 'Задача уйдёт в заблокированные, цикл возьмётся за следующую. Вернуть её можно из вкладки «Заблокированные».',
+                        confirmLabel: 'Заблокировать',
+                        onConfirm: () =>
+                          block.mutate({ itemId: item.id, reason: 'заблокировано человеком' }),
+                      })
                     }>
                     Заблокировать
                   </Button>
@@ -550,7 +579,14 @@ function TaskDialog({
               variant="danger"
               icon={Trash2}
               disabled={pending}
-              onClick={() => remove.mutate({ itemId: item.id }, { onSuccess: onClose })}>
+              onClick={() =>
+                confirm.ask({
+                  title: 'Удалить задачу?',
+                  body: `«${item.title}» и все её подзадачи удалятся без возврата.`,
+                  confirmLabel: 'Удалить',
+                  onConfirm: () => remove.mutate({ itemId: item.id }, { onSuccess: onClose }),
+                })
+              }>
               Удалить задачу
             </Button>
           </div>
@@ -567,6 +603,7 @@ function TaskDialog({
         }}>
         Изменения в задаче не сохранены и пропадут.
       </ConfirmDialog>
+      {confirm.dialog}
     </Dialog.Root>
   );
 }
@@ -843,6 +880,7 @@ function SubtaskRow({
   const update = useAction('backlog.updateSubtask', invalidate);
   // Переделать подзадачу закрытой задачи: задача вернётся в бэклог, снова откроется только эта подзадача
   const redo = useAction('backlog.redoSubtask', invalidate);
+  const confirm = useConfirm();
   const [expanded, setExpanded] = useState(false);
   const [title, setTitle] = useState(subtask.title);
   const [body, setBody] = useState(subtask.body);
@@ -939,7 +977,15 @@ function SubtaskRow({
               variant="ghost"
               icon={RotateCcw}
               disabled={redo.isPending}
-              onClick={() => redo.mutate({ subtaskId: subtask.id })}>
+              onClick={() =>
+                confirm.ask({
+                  title: 'Переделать подзадачу?',
+                  body: `«${subtask.title}» откроется заново, задача вернётся в конец бэклога. Остальные подзадачи останутся как есть.`,
+                  confirmLabel: 'Переделать',
+                  tone: 'primary',
+                  onConfirm: () => redo.mutate({ subtaskId: subtask.id }),
+                })
+              }>
               Переделать
             </Button>
           </div>
@@ -967,7 +1013,14 @@ function SubtaskRow({
               label="Удалить подзадачу"
               disabled={busy}
               className="hover:text-fail"
-              onClick={() => remove.mutate({ subtaskId: subtask.id })}
+              onClick={() =>
+                confirm.ask({
+                  title: 'Удалить подзадачу?',
+                  body: `«${subtask.title}» удалится без возврата.`,
+                  confirmLabel: 'Удалить',
+                  onConfirm: () => remove.mutate({ subtaskId: subtask.id }),
+                })
+              }
             />
           </div>
         )}
@@ -983,6 +1036,7 @@ function SubtaskRow({
           ) : null}
         </div>
       ) : null}
+      {confirm.dialog}
     </li>
   );
 }
@@ -1019,6 +1073,7 @@ function History({
   const history = useBacklogHistory(projectId, status, page, size, query);
   const invalidate = (): readonly (readonly unknown[])[] => [keys.backlog(projectId)];
   const reopen = useAction('backlog.reopen', invalidate);
+  const confirm = useConfirm();
   const remove = useAction('backlog.remove', invalidate);
   const items = history.data?.items ?? [];
   const error = reopen.error ?? remove.error;
@@ -1075,19 +1130,35 @@ function History({
                 icon={RotateCcw}
                 label="Вернуть в работу: в конец бэклога, нерешённые подзадачи открываются заново"
                 disabled={reopen.isPending}
-                onClick={() => reopen.mutate({ itemId: item.id })}
+                onClick={() =>
+                  confirm.ask({
+                    title: 'Вернуть задачу в работу?',
+                    body: `«${item.title}» встанет в конец бэклога, заблокированные подзадачи откроются заново.`,
+                    confirmLabel: 'Вернуть в работу',
+                    tone: 'primary',
+                    onConfirm: () => reopen.mutate({ itemId: item.id }),
+                  })
+                }
               />
               <IconButton
                 icon={Trash2}
                 label="Удалить из истории"
                 disabled={remove.isPending}
                 className="hover:text-fail"
-                onClick={() => remove.mutate({ itemId: item.id })}
+                onClick={() =>
+                  confirm.ask({
+                    title: 'Удалить задачу из истории?',
+                    body: `«${item.title}» и её подзадачи удалятся без возврата.`,
+                    confirmLabel: 'Удалить',
+                    onConfirm: () => remove.mutate({ itemId: item.id }),
+                  })
+                }
               />
             </div>
           </li>
         ))}
       </ol>
+      {confirm.dialog}
       <Pagination
         page={page}
         total={history.data?.total ?? 0}
