@@ -238,6 +238,8 @@ export interface ApiContract {
   };
   'attachments.read': { input: { projectId: string; file: string }; output: { dataUrl: string } };
   'backlog.open': { input: { projectId: string }; output: BacklogItemRecord[] };
+  // Одна задача с подзадачами, в любом статусе: «Ход» показывает задачу итерации. null — задачу удалили
+  'backlog.get': { input: { itemId: string }; output: BacklogItemRecord | null };
   'backlog.history': {
     input: { projectId: string; status: 'done' | 'blocked'; limit: number; offset: number };
     output: { items: BacklogItemRecord[]; total: number };

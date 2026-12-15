@@ -213,6 +213,7 @@ export class ApiRouter {
         const { projectId } = projectRef.parse(input);
         return backlog.open((await projects.get(projectId)).id);
       },
+      'backlog.get': async (input: unknown) => backlog.get(itemRef.parse(input).itemId),
       'backlog.history': async (input: unknown) => {
         const parsed = projectRef
           .extend({

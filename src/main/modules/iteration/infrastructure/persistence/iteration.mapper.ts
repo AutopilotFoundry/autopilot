@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-import { iterationUsageSchema, REVIEW_DECISIONS } from '@shared/loop';
-import type { IterationRecord, IterationReview, IterationUsage } from '@shared/loop';
+import { iterationUsageSchema, iterationWorkSchema, REVIEW_DECISIONS } from '@shared/loop';
+import type { IterationRecord, IterationReview, IterationUsage, IterationWork } from '@shared/loop';
 
 import { Iteration } from '../../domain/iteration.entity';
 import type { FileMarks } from '../../domain/iteration.entity';
@@ -26,6 +26,7 @@ export class IterationMapper {
       number: row.number,
       kind: row.kind,
       task: row.task,
+      work: IterationMapper.work(row.work),
       model: row.model,
       effort: row.effort,
       branch: row.branch,
@@ -47,6 +48,12 @@ export class IterationMapper {
   private static usage(raw: string | null): IterationUsage | null {
     if (!raw) return null;
     const parsed = iterationUsageSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  }
+
+  private static work(raw: string | null): IterationWork | null {
+    if (!raw) return null;
+    const parsed = iterationWorkSchema.safeParse(JSON.parse(raw));
     return parsed.success ? parsed.data : null;
   }
 
@@ -81,6 +88,7 @@ export class IterationMapper {
     row.number = record.number;
     row.kind = record.kind;
     row.task = record.task;
+    row.work = record.work ? JSON.stringify(record.work) : null;
     row.model = record.model;
     row.effort = record.effort;
     row.branch = record.branch;

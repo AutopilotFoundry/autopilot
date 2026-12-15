@@ -15,6 +15,7 @@ import { IterationPages1734500000000 } from './migrations/1734500000000-iteratio
 import { IterationUsage1734600000000 } from './migrations/1734600000000-iteration-usage';
 import { Backlog1734700000000 } from './migrations/1734700000000-backlog';
 import { BacklogAccepted1734800000000 } from './migrations/1734800000000-backlog-accepted';
+import { IterationWork1734900000000 } from './migrations/1734900000000-iteration-work';
 
 // Локальная база приложения: реестр проектов, история итераций, журнал запусков и настройки.
 // Схема меняется только миграциями, они применяются при старте
@@ -41,6 +42,7 @@ export async function openDatabase(file: string): Promise<DataSource> {
       IterationUsage1734600000000,
       Backlog1734700000000,
       BacklogAccepted1734800000000,
+      IterationWork1734900000000,
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

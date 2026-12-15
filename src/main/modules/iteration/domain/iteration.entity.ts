@@ -5,6 +5,7 @@ import type {
   IterationRecord,
   IterationReview,
   IterationUsage,
+  IterationWork,
 } from '@shared/loop';
 
 import { DomainError } from '../../../shared/domain-error';
@@ -18,6 +19,7 @@ export interface IterationStart {
   number: number;
   kind: IterationKind;
   task: string | null;
+  work: IterationWork | null;
   model: string;
   effort: string;
   branch: string | null;

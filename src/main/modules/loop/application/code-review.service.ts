@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { FinishedOutcome } from '@shared/loop';
-import type { ReviewScopeKind, TagModel } from '@shared/project-config';
+import type { FinishedOutcome, IterationWork } from '@shared/loop';
+import type { CodeReviewSettings, ReviewScopeKind, TagModel } from '@shared/project-config';
 import type { BacklogItemRecord } from '@shared/tasks';
 
 import type { GitClient } from '../../../platform/git/git.client';
@@ -233,6 +233,10 @@ export class CodeReviewService {
       focus: string;
       // Модели ревьюеров роли; без них — модели «Ревью кода»
       models?: TagModel[];
+      // Порог и правила роли; без них — «Ревью кода»
+      settings?: CodeReviewSettings;
+      // Задача, которую проверяет техревью приёмки; у обычного ревью её нет
+      work?: IterationWork;
     },
     settle: (findings: ReviewFinding[]) => Promise<{ outcome: FinishedOutcome; reason: string }>,
   ): Promise<{ costUsd: number; findings: ReviewFinding[] | null }> {
@@ -253,6 +257,7 @@ export class CodeReviewService {
         number,
         kind: 'review',
         task: title,
+        work: request.work ?? null,
         model,
         effort,
         branch: context.run.branch,
@@ -291,7 +296,7 @@ export class CodeReviewService {
       const prompt = this.deps.policy.prompt({
         projectName: project.name,
         ranges,
-        settings: project.config.review,
+        settings: request.settings ?? project.config.review,
         findingsPath,
         goals: project.config.goals,
         focus: request.focus,

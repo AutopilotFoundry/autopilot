@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import type { UpdateState } from './api';
 import type { ChatState } from './chat';
+import { TASK_ORIGINS } from './tasks';
 
 // Состояние цикла одного проекта, как его видит интерфейс
 export const LOOP_PHASES = [
@@ -97,8 +98,18 @@ export type IterationOutcome = (typeof ITERATION_OUTCOMES)[number];
 // Итог законченной итерации
 export type FinishedOutcome = Exclude<IterationOutcome, 'running'>;
 
-// spec — требования продакт-менеджера к возможности до работы; acceptance — его решение по сданной возможности
-export type IterationKind = 'task' | 'plan' | 'review' | 'spec' | 'acceptance';
+// spec — требования продакт-менеджера к возможности до работы; acceptance — его решение по сданной возможности;
+// docs — сверка документации проекта с кодом, своя итерация раз в несколько задач
+export type IterationKind = 'task' | 'plan' | 'review' | 'spec' | 'acceptance' | 'docs';
+
+// Над чем шла итерация: задача бэклога и подзадача (null — итерация над задачей целиком: требования, приёмка,
+// техревью). Снимок на старте: история показывает задачу такой, какой она была, даже если её потом переименовали
+export const iterationWorkSchema = z.object({
+  itemId: z.string(),
+  itemTitle: z.string(),
+  subtask: z.object({ id: z.string(), title: z.string(), origin: z.enum(TASK_ORIGINS) }).nullable(),
+});
+export type IterationWork = z.infer<typeof iterationWorkSchema>;
 
 export interface IterationCommit {
   repo: string;
@@ -146,6 +157,7 @@ export interface IterationRecord {
   number: number;
   kind: IterationKind;
   task: string | null;
+  work: IterationWork | null;
   model: string;
   effort: string;
   branch: string | null;
