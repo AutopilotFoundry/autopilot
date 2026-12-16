@@ -11,9 +11,10 @@ import type { Trash } from '../../../platform/desktop/desktop';
 import type { GitClient } from '../../../platform/git/git.client';
 import { DomainError } from '../../../shared/domain-error';
 import type { EventBus } from '../../../shared/event-bus';
+import { t } from '../../../shared/i18n';
 import type { ProjectConfigPolicy } from '../domain/project-config.policy';
 import type { Project } from '../domain/project.entity';
-import { DEFAULT_BACKLOG, DEFAULT_FIX_PROMPT, DEFAULT_PROMPT } from '../domain/prompt-templates';
+import { DEFAULT_BACKLOG, defaultFixPrompt, defaultPrompt } from '../domain/prompt-templates';
 
 import type { ConfigStorePort } from './ports/config-store.port';
 import type { FolderInspectorPort } from './ports/folder-inspector.port';
@@ -45,8 +46,7 @@ export class ProjectService {
 
   public async get(projectId: string): Promise<Project> {
     const project = await this.projects.findById(projectId);
-    if (!project)
-      throw new DomainError('project-not-found', 'Проект не найден: возможно, его отключили');
+    if (!project) throw new DomainError('project-not-found', t('errors:projectNotFound'));
     return project;
   }
 
@@ -55,17 +55,14 @@ export class ProjectService {
   }
 
   public defaultPrompts(): { prompt: string; fixPrompt: string; backlog: string } {
-    return { prompt: DEFAULT_PROMPT, fixPrompt: DEFAULT_FIX_PROMPT, backlog: DEFAULT_BACKLOG };
+    return { prompt: defaultPrompt(), fixPrompt: defaultFixPrompt(), backlog: DEFAULT_BACKLOG };
   }
 
   public async create(input: CreateProjectInput): Promise<Project> {
     const rootDir = resolve(input.rootDir);
     await this.assertFreeFolder(rootDir);
     if (await this.configs.exists(rootDir)) {
-      throw new DomainError(
-        'config-exists',
-        'В папке уже есть .autopilot/config.json: подключи проект вместо создания',
-      );
+      throw new DomainError('config-exists', t('errors:configExists'));
     }
     const config = this.policy.parse(input.config);
     await this.configs.write(rootDir, config);
@@ -85,7 +82,10 @@ export class ProjectService {
     await this.assertFreeFolder(rootDir);
     const loaded = await this.configs.read(rootDir);
     if (!loaded.config)
-      throw new DomainError('config-invalid', `Конфигурация не читается: ${loaded.error}`);
+      throw new DomainError(
+        'config-invalid',
+        t('errors:configUnreadable', { error: loaded.error }),
+      );
     this.policy.assertConsistent(loaded.config);
     const project = await this.projects.add(rootDir);
     await this.files.ensureLayout(project);
@@ -108,7 +108,7 @@ export class ProjectService {
   // отчёты, журнал запусков — удаляются каскадом вместе с проектом. Код и git ветки репозиториев не трогаются
   public async remove(projectId: string, purge: boolean): Promise<void> {
     if (this.loops.isActive(projectId))
-      throw new DomainError('loop-active', 'Сначала останови цикл проекта');
+      throw new DomainError('loop-active', t('errors:loopActiveStopFirst'));
     const project = await this.get(projectId);
     if (purge) await this.trash.move(project.loopDir);
     await this.projects.remove(projectId);
@@ -131,7 +131,7 @@ export class ProjectService {
     const project = await this.get(projectId);
     // Проверка до записи: notes.json читается той же схемой, и не прошедшее её указание пропало бы молча
     if (text.trim().length > MAX_NOTE_TEXT)
-      throw new DomainError('note-long', `Указание длиннее ${MAX_NOTE_TEXT} символов`);
+      throw new DomainError('note-long', t('errors:noteLong', { max: MAX_NOTE_TEXT }));
     await this.assertAttachments(project, attachments);
     const notes = [
       ...(await this.files.readNotes(project)),
@@ -153,9 +153,9 @@ export class ProjectService {
     name: string,
     data: Buffer,
   ): Promise<{ file: string; ref: string }> {
-    if (data.length === 0) throw new DomainError('attachment-empty', 'Файл пустой');
+    if (data.length === 0) throw new DomainError('attachment-empty', t('errors:attachmentEmpty'));
     if (data.length > MAX_ATTACHMENT_BYTES)
-      throw new DomainError('attachment-too-big', 'Файл больше 25 МБ');
+      throw new DomainError('attachment-too-big', t('errors:attachmentTooBig'));
     const file = await this.files.saveAttachment(await this.get(projectId), name, data);
     return { file, ref: attachmentRef(file) };
   }
@@ -174,7 +174,7 @@ export class ProjectService {
   private async assertAttachments(project: Project, files: string[]): Promise<void> {
     for (const file of files) {
       await this.files.readAttachment(project, file).catch(() => {
-        throw new DomainError('attachment-missing', `Вложение ${file} не найдено`);
+        throw new DomainError('attachment-missing', t('errors:attachmentMissing', { file }));
       });
     }
   }
@@ -201,10 +201,7 @@ export class ProjectService {
       baseMtimeMs !== null &&
       Math.abs(current.mtimeMs - baseMtimeMs) > 1
     ) {
-      throw new DomainError(
-        'file-changed',
-        'Файл изменился, пока ты его правил: открой свежую версию и внеси правку заново',
-      );
+      throw new DomainError('file-changed', t('errors:fileChanged'));
     }
     const mtimeMs = await this.files.write(project, key, content);
     this.bus.publish({ type: 'files', projectId, keys: [key] });
@@ -214,9 +211,9 @@ export class ProjectService {
   private async assertFreeFolder(rootDir: string): Promise<void> {
     const info = await stat(rootDir).catch(() => null);
     if (!info?.isDirectory())
-      throw new DomainError('folder-missing', `Папка ${rootDir} не найдена`);
+      throw new DomainError('folder-missing', t('errors:folderMissing', { path: rootDir }));
     if (await this.projects.findByRoot(rootDir))
-      throw new DomainError('project-exists', 'Эта папка уже подключена');
+      throw new DomainError('project-exists', t('errors:projectExists'));
   }
 
   // Папка цикла скрывается от git через .git/info/exclude, иначе проверка увидит в ней незакоммиченные правки

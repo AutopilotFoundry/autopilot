@@ -28,6 +28,7 @@ import { UpdateChecker } from './platform/update/update-checker';
 import { controlSocketPath } from './presentation/ipc/control-socket';
 import { SystemClock } from './shared/clock';
 import { EventBus } from './shared/event-bus';
+import { t } from './shared/i18n';
 
 // Корень композиции: здесь и только здесь создаются адаптеры и собираются модули
 // openWindow(null) — просто показать окно, без перехода к проекту
@@ -40,7 +41,9 @@ export async function createApp(openWindow: (projectId: string | null) => void) 
   const processes = new ProcessRunner(environment);
   const git = new GitClient(processes);
   const bus = new EventBus();
-  const settings = new SettingsRepository(dataSource, new SecretBox());
+  const settings = new SettingsRepository(dataSource, new SecretBox(), () =>
+    app.getPreferredSystemLanguages(),
+  );
   await settings.load();
 
   // Проект нельзя отключить, пока идёт его цикл; цикл собирается после проектов, поэтому проверка ссылается на него лениво
@@ -95,8 +98,13 @@ export async function createApp(openWindow: (projectId: string | null) => void) 
         .build(projectId, 'last-run')
         .then(summary => {
           if (summary.iterations === 0) return;
-          const body = `${summary.iterations} итер.: готово ${summary.outcomes.committed}, откатов ${summary.outcomes['rolled-back']}${summary.costUsd > 0 ? `, $${summary.costUsd.toFixed(2)}` : ''}`;
-          notifier.notify('Отчёт за запуск', body, () => openProject(projectId));
+          const body = t(summary.costUsd > 0 ? 'report:run.bodyCost' : 'report:run.body', {
+            count: summary.iterations,
+            committed: summary.outcomes.committed,
+            rolledBack: summary.outcomes['rolled-back'],
+            cost: summary.costUsd.toFixed(2),
+          });
+          notifier.notify(t('report:run.title'), body, () => openProject(projectId));
         })
         .catch((error: unknown) => console.error('[report]', error));
     },

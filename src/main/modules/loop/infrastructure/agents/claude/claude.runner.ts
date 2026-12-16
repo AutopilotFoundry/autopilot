@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { SessionSubagent } from '@shared/project-config';
 
 import type { ProcessRunner } from '../../../../../platform/process/process-runner';
+import { t } from '../../../../../shared/i18n';
 import type {
   AgentRunnerPort,
   AgentSessionRequest,
@@ -86,7 +87,7 @@ export class ClaudeRunner implements AgentRunnerPort {
       ['-p', '--model', model, '--effort', 'low'],
       {
         cwd,
-        input: 'Ответь одним словом: ok',
+        input: t('agent:probe'),
         timeoutMs: 120_000,
       },
     );
@@ -120,9 +121,13 @@ export class ClaudeRunner implements AgentRunnerPort {
     });
     const parsed = completionSchema.safeParse(parseJson(result.output));
     // Без JSON итога ответ — сообщение CLI (лимит, ошибка): его разбирает вызывающий; оборванный ответ — ошибка
-    if (result.timedOut) throw new Error(`Claude не ответил за ${request.timeoutMs / 1000} с`);
+    if (result.timedOut)
+      throw new Error(
+        t('journal:agent.noAnswer', { agent: 'Claude', seconds: request.timeoutMs / 1000 }),
+      );
     if (!parsed.success) return { text: result.output.trim(), costUsd: null };
-    if (parsed.data.is_error) throw new Error(parsed.data.result.trim() || 'Claude вернул ошибку');
+    if (parsed.data.is_error)
+      throw new Error(parsed.data.result.trim() || t('journal:agent.claudeError'));
     return { text: parsed.data.result.trim(), costUsd: parsed.data.total_cost_usd ?? null };
   }
 
@@ -147,20 +152,22 @@ export class ClaudeRunner implements AgentRunnerPort {
       ],
       {
         cwd,
-        input:
-          'Вызови mcp__claude-in-chrome__tabs_context_mcp один раз. Если вызов удался, ответь ровно CONNECTED. Иначе ответь ERROR: и дословный текст ошибки инструмента.',
+        input: t('agent:browserProbe'),
         timeoutMs: 120_000,
       },
     );
-    if (result.timedOut) return { connected: false, detail: 'Claude не ответил за 2 минуты' };
+    if (result.timedOut) return { connected: false, detail: t('journal:agent.browserTimeout') };
     const parsed = completionSchema.safeParse(parseJson(result.output));
     const text = parsed.success ? parsed.data.result.trim() : result.output.trim();
     if (parsed.success && !parsed.data.is_error && /^CONNECTED\b/.test(text))
       return {
         connected: true,
-        detail: 'Расширение на связи: сессии цикла смогут открыть браузер',
+        detail: t('journal:agent.browserConnected'),
       };
-    return { connected: false, detail: text.replace(/^ERROR:\s*/, '') || 'Claude не ответил' };
+    return {
+      connected: false,
+      detail: text.replace(/^ERROR:\s*/, '') || t('journal:agent.browserNoAnswer'),
+    };
   }
 
   public async version(): Promise<string | null> {

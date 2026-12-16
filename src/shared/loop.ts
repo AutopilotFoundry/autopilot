@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 import type { UpdateState } from './api';
 import type { ChatState } from './chat';
+import type { Locale } from './i18n';
+import { t } from './i18n/instance';
 import { TASK_ORIGINS } from './tasks';
 
 // Состояние цикла одного проекта, как его видит интерфейс
@@ -28,6 +30,8 @@ export interface LoopStatus {
   stopRequested: boolean;
   iteration: number | null;
   task: string | null;
+  // Вид текущей итерации: задача, требования ПМ, приёмка, ревью, планирование, документация
+  kind: IterationKind | null;
   branch: string | null;
   consecutiveFails: number;
   // Когда закончится пауза или ожидание лимита
@@ -78,7 +82,7 @@ const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'];
 // Вложения в тексте для агента: абсолютные пути и как их открыть
 export function attachmentsText(paths: string[]): string {
   if (paths.length === 0) return '';
-  return `\nВложения человека — открой и учти (картинки смотри инструментом чтения файлов):\n${paths.map(path => `- ${path}`).join('\n')}`;
+  return t('agent:attachments', { list: paths.map(path => `- ${path}`).join('\n') });
 }
 
 export function isImageFile(file: string): boolean {
@@ -228,6 +232,8 @@ export type LoopEvent =
   | { type: 'chat'; projectId: string; state: ChatState }
   // Проверка обновлений приложения
   | { type: 'update'; state: UpdateState }
+  // Человек сменил язык интерфейса: окно переключает переводы и перечитывает тексты главного процесса
+  | { type: 'locale'; locale: Locale }
   // Трей или CLI просят окно открыть проект
   | { type: 'navigate'; projectId: string };
 

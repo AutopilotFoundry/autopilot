@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { isNewerVersion } from '@shared/version';
 
 import { call } from '../lib/api';
+import { t } from '../lib/i18n';
 import { useUpdate } from '../lib/queries';
 
 // Карточка в боковой панели: вышла новая версия — ссылка на релиз. Скрывается до следующей версии
@@ -17,19 +18,23 @@ export function UpdateNotice() {
     <div className="mx-2 mb-1 flex items-start gap-2.5 rounded-lg border border-ink/40 bg-ink-soft px-3 py-2.5">
       <ArrowUpCircle className="mt-0.5 size-4 shrink-0 text-ink" aria-hidden />
       <div className="min-w-0 flex-1">
-        <p className="text-[13px] font-medium">Вышла версия {state.latest}</p>
-        <p className="text-[12px] text-text-3">У тебя {state.current}</p>
+        <p className="text-[13px] font-medium">
+          {t('ui:update.released', { version: state.latest })}
+        </p>
+        <p className="text-[12px] text-text-3">
+          {t('ui:update.current', { version: state.current })}
+        </p>
         <button
           type="button"
           onClick={() => void call('app.openRelease', null)}
           className="mt-1 text-[12.5px] font-medium text-ink hover:underline">
-          Открыть релиз
+          {t('ui:update.open')}
         </button>
       </div>
       <button
         type="button"
-        aria-label="Скрыть до следующей версии"
-        title="Скрыть до следующей версии"
+        aria-label={t('ui:update.hide')}
+        title={t('ui:update.hide')}
         onClick={() => {
           setHidden(state.latest);
           writeHidden(state.latest);
@@ -69,7 +74,7 @@ export function AppVersion() {
   return (
     <button
       type="button"
-      title="Проверить обновления"
+      title={t('ui:update.check')}
       disabled={checking}
       onClick={() => {
         setChecking(true);
@@ -77,7 +82,7 @@ export function AppVersion() {
       }}
       className="px-2.5 pt-1 text-left font-mono text-[11.5px] text-text-3 tabular transition-colors hover:text-text-2 disabled:cursor-wait">
       Autopilot {current}
-      {checking ? ' · проверяю…' : ''}
+      {checking ? t('ui:update.checking') : ''}
     </button>
   );
 }

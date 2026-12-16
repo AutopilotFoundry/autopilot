@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import type { AppSettings } from '@shared/api';
 
 import { call } from '../lib/api';
+import { t } from '../lib/i18n';
 import { keys, useSettings } from '../lib/queries';
 
 import { IconButton } from './ui';
@@ -52,7 +53,7 @@ export function Hint({ id, title, children }: { id: HintId; title: string; child
   if (!ready || dismissed(id)) return null;
   return (
     <aside
-      aria-label={`Подсказка: ${title}`}
+      aria-label={t('ui:hint.label', { title })}
       className="relative flex gap-3 rounded-lg border border-ink/25 bg-ink-soft/40 py-3 pr-11 pl-4">
       <Lightbulb className="mt-0.5 size-4 shrink-0 text-ink" aria-hidden />
       <div className="flex min-w-0 flex-col gap-1">
@@ -65,19 +66,19 @@ export function Hint({ id, title, children }: { id: HintId; title: string; child
             type="button"
             className="font-medium text-ink hover:underline"
             onClick={() => dismiss([id])}>
-            Понятно
+            {t('ui:hint.ok')}
           </button>
           <button
             type="button"
             className="text-text-3 hover:text-text-2"
             onClick={() => dismiss(HINT_IDS)}>
-            Скрыть все подсказки
+            {t('ui:hint.hideAll')}
           </button>
         </div>
       </div>
       <IconButton
         icon={X}
-        label="Закрыть подсказку"
+        label={t('ui:hint.close')}
         className="absolute top-2 right-2 size-7"
         onClick={() => dismiss([id])}
       />

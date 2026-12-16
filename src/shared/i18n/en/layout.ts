@@ -1,0 +1,138 @@
+// Шапка проекта: вкладки, статус цикла и управление им
+export const layout = {
+  tabs: {
+    overview: 'Progress',
+    report: 'Report',
+    analytics: 'Analytics',
+    backlog: 'Backlog',
+    chat: 'Discussion',
+    files: 'Files and prompts',
+    settings: 'Settings',
+  },
+  notOpened: 'The project did not open',
+  sections: 'Project sections',
+  configBroken: 'The project configuration cannot be read',
+  configFix: '{{error}}. Fix .autopilot/config.json or save the settings again.',
+  planning: 'Task planning',
+  next: 'next: ',
+  emptyBacklog: 'the backlog is empty — the loop starts with planning',
+  stopping: 'stops after the iteration',
+  resumeIn: 'resumes in',
+  fails: 'failures in a row',
+  reviewScope: {
+    new: {
+      title: 'New commits',
+      about:
+        'Everything the reviewer has not seen yet: since the previous review, and the first time — since the fork from main (in main itself — the whole repository)',
+    },
+    project: {
+      title: 'The whole project',
+      about: 'A full audit: architecture, key modules and risky places. Longer and more expensive',
+    },
+  },
+  stopIteration: 'Iteration #{{number}} finishes and passes the checks, then the loop stops.',
+  stopIterationTask:
+    'Iteration #{{number}} “{{task}}” finishes and passes the checks, then the loop stops.',
+  stopNow: 'The loop stops without starting the next iteration.',
+  stopUndo: 'Changed your mind — press “Do not stop” while the iteration runs.',
+  reviewWhat: 'What to review',
+  reviewStopped: 'One review iteration runs, then the loop stops.',
+  reviewRunning: 'The current iteration finishes, the review runs before the next one.',
+  reviewNote:
+    'The reviewer does not change code; findings at or above the threshold become [review] tasks at the top of the backlog.',
+  reviewer: 'Reviewed by {{agent}} ({{model}}, effort {{effort}})',
+  reviewerFallbacks: '; on a limit — {{queue}}',
+  then: ', then ',
+  reviewerSettings: '. Changed in the project settings, the “Code review” section.',
+  planAbout:
+    'One planning session: the {{who}} studies the project, compares it with the goals and adds tasks to the backlog. It does not change code, the loop stops after the session.',
+  pm: 'product manager',
+  agent: 'agent',
+  planHint: 'Handy before a run: look at the plan, adjust it, then run the loop.',
+  planModel: ' Model — {{model}}.',
+  planPmModel: ' Model — the same as the product manager’s in acceptance.',
+  limitIterations: '{{count}} iterations',
+  limitCost: 'spending ${{cost}}',
+  limitFails: '{{count}} failures in a row',
+  startAbout:
+    'The agent will take backlog tasks one by one: changes and commits, then checks — the iteration is accepted or rolled back. It fills an empty backlog by itself.',
+  openTasks: 'Tasks in the backlog: {{count}}',
+  taskBranch: 'Every task in its own branch {{pattern}}',
+  runBranch: 'Commits go to a new branch {{prefix}}/… — the main branches are untouched',
+  currentBranch: 'Commits go to the current repository branches',
+  autoStop: 'Stops by itself: {{limits}}',
+  limitStop: 'On a subscription limit of the whole agent queue — stops',
+  limitWait: 'On a subscription limit of the whole agent queue — waits for the reset',
+  steerMode: {
+    continue: {
+      title: 'Continue with the current changes',
+      about:
+        'Claude continues the same session and remembers what was done; other agents start over on top of the changes',
+    },
+    revert: {
+      title: 'Revert the changes and start over',
+      about:
+        'The attempt’s commits go to a separate branch, changes go to git stash; the task starts from a clean tree',
+    },
+  },
+  reviewTitle:
+    'An independent reviewer checks new commits or the whole project; findings become tasks',
+  review: 'Review',
+  planTitle: 'One planning session: the agent adds tasks to the backlog, does not change code',
+  plan: 'Plan',
+  startTitle: 'The agent takes backlog tasks one by one until the loop is stopped',
+  start: 'Run the loop',
+  checkLimit: 'Check the limit',
+  skipPause: 'Skip the pause',
+  keep: 'Do not stop',
+  stopAfterTitle: 'The current iteration finishes',
+  stopAfter: 'Stop after the iteration',
+  steerTitle: 'Stop the agent mid way and continue its session with your instruction',
+  steer: 'Steer the agent',
+  abortTitle: 'Cut off the current iteration and revert its changes, the loop takes the next one',
+  abort: 'Interrupt the iteration',
+  hardStop: 'Stop immediately',
+  dirty: 'The working folders have uncommitted changes',
+  dirtyFiles: '{{count}} file(s)',
+  dirtyReview:
+    'Review and planning do not change code, but the reviewer tells its own changes from others by a clean tree: move the changes to git stash.',
+  dirtyStart:
+    'The agent can finish them as an interrupted task, or the changes go to git stash and the loop starts from a clean tree.',
+  cancel: 'Cancel',
+  stash: 'Move to stash',
+  planDirty: 'Plan with the changes',
+  startDirty: 'Run with the changes',
+  confirm: {
+    plan: 'Plan the backlog?',
+    review: 'Run a code review?',
+    stop: 'Stop after the iteration?',
+    start: 'Run the loop?',
+  },
+  confirmLabel: {
+    plan: 'Plan',
+    review: 'Run the review',
+    stop: 'Stop after the iteration',
+    start: 'Run',
+  },
+  hardTitle: 'Stop the loop immediately?',
+  keepChanges: 'Keep the changes',
+  revertIteration: 'Revert the iteration',
+  hardAbout:
+    'The agent session and checks are cut off. “Keep the changes” — uncommitted work stays in the working folders: on the next run it can be finished or moved to stash.',
+  hardRevert:
+    ' “Revert the iteration” — the iteration commits go to the …-failed-N branch, changes to git stash, the backlog returns to how it was.',
+  stashTitle: 'Move the changes to git stash?',
+  stashAbout:
+    'The changes in {{repos}} are saved in the stash of each repository, and the loop starts from a clean tree.',
+  steerDialog: 'Steer the agent',
+  send: 'Send',
+  seeAttachments: 'See the attachments',
+  steerAbout: 'The agent stops together with the current command and gets your instruction.',
+  instruction: 'Instruction for the agent',
+  steerPlaceholder: 'For example: no need for 200 bots, 100 is enough',
+  steerModeLabel: 'What to do with the iteration changes',
+  revertOnlyWorking: 'Only while the agent works on the task, not while it fixes a check',
+  abortDialog: 'Interrupt the current iteration?',
+  abortAbout:
+    'The agent session and checks are cut off. The iteration commits go to the …-failed-N branch, changes to git stash, the backlog returns to how it was. It does not count as a failure: the loop takes a backlog task right away. To keep the agent from taking the same task again, adjust it in the backlog.',
+};

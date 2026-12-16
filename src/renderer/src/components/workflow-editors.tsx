@@ -1,11 +1,12 @@
 import { Globe, Plus, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
+import { Trans } from 'react-i18next';
 
 import {
-  CONTENT_SCOPE_LABELS,
   CONTENT_SCOPES,
-  DEFAULT_ACCEPTANCE_ASPECTS,
-  DEFAULT_DELIVERY_LAYERS,
+  contentScopeLabel,
+  defaultAcceptanceAspects,
+  defaultDeliveryLayers,
   pmActive,
   REVIEW_SEVERITIES,
   SEVERITY_INHERIT,
@@ -15,7 +16,6 @@ import type {
   AcceptancePmSettings,
   AcceptanceTechReviewSettings,
   BrowserMode,
-  ContentScope,
   DeliveryMode,
   NewTaskSource,
   PmCheck,
@@ -27,7 +27,8 @@ import type {
 } from '@shared/project-config';
 
 import { call, errorText } from '../lib/api';
-import { SEVERITY_CHOICES } from '../lib/vocabulary';
+import { t } from '../lib/i18n';
+import { severityLabel } from '../lib/vocabulary';
 
 import { QueueModelsEditor } from './config-editors';
 import { Button, ChoiceCards, Field, IconButton, Input, Select, Switch, Textarea } from './ui';
@@ -36,46 +37,40 @@ type Patch = (change: (config: ProjectConfig) => ProjectConfig) => void;
 
 const MAX_ITEMS = 12;
 
-const DELIVERY_OPTIONS: { value: DeliveryMode; title: string; about: string }[] = [
-  {
-    value: 'iterative',
-    title: 'Задача за задачей',
-    about: 'Агент делает задачу как она написана и берёт следующую по порядку бэклога',
-  },
-  {
-    value: 'complete',
-    title: 'Доводить до конца',
-    about:
-      'Возможность считается готовой, только когда сделаны все слои ниже. Недоделанное встаёт следующими задачами, к другим фичам агент не перескакивает',
-  },
-];
+function deliveryOptions(): { value: DeliveryMode; title: string; about: string }[] {
+  return [
+    {
+      value: 'iterative',
+      title: t('editors:delivery.iterative.title'),
+      about: t('editors:delivery.iterative.about'),
+    },
+    {
+      value: 'complete',
+      title: t('editors:delivery.complete.title'),
+      about: t('editors:delivery.complete.about'),
+    },
+  ];
+}
 
-const NEW_TASK_OPTIONS: { value: NewTaskSource; title: string; about: string }[] = [
-  {
-    value: 'agent',
-    title: 'Агент заводит сам',
-    about:
-      'Дописывает задачи по ходу работы, а на пустом бэклоге планирует новые по идее и целям проекта',
-  },
-  {
-    value: 'pm',
-    title: 'Продакт-менеджер',
-    about:
-      'Планирует на пустом бэклоге по цели проекта и эталону. Агент только делит текущую задачу на части',
-  },
-  {
-    value: 'human',
-    title: 'Только мои задачи',
-    about:
-      'Агент лишь делит текущую задачу на части. Бэклог опустел — цикл останавливается и не придумывает работу',
-  },
-];
-
-const CONTENT_ABOUT: Record<ContentScope, string> = {
-  none: 'Только механика и пустые состояния',
-  sample: 'Немного примеров, чтобы потрогать руками',
-  full: 'Всё нужное для пользователей, в разумных пределах',
-};
+function newTaskOptions(): { value: NewTaskSource; title: string; about: string }[] {
+  return [
+    {
+      value: 'agent',
+      title: t('editors:newTasks.agent.title'),
+      about: t('editors:newTasks.agent.about'),
+    },
+    {
+      value: 'pm',
+      title: t('editors:newTasks.pm.title'),
+      about: t('editors:newTasks.pm.about'),
+    },
+    {
+      value: 'human',
+      title: t('editors:newTasks.human.title'),
+      about: t('editors:newTasks.human.about'),
+    },
+  ];
+}
 
 // Редактируемый список строк: слои «готово», аспекты приёмки. Пустым он не бывает
 function TextList({
@@ -110,7 +105,7 @@ function TextList({
             <span className="min-w-0 flex-1">{item}</span>
             <IconButton
               icon={Trash2}
-              label={`Убрать «${item}»`}
+              label={t('editors:wf.remove', { item })}
               disabled={items.length <= 1}
               onClick={() => onChange(items.filter(entry => entry !== item))}
             />
@@ -121,7 +116,7 @@ function TextList({
         <Input
           id={id}
           value={draft}
-          aria-label={`${label}: добавить`}
+          aria-label={t('editors:wf.addTo', { label })}
           placeholder={placeholder}
           onChange={event => setDraft(event.target.value)}
           onKeyDown={event => {
@@ -132,7 +127,7 @@ function TextList({
           }}
         />
         <Button icon={Plus} disabled={!draft.trim() || items.length >= MAX_ITEMS} onClick={add}>
-          Добавить
+          {t('editors:wf.add')}
         </Button>
       </div>
       {items.join('\n') !== defaults.join('\n') ? (
@@ -140,7 +135,7 @@ function TextList({
           type="button"
           className="self-start text-[12.5px] text-ink hover:underline"
           onClick={() => onChange(defaults)}>
-          Вернуть по умолчанию
+          {t('editors:wf.reset')}
         </button>
       ) : null}
     </div>
@@ -182,8 +177,8 @@ function RoleBlock({
       {enabled ? (
         <>
           <Field
-            label="Возвратов на доработку"
-            hint="Сколько раз может вернуть одну задачу подзадачами. 0 — сразу отдаёт человеку то, что не принял"
+            label={t('editors:wf.returns')}
+            hint={t('editors:wf.returnsHint')}
             htmlFor={`${id}-returns`}>
             <Input
               id={`${id}-returns`}
@@ -206,64 +201,70 @@ function RoleBlock({
   );
 }
 
-const PM_SCOPE_OPTIONS: { value: PmScope; title: string; about: string }[] = [
-  {
-    value: 'task',
-    title: 'Сделанное в задаче',
-    about: 'Её требования и её код. Что было до задачи и не менялось, не оценивает',
-  },
-  {
-    value: 'flow',
-    title: 'Сценарий целиком',
-    about:
-      'Проходит возможность от входа до результата, вместе со старыми частями: сломанное в сценарии вернёт, даже если задача его не трогала',
-  },
-];
+function pmScopeOptions(): { value: PmScope; title: string; about: string }[] {
+  return [
+    {
+      value: 'task',
+      title: t('editors:pmScope.task.title'),
+      about: t('editors:pmScope.task.about'),
+    },
+    {
+      value: 'flow',
+      title: t('editors:pmScope.flow.title'),
+      about: t('editors:pmScope.flow.about'),
+    },
+  ];
+}
 
-const PM_CHECK_OPTIONS: { value: PmCheck; title: string; about: string }[] = [
-  {
-    value: 'auto',
-    title: 'Как получится',
-    about: 'Вживую в браузере, если он доступен сессии, иначе по коду',
-  },
-  {
-    value: 'code',
-    title: 'По коду',
-    about: 'Без запуска приложения и браузера: дешевле и быстрее',
-  },
-  {
-    value: 'live',
-    title: 'Только вживую',
-    about: 'Запускает и протыкивает. Не смог проверить вживую — не принимает',
-  },
-];
+function pmCheckOptions(): { value: PmCheck; title: string; about: string }[] {
+  return [
+    {
+      value: 'auto',
+      title: t('editors:pmCheck.auto.title'),
+      about: t('editors:pmCheck.auto.about'),
+    },
+    {
+      value: 'code',
+      title: t('editors:pmCheck.code.title'),
+      about: t('editors:pmCheck.code.about'),
+    },
+    {
+      value: 'live',
+      title: t('editors:pmCheck.live.title'),
+      about: t('editors:pmCheck.live.about'),
+    },
+  ];
+}
 
-const PM_STRICTNESS_OPTIONS: { value: PmStrictness; title: string; about: string }[] = [
-  {
-    value: 'complete',
-    title: 'Всё недостающее',
-    about: 'Возвращает всё, чего не хватает по требованиям, слоям и аспектам',
-  },
-  {
-    value: 'blocking',
-    title: 'Только блокирующее',
-    about: 'Нарушенные требования и поломки. Мелкие недочёты отмечает и принимает',
-  },
-];
+function pmStrictnessOptions(): { value: PmStrictness; title: string; about: string }[] {
+  return [
+    {
+      value: 'complete',
+      title: t('editors:pmStrictness.complete.title'),
+      about: t('editors:pmStrictness.complete.about'),
+    },
+    {
+      value: 'blocking',
+      title: t('editors:pmStrictness.blocking.title'),
+      about: t('editors:pmStrictness.blocking.about'),
+    },
+  ];
+}
 
-const TECH_SCOPE_OPTIONS: { value: TechReviewScope; title: string; about: string }[] = [
-  {
-    value: 'round',
-    title: 'Только новые коммиты',
-    about: 'В повторном круге смотрит исправления после прошлого круга',
-  },
-  {
-    value: 'task',
-    title: 'Весь код задачи',
-    about:
-      'Каждый круг заново от начала задачи: дороже, но видит, как исправления легли на остальное',
-  },
-];
+function techScopeOptions(): { value: TechReviewScope; title: string; about: string }[] {
+  return [
+    {
+      value: 'round',
+      title: t('editors:techScope.round.title'),
+      about: t('editors:techScope.round.about'),
+    },
+    {
+      value: 'task',
+      title: t('editors:techScope.task.title'),
+      about: t('editors:techScope.task.about'),
+    },
+  ];
+}
 
 // Как цикл ведёт работу: доводка возможностей до конца, из чего состоит «готово», приёмка, кто ставит задачи
 export function WorkflowEditor({ config, patch }: { config: ProjectConfig; patch: Patch }) {
@@ -279,139 +280,131 @@ export function WorkflowEditor({ config, patch }: { config: ProjectConfig; patch
   const pmAvailable = pmActive(workflow);
   return (
     <div className="flex flex-col gap-6">
-      <Field label="Как делать задачи">
+      <Field label={t('editors:wf.delivery')}>
         <ChoiceCards
-          label="Как делать задачи"
+          label={t('editors:wf.delivery')}
           value={workflow.delivery}
-          options={DELIVERY_OPTIONS}
+          options={deliveryOptions()}
           onChange={delivery => set({ delivery })}
         />
       </Field>
       {workflow.delivery === 'complete' ? (
         <>
-          <Field
-            label="Что значит «готово»"
-            hint="Слои, которые агент доводит у каждой возможности. Неприменимые к задаче он пропускает: у библиотеки нет окна">
+          <Field label={t('editors:wf.done')} hint={t('editors:wf.doneHint')}>
             <TextList
-              label="Слои"
+              label={t('editors:wf.layers')}
               items={workflow.layers}
-              defaults={DEFAULT_DELIVERY_LAYERS}
-              placeholder="Например: звуки и анимации, локализация, запись в журнал"
+              defaults={defaultDeliveryLayers()}
+              placeholder={t('editors:wf.layersPlaceholder')}
               onChange={layers => set({ layers })}
             />
           </Field>
-          <Field
-            label="Наполнение"
-            hint="Сколько контента и данных агент добавляет к возможности. «Не нужно» — только механика">
+          <Field label={t('editors:wf.content')} hint={t('editors:wf.contentHint')}>
             <ChoiceCards
-              label="Наполнение"
+              label={t('editors:wf.content')}
               value={workflow.content}
               options={CONTENT_SCOPES.map(scope => ({
                 value: scope,
-                title: CONTENT_SCOPE_LABELS[scope].label,
-                about: CONTENT_ABOUT[scope],
+                title: contentScopeLabel(scope),
+                about: t(`editors:contentAbout.${scope}`),
               }))}
               onChange={content => set({ content })}
             />
           </Field>
           <div className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4">
             <div className="flex flex-col gap-1">
-              <h3 className="text-[14px] font-semibold">Приёмка возможностей</h3>
+              <h3 className="text-[14px] font-semibold">{t('editors:wf.acceptance')}</h3>
               <p className="text-[12.5px] leading-relaxed text-text-3">
-                Когда все подзадачи закрыты, задачу проверяют включённые роли: сначала техревьюер,
-                затем продакт-менеджер. Недостающее возвращается подзадачами той же задачи. Обе роли
-                выключены — задача считается сделанной сразу.
+                {t('editors:wf.acceptanceAbout')}
               </p>
             </div>
             <RoleBlock
               id={`${id}-pm`}
-              label="Продакт-менеджер"
-              description="До первой строки кода сверяет задачу с целью проекта и эталоном, пишет проверяемые требования и делит её на подзадачи (или отклоняет). Когда подзадачи закрыты, решает, готова ли задача. Две сессии на задачу плюс по одной на каждый возврат"
+              label={t('editors:wf.pm')}
+              description={t('editors:wf.pmAbout')}
               enabled={pm.enabled}
               maxReturns={pm.maxReturns}
               onEnabled={enabled => setPm({ enabled })}
               onMaxReturns={maxReturns => setPm({ maxReturns })}>
-              <Field label="Что проверяет при сдаче">
+              <Field label={t('editors:wf.pmScope')}>
                 <ChoiceCards
-                  label="Что проверяет продакт-менеджер"
+                  label={t('editors:wf.pmScopeLabel')}
                   value={pm.scope}
-                  options={PM_SCOPE_OPTIONS}
+                  options={pmScopeOptions()}
                   onChange={scope => setPm({ scope })}
                 />
               </Field>
               <Field
-                label="Как проверяет"
+                label={t('editors:wf.pmCheck')}
                 hint={
                   config.browser.mode === 'never'
-                    ? 'Браузер в проекте выключен: вживую — только запуском приложения командами'
-                    : 'Браузер — Claude in Chrome, настраивается в разделе «Браузер»'
+                    ? t('editors:wf.browserOff')
+                    : t('editors:wf.browserOn')
                 }>
                 <ChoiceCards
-                  label="Как проверяет продакт-менеджер"
+                  label={t('editors:wf.pmCheckLabel')}
                   value={pm.check}
-                  options={PM_CHECK_OPTIONS}
+                  options={pmCheckOptions()}
                   onChange={check => setPm({ check })}
                 />
               </Field>
-              <Field label="Что возвращает">
+              <Field label={t('editors:wf.returnsWhat')}>
                 <ChoiceCards
-                  label="Что возвращает продакт-менеджер"
+                  label={t('editors:wf.pmStrictnessLabel')}
                   value={pm.strictness}
-                  options={PM_STRICTNESS_OPTIONS}
+                  options={pmStrictnessOptions()}
                   onChange={strictness => setPm({ strictness })}
                 />
               </Field>
-              <Field
-                label="Аспекты качества"
-                hint="По каждому продакт-менеджер выносит суждение: интерфейс, логика, надёжность — что важно в этом проекте">
+              <Field label={t('editors:wf.aspects')} hint={t('editors:wf.aspectsHint')}>
                 <TextList
-                  label="Аспекты"
+                  label={t('editors:wf.aspectsLabel')}
                   items={pm.aspects}
-                  defaults={DEFAULT_ACCEPTANCE_ASPECTS}
-                  placeholder="Например: доступность с клавиатуры, мобильная вёрстка"
+                  defaults={defaultAcceptanceAspects()}
+                  placeholder={t('editors:wf.aspectsPlaceholder')}
                   onChange={aspects => setPm({ aspects })}
                 />
               </Field>
               <Field
-                label="Эталон и критерии"
-                hint="С чем сверять и что обязательно: оригинал, который повторяете, макеты, ТЗ, пути к документации. Пусто — только слои и аспекты"
+                label={t('editors:wf.criteria')}
+                hint={t('editors:wf.criteriaHint')}
                 htmlFor={`${id}-criteria`}>
                 <Textarea
                   id={`${id}-criteria`}
                   rows={4}
                   value={pm.criteria}
-                  placeholder="Например: сверяй с макетами в docs/design и с поведением в docs/spec.md; окно должно открываться из главного меню"
+                  placeholder={t('editors:wf.criteriaPlaceholder')}
                   onChange={event => setPm({ criteria: event.target.value })}
                 />
               </Field>
               <QueueModelsEditor
                 config={config}
                 models={pm.models}
-                title="Модели продакт-менеджера по очереди"
-                role="продакт-менеджер"
-                firstLabel="работает первым"
+                title={t('editors:wf.pmModels')}
+                role={t('editors:wf.pmRole')}
+                firstLabel={t('editors:wf.pmFirst')}
                 onChange={models => setPm({ models })}
               />
             </RoleBlock>
             <RoleBlock
               id={`${id}-tech`}
-              label="Техревью задачи"
-              description="Смотрит только коммиты задачи. Пока он находит важное, продакт-менеджер не тратит сессию"
+              label={t('editors:wf.tech')}
+              description={t('editors:wf.techAbout')}
               enabled={techReview.enabled}
               maxReturns={techReview.maxReturns}
               onEnabled={enabled => setTech({ enabled })}
               onMaxReturns={maxReturns => setTech({ maxReturns })}>
-              <Field label="Повторный круг">
+              <Field label={t('editors:wf.techRound')}>
                 <ChoiceCards
-                  label="Что техревьюер смотрит в повторном круге"
+                  label={t('editors:wf.techRoundLabel')}
                   value={techReview.scope}
-                  options={TECH_SCOPE_OPTIONS}
+                  options={techScopeOptions()}
                   onChange={scope => setTech({ scope })}
                 />
               </Field>
               <Field
-                label="Что возвращает"
-                hint="Находки ниже порога остаются в отчёте и не возвращают задачу"
+                label={t('editors:wf.returnsWhat')}
+                hint={t('editors:wf.techSeverityHint')}
                 htmlFor={`${id}-tech-severity`}>
                 <Select
                   id={`${id}-tech-severity`}
@@ -422,18 +415,20 @@ export function WorkflowEditor({ config, patch }: { config: ProjectConfig; patch
                     if (value) setTech({ minSeverity: value });
                   }}>
                   <option value={SEVERITY_INHERIT}>
-                    Как в «Ревью кода» — {SEVERITY_CHOICES[config.review.minSeverity].toLowerCase()}
+                    {t('editors:wf.inherit', {
+                      severity: severityLabel(config.review.minSeverity).toLowerCase(),
+                    })}
                   </option>
                   {REVIEW_SEVERITIES.map(severity => (
                     <option key={severity} value={severity}>
-                      {SEVERITY_CHOICES[severity]}
+                      {severityLabel(severity)}
                     </option>
                   ))}
                 </Select>
               </Field>
               <Field
-                label="Свои правила техревью"
-                hint="Дописываются к правилам «Ревью кода», а не заменяют их. Например: в задаче не требовать тестов"
+                label={t('editors:wf.techRules')}
+                hint={t('editors:wf.techRulesHint')}
                 htmlFor={`${id}-tech-rules`}>
                 <Textarea
                   id={`${id}-tech-rules`}
@@ -446,32 +441,29 @@ export function WorkflowEditor({ config, patch }: { config: ProjectConfig; patch
                 config={config}
                 models={techReview.models}
                 inherited={config.review.models}
-                inheritedLabel="как в «Ревью кода»"
-                title="Модели техревьюера по очереди"
-                role="техревью"
-                firstLabel="проверяет первым"
+                inheritedLabel={t('editors:wf.inherited')}
+                title={t('editors:wf.techModels')}
+                role={t('editors:wf.techRole')}
+                firstLabel={t('editors:wf.techFirst')}
                 onChange={models => setTech({ models })}
               />
             </RoleBlock>
             <p className="text-[12.5px] leading-relaxed text-text-3">
-              У каждой роли свой счётчик возвратов: технические доработки не съедают круги
-              продакт-менеджера. Исчерпал круги техревьюер — его замечания решает продакт-менеджер;
-              исчерпал продакт-менеджер — задача с причиной уходит в заблокированные, и цикл берётся
-              за следующую.
+              {t('editors:wf.returnsAbout')}
             </p>
           </div>
         </>
       ) : null}
-      <Field label="Кто ставит новые задачи">
+      <Field label={t('editors:wf.newTasks')}>
         <ChoiceCards
-          label="Кто ставит новые задачи"
+          label={t('editors:wf.newTasks')}
           value={workflow.newTasks}
-          options={NEW_TASK_OPTIONS.map(option =>
+          options={newTaskOptions().map(option =>
             option.value === 'pm' && !pmAvailable
               ? {
                   ...option,
                   disabled: workflow.newTasks !== 'pm',
-                  about: 'Нужен продакт-менеджер: режим «Доводить до конца» и роль в приёмке',
+                  about: t('editors:wf.pmNeeded'),
                 }
               : option,
           )}
@@ -479,41 +471,37 @@ export function WorkflowEditor({ config, patch }: { config: ProjectConfig; patch
         />
       </Field>
       {workflow.newTasks === 'pm' && !pmAvailable ? (
-        <p className="text-[12.5px] text-warn">
-          Продакт-менеджер выключен: пока его нет, задачи ставит агент.
-        </p>
+        <p className="text-[12.5px] text-warn">{t('editors:wf.pmOff')}</p>
       ) : null}
       {taskAuthor(workflow) === 'pm' ? (
-        <p className="text-[12.5px] leading-relaxed text-text-3">
-          Продакт-менеджер планирует своей моделью, когда бэклог опустел, и по кнопке «Спланировать
-          задачи». Агент только делит текущую задачу на части, а идеи записывает в analysis.md —
-          продакт-менеджер их прочтёт.
-        </p>
+        <p className="text-[12.5px] leading-relaxed text-text-3">{t('editors:wf.pmPlans')}</p>
       ) : null}
       {workflow.newTasks === 'human' ? (
-        <p className="text-[12.5px] leading-relaxed text-text-3">
-          Ревью кода и приёмка по-прежнему ставят найденное в бэклог, если включены. Кнопка
-          «Спланировать задачи» тоже работает: это твоё решение.
-        </p>
+        <p className="text-[12.5px] leading-relaxed text-text-3">{t('editors:wf.humanNote')}</p>
       ) : null}
     </div>
   );
 }
 
-const BROWSER_OPTIONS: { value: BrowserMode; title: string; about: string }[] = [
-  {
-    value: 'tagged',
-    title: 'По меткам',
-    about: 'Задачам с меткой, у которой включён браузер, например [ui]',
-  },
-  {
-    value: 'always',
-    title: 'Всегда',
-    about:
-      'Каждой задаче и починке. Сессии чуть дороже: описания инструментов браузера в каждом запросе',
-  },
-  { value: 'never', title: 'Никогда', about: 'Даже задачам с меткой: проверка только командами' },
-];
+function browserOptions(): { value: BrowserMode; title: string; about: string }[] {
+  return [
+    {
+      value: 'tagged',
+      title: t('editors:browser.tagged.title'),
+      about: t('editors:browser.tagged.about'),
+    },
+    {
+      value: 'always',
+      title: t('editors:browser.always.title'),
+      about: t('editors:browser.always.about'),
+    },
+    {
+      value: 'never',
+      title: t('editors:browser.never.title'),
+      about: t('editors:browser.never.about'),
+    },
+  ];
+}
 
 type BrowserCheck =
   { kind: 'idle' } | { kind: 'running' } | { kind: 'done'; connected: boolean; detail: string };
@@ -535,41 +523,43 @@ export function BrowserEditor({ config, patch }: { config: ProjectConfig; patch:
   return (
     <div className="flex flex-col gap-5">
       <ChoiceCards
-        label="Кому браузер"
+        label={t('editors:wf.browserWho')}
         value={config.browser.mode}
-        options={BROWSER_OPTIONS}
+        options={browserOptions()}
         onChange={mode => patch(current => ({ ...current, browser: { mode } }))}
       />
       {!claudeInQueue ? (
-        <p className="text-[12.5px] text-warn">
-          Браузер есть только у Claude Code: в очереди агентов проекта его нет.
-        </p>
+        <p className="text-[12.5px] text-warn">{t('editors:wf.claudeOnly')}</p>
       ) : null}
       <div className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-4">
         <div className="flex items-center justify-between gap-4">
           <p className="text-[13px] leading-relaxed text-text-2">
-            Сессии цикла запускают Claude Code с флагом <span className="font-mono">--chrome</span>.
-            Браузер работает, только если Chrome открыт, расширение Claude in Chrome установлено и
-            вошло в тот же аккаунт claude.ai, что и Claude Code.
+            <Trans
+              t={t}
+              i18nKey="editors:wf.browserAbout"
+              components={{ code: <span className="font-mono" /> }}
+            />
           </p>
           <Button
             icon={Globe}
             busy={check.kind === 'running'}
             onClick={run}
-            title="Короткая сессия haiku: меньше цента">
-            Проверить
+            title={t('editors:wf.checkTitle')}>
+            {t('editors:wf.check')}
           </Button>
         </div>
         {check.kind === 'done' ? (
           <p className={`text-[13px] ${check.connected ? 'text-ok' : 'text-fail'}`}>
-            {check.connected ? check.detail : `Не подключён: ${check.detail}`}
+            {check.connected
+              ? check.detail
+              : t('editors:wf.notConnected', { detail: check.detail })}
           </p>
         ) : null}
         {check.kind === 'done' && !check.connected ? (
           <ol className="flex list-decimal flex-col gap-1 pl-5 text-[12.5px] text-text-2">
-            <li>Открой Chrome (цикл не запускает его сам).</li>
-            <li>Нажми на значок Claude в панели расширений и войди тем же аккаунтом.</li>
-            <li>Если расширение только что поставлено — перезапусти Chrome и проверь снова.</li>
+            <li>{t('editors:wf.step1')}</li>
+            <li>{t('editors:wf.step2')}</li>
+            <li>{t('editors:wf.step3')}</li>
           </ol>
         ) : null}
       </div>

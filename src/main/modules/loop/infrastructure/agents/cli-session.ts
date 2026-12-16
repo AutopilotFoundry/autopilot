@@ -2,6 +2,7 @@ import { clipAgentEvent } from '@shared/loop';
 import type { AgentEvent } from '@shared/loop';
 
 import type { ProcessRunner } from '../../../../platform/process/process-runner';
+import { t } from '../../../../shared/i18n';
 import type {
   AgentLimitSignal,
   AgentSessionRequest,
@@ -87,7 +88,7 @@ export async function runCliSession(
   if (exitTimer !== null) clearTimeout(exitTimer);
   const hungOnExit = exitStop.signal.aborted && !request.signal.aborted;
   if (hungOnExit) {
-    const text = `Процесс не вышел за ${EXIT_GRACE_MS / 1000} с после итога и остановлен`;
+    const text = t('journal:agent.hungExit', { seconds: EXIT_GRACE_MS / 1000 });
     emit({
       seq: 0,
       at: new Date().toISOString(),

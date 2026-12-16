@@ -8,45 +8,18 @@ import { SplitView, usePane } from '../components/resizable';
 import type { PaneOptions } from '../components/resizable';
 import { Banner, Button, Kbd } from '../components/ui';
 import { call, errorText } from '../lib/api';
+import { intlTag, t } from '../lib/i18n';
 import { keys } from '../lib/queries';
 import { useFileDraft } from '../lib/use-file-draft';
 
-const FILES: {
-  key: Exclude<LoopFileKey, 'backlog'>;
-  name: string;
-  about: string;
-  group: 'Промпты' | 'Память цикла';
-}[] = [
-  {
-    key: 'prompt',
-    name: 'Промпт задачи',
-    about: 'Инструкция каждой сессии: как брать задачу, проверять и коммитить',
-    group: 'Промпты',
-  },
-  {
-    key: 'fixPrompt',
-    name: 'Промпт починки',
-    about: 'Короткая сессия после красной проверки; текст ошибки дописывается в конец',
-    group: 'Промпты',
-  },
-  {
-    key: 'decisions',
-    name: 'decisions.md',
-    about: 'Решения, которые агент принял при неясности',
-    group: 'Память цикла',
-  },
-  {
-    key: 'analysis',
-    name: 'analysis.md',
-    about: 'Разборы механик и обоснование новых задач',
-    group: 'Память цикла',
-  },
-  {
-    key: 'failures',
-    name: 'failures.md',
-    about: 'Причины откатов текущего запуска; при старте уходят в архив логов',
-    group: 'Память цикла',
-  },
+type FileGroup = 'prompts' | 'memory';
+
+const FILES: { key: Exclude<LoopFileKey, 'backlog'>; group: FileGroup }[] = [
+  { key: 'prompt', group: 'prompts' },
+  { key: 'fixPrompt', group: 'prompts' },
+  { key: 'decisions', group: 'memory' },
+  { key: 'analysis', group: 'memory' },
+  { key: 'failures', group: 'memory' },
 ];
 
 const PLACEHOLDERS = [
@@ -72,13 +45,15 @@ export function FilesScreen() {
     <SplitView
       className="mx-auto max-w-[1400px] px-8 py-6"
       pane={pane}
-      label="Ширина списка файлов"
-      restoreLabel="Файлы"
+      label={t('files:width')}
+      restoreLabel={t('files:restore')}
       side={
-        <nav aria-label="Файлы цикла" className="flex flex-col gap-4">
-          {(['Промпты', 'Память цикла'] as const).map(group => (
+        <nav aria-label={t('files:nav')} className="flex flex-col gap-4">
+          {(['prompts', 'memory'] as const).map(group => (
             <div key={group}>
-              <p className="mb-1.5 px-2.5 text-[12px] font-medium text-text-3">{group}</p>
+              <p className="mb-1.5 px-2.5 text-[12px] font-medium text-text-3">
+                {t(`files:group.${group}`)}
+              </p>
               <ul className="flex flex-col gap-0.5">
                 {FILES.filter(file => file.group === group).map(file => (
                   <li key={file.key}>
@@ -87,7 +62,7 @@ export function FilesScreen() {
                       aria-current={file.key === current.key || undefined}
                       onClick={() => void navigate({ search: { file: file.key }, replace: true })}
                       className="w-full rounded-md px-2.5 py-1.5 text-left text-[13.5px] text-text-2 transition-colors hover:bg-raised hover:text-text aria-[current]:bg-raised aria-[current]:font-medium aria-[current]:text-text aria-[current]:shadow-card">
-                      {file.name}
+                      {t(`files:name.${file.key}`)}
                     </button>
                   </li>
                 ))}
@@ -107,13 +82,12 @@ export function FilesScreen() {
   );
 }
 
-const STAT_NAMES: Record<string, string> = {
-  prompt: 'промпт',
-  backlog: 'бэклог',
-  failures: 'откаты',
-  decisions: 'решения',
-  analysis: 'разборы',
-};
+const STAT_KEYS = ['prompt', 'backlog', 'failures', 'decisions', 'analysis'] as const;
+
+function statName(key: string): string {
+  const known = STAT_KEYS.find(item => item === key);
+  return known ? t(`files:stat.${known}`) : key;
+}
 
 // Что агент читает каждую итерацию, в примерных токенах. Раздутые файлы подсвечены: они дорожают каждую сессию
 function MemoryStats({
@@ -145,18 +119,18 @@ function MemoryStats({
           <div
             key={file.key}
             className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-r border-b border-line px-4 py-2.5">
-            <dt className="text-text-3">{STAT_NAMES[file.key] ?? file.key}</dt>
+            <dt className="text-text-3">{statName(file.key)}</dt>
             <dd
               className={`font-mono tabular ${file.heavy ? 'font-semibold text-warn' : 'text-text-2'}`}
-              title={`${file.chars.toLocaleString('ru-RU')} символов`}>
-              ≈{file.tokens.toLocaleString('ru-RU')} ток.
+              title={t('files:chars', { value: file.chars.toLocaleString(intlTag()) })}>
+              {t('files:tokens', { value: file.tokens.toLocaleString(intlTag()) })}
             </dd>
             {file.heavy && (file.key === 'decisions' || file.key === 'analysis') ? (
               <Button
                 size="sm"
                 busy={compact.isPending && compact.variables === file.key}
                 onClick={() => compact.mutate(file.key === 'decisions' ? 'decisions' : 'analysis')}>
-                В архив
+                {t('files:archive')}
               </Button>
             ) : null}
             {file.heavy &&
@@ -167,7 +141,7 @@ function MemoryStats({
                 type="button"
                 className="text-ink hover:underline"
                 onClick={() => onOpen(file.key === 'prompt' ? 'prompt' : 'failures')}>
-                открыть
+                {t('files:open')}
               </button>
             ) : null}
           </div>
@@ -175,18 +149,16 @@ function MemoryStats({
       </dl>
       {compact.isSuccess ? (
         <p className="text-[12.5px] text-ok">
-          Старшие записи в архиве: {compact.data.before.toLocaleString('ru-RU')} →{' '}
-          {compact.data.after.toLocaleString('ru-RU')} символов в файле. Архив —{' '}
-          {compact.data.archive}
+          {t('files:archived', {
+            before: compact.data.before.toLocaleString(intlTag()),
+            after: compact.data.after.toLocaleString(intlTag()),
+            archive: compact.data.archive,
+          })}
         </p>
       ) : null}
       {compact.error ? <p className="text-[12.5px] text-fail">{errorText(compact.error)}</p> : null}
       {stats.data.files.some(file => file.heavy) ? (
-        <p className="text-[12.5px] text-text-3">
-          Подсвеченное агент читает почти каждую итерацию: чем короче, тем дешевле сессия. Старшие
-          записи решений и разборов цикл сам переносит в .autopilot/archive по порогу из настроек
-          проекта («Память цикла»); агент ищет там поиском.
-        </p>
+        <p className="text-[12.5px] text-text-3">{t('files:heavy')}</p>
       ) : null}
     </div>
   );
@@ -194,63 +166,61 @@ function MemoryStats({
 
 function FileEditor({ projectId, file }: { projectId: string; file: (typeof FILES)[number] }) {
   const draft = useFileDraft(projectId, file.key);
-  const isPrompt = file.group === 'Промпты';
+  const isPrompt = file.group === 'prompts';
+  const name = t(`files:name.${file.key}`);
   return (
     <section className="flex min-w-0 flex-col gap-3" aria-labelledby="file-title">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 id="file-title" className="text-[15px] font-semibold">
-            {file.name}
+            {name}
           </h2>
-          <p className="mt-0.5 text-[13px] text-text-2">{file.about}</p>
+          <p className="mt-0.5 text-[13px] text-text-2">{t(`files:about.${file.key}`)}</p>
         </div>
         <div className="flex shrink-0 gap-2">
           <Button variant="ghost" disabled={!draft.dirty} onClick={draft.discard}>
-            Отменить
+            {t('files:discard')}
           </Button>
           <Button
             variant="primary"
             disabled={!draft.dirty}
             busy={draft.save.isPending}
             onClick={() => draft.save.mutate(draft.value)}>
-            Сохранить
+            {t('files:save')}
           </Button>
         </div>
       </div>
       {isPrompt ? (
         <p className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-text-3">
-          Подстановки:
+          {t('files:placeholders')}
           {PLACEHOLDERS.map(placeholder => (
             <Kbd key={placeholder}>{placeholder}</Kbd>
           ))}
-          <span>— заполняются перед каждой сессией.</span>
+          <span>{t('files:filled')}</span>
         </p>
       ) : null}
       {draft.stale ? (
-        <Banner tone="warn" title="Файл изменился на диске, пока ты его правил">
-          Скорее всего, это агент. Сохранение будет отклонено: отмени черновик, чтобы увидеть свежую
-          версию.
+        <Banner tone="warn" title={t('files:stale')}>
+          {t('files:staleAbout')}
         </Banner>
       ) : null}
       {draft.save.error ? (
-        <Banner tone="fail" title="Не сохранилось">
+        <Banner tone="fail" title={t('files:saveFailed')}>
           {errorText(draft.save.error)}
         </Banner>
       ) : null}
       {draft.file.isError ? (
-        <Banner tone="fail" title="Файл не читается">
+        <Banner tone="fail" title={t('files:unreadable')}>
           {errorText(draft.file.error)}
         </Banner>
       ) : null}
       <MarkdownEditor
         value={draft.value}
         onChange={draft.edit}
-        label={file.name}
+        label={name}
         minHeight="calc(100vh - 330px)"
       />
-      <p className="text-[12px] text-text-3">
-        Правки промптов действуют со следующей сессии, перезапуск цикла не нужен.
-      </p>
+      <p className="text-[12px] text-text-3">{t('files:note')}</p>
     </section>
   );
 }

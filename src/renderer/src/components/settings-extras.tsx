@@ -5,6 +5,7 @@ import { useId, useState } from 'react';
 import type { AgentProvider, ProjectConfig } from '@shared/project-config';
 
 import { call, errorText } from '../lib/api';
+import { t } from '../lib/i18n';
 import { useProjects } from '../lib/queries';
 
 import { Button, IconButton, Input, Select } from './ui';
@@ -13,8 +14,6 @@ type Patch = (change: (config: ProjectConfig) => ProjectConfig) => void;
 
 interface Preset {
   id: 'economy' | 'balanced' | 'quality';
-  name: string;
-  about: string;
   models: Record<'claude' | 'codex', ProjectConfig['models']>;
   loop: Pick<
     ProjectConfig['loop'],
@@ -31,9 +30,6 @@ const profile = (model: string, effort: ProjectConfig['models']['task']['effort'
 export const PRESETS: Preset[] = [
   {
     id: 'economy',
-    name: 'Экономный',
-    about:
-      'Модели подешевле, одна починка, задача блокируется после первого повторного отката, потолок сессии $1',
     models: {
       claude: {
         task: profile('sonnet', 'medium'),
@@ -56,9 +52,6 @@ export const PRESETS: Preset[] = [
   },
   {
     id: 'balanced',
-    name: 'Сбалансированный',
-    about:
-      'Сильная модель на задачи с малым усилием, средние на остальное; две починки и блокировка после двух откатов',
     models: {
       claude: {
         task: profile('opus', 'low'),
@@ -81,9 +74,6 @@ export const PRESETS: Preset[] = [
   },
   {
     id: 'quality',
-    name: 'Максимум качества',
-    about:
-      'Сильные модели с высоким усилием, три починки, без потолка сессии. Дороже, зато меньше откатов',
     models: {
       claude: {
         task: profile('opus', 'high'),
@@ -153,7 +143,7 @@ export function PresetPicker({ config, patch }: { config: ProjectConfig; patch: 
       <div
         className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-2"
         role="radiogroup"
-        aria-label="Режим работы">
+        aria-label={t('ui:presets.label')}>
         {PRESETS.map(preset => (
           <button
             key={preset.id}
@@ -162,16 +152,14 @@ export function PresetPicker({ config, patch }: { config: ProjectConfig; patch: 
             aria-checked={active?.id === preset.id}
             onClick={() => apply(preset)}
             className="flex flex-col gap-1 rounded-lg border border-line bg-raised px-4 py-3 text-left transition-colors hover:border-line-strong aria-checked:border-ink aria-checked:bg-ink-soft">
-            <span className="text-[13.5px] font-semibold">{preset.name}</span>
-            <span className="text-[12px] leading-snug text-text-3">{preset.about}</span>
+            <span className="text-[13.5px] font-semibold">{t(`ui:presets.${preset.id}.name`)}</span>
+            <span className="text-[12px] leading-snug text-text-3">
+              {t(`ui:presets.${preset.id}.about`)}
+            </span>
           </button>
         ))}
       </div>
-      {!active ? (
-        <p className="text-[12.5px] text-text-3">
-          Сейчас своя настройка: модели или пороги отличаются от режимов
-        </p>
-      ) : null}
+      {!active ? <p className="text-[12.5px] text-text-3">{t('ui:presets.custom')}</p> : null}
     </div>
   );
 }
@@ -185,14 +173,13 @@ export function VariablesEditor({ config, patch }: { config: ProjectConfig; patc
     <div className="flex flex-col gap-2">
       {entries.length === 0 ? (
         <p className="text-[13px] text-text-3">
-          Переменных нет. Добавь, например, stack = «NestJS, TypeORM, React» и пиши в промпте{' '}
-          {'{{stack}}'}
+          {t('ui:variables.empty')} {'{{stack}}'}
         </p>
       ) : null}
       {entries.map(([key, value], index) => (
         <div key={index} className="grid grid-cols-[200px_minmax(0,1fr)_auto] items-start gap-2">
           <Input
-            aria-label="Имя"
+            aria-label={t('ui:variables.name')}
             className="font-mono text-[13px]"
             value={key}
             onChange={event =>
@@ -204,7 +191,7 @@ export function VariablesEditor({ config, patch }: { config: ProjectConfig; patc
             }
           />
           <Input
-            aria-label="Значение"
+            aria-label={t('ui:variables.value')}
             value={value}
             onChange={event =>
               set(entries.map((entry, i) => (i === index ? [entry[0], event.target.value] : entry)))
@@ -212,7 +199,7 @@ export function VariablesEditor({ config, patch }: { config: ProjectConfig; patc
           />
           <IconButton
             icon={Trash2}
-            label={`Убрать ${key}`}
+            label={t('ui:variables.remove', { name: key })}
             className="hover:text-fail"
             onClick={() => set(entries.filter((_, i) => i !== index))}
           />
@@ -224,20 +211,20 @@ export function VariablesEditor({ config, patch }: { config: ProjectConfig; patc
         icon={Plus}
         className="self-start"
         onClick={() => set([...entries, [`var${entries.length + 1}`, '']])}>
-        Добавить переменную
+        {t('ui:variables.add')}
       </Button>
     </div>
   );
 }
 
 const COPY_PARTS = [
-  { key: 'models', label: 'Модели' },
-  { key: 'loop', label: 'Цикл и лимиты' },
-  { key: 'tagRules', label: 'Метки задач' },
-  { key: 'subagents', label: 'Субагенты' },
-  { key: 'protectedPaths', label: 'Запретные файлы' },
-  { key: 'agent', label: 'Агент и окружение' },
-  { key: 'variables', label: 'Переменные' },
+  { key: 'models' },
+  { key: 'loop' },
+  { key: 'tagRules' },
+  { key: 'subagents' },
+  { key: 'protectedPaths' },
+  { key: 'agent' },
+  { key: 'variables' },
 ] as const;
 
 type CopyPart = (typeof COPY_PARTS)[number]['key'];
@@ -254,8 +241,7 @@ export function CopyFromProject({ projectId, patch }: { projectId: string; patch
   const [parts, setParts] = useState<CopyPart[]>(['models', 'loop', 'tagRules']);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  if (others.length === 0)
-    return <p className="text-[13px] text-text-3">Других проектов пока нет</p>;
+  if (others.length === 0) return <p className="text-[13px] text-text-3">{t('ui:copy.none')}</p>;
   const copy = async (): Promise<void> => {
     setBusy(true);
     setError(null);
@@ -265,7 +251,7 @@ export function CopyFromProject({ projectId, patch }: { projectId: string; patch
         queryFn: () => call('projects.get', { projectId: source }),
       });
       const from = details.config;
-      if (!from) throw new Error('Конфигурация проекта-источника не читается');
+      if (!from) throw new Error(t('ui:copy.unreadable'));
       patch(current => ({
         ...current,
         ...(parts.includes('models') ? { models: from.models } : {}),
@@ -287,11 +273,11 @@ export function CopyFromProject({ projectId, patch }: { projectId: string; patch
       <div className="flex flex-wrap items-center gap-3">
         <Select
           id={`${id}-source`}
-          aria-label="Проект-источник"
+          aria-label={t('ui:copy.source')}
           className="max-w-[280px]"
           value={source}
           onChange={event => setSource(event.target.value)}>
-          <option value="">Выбери проект</option>
+          <option value="">{t('ui:copy.choose')}</option>
           {others.map(project => (
             <option key={project.id} value={project.id}>
               {project.name}
@@ -312,17 +298,15 @@ export function CopyFromProject({ projectId, patch }: { projectId: string; patch
                 )
               }
             />
-            {part.label}
+            {t(`ui:copy.${part.key}`)}
           </label>
         ))}
       </div>
       <div className="flex items-center gap-3">
         <Button disabled={!source || parts.length === 0} busy={busy} onClick={() => void copy()}>
-          Скопировать в черновик
+          {t('ui:copy.run')}
         </Button>
-        <span className="text-[12.5px] text-text-3">
-          Скопированное появится в черновике — проверь и сохрани
-        </span>
+        <span className="text-[12.5px] text-text-3">{t('ui:copy.note')}</span>
       </div>
       {error ? <p className="text-[12.5px] text-fail">{error}</p> : null}
     </div>

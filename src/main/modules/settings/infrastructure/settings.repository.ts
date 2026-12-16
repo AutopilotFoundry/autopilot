@@ -4,11 +4,12 @@ import type { AppSettings } from '@shared/api';
 
 import type { SecretBox } from '../../../platform/desktop/secret-box';
 import { DomainError } from '../../../shared/domain-error';
+import { t } from '../../../shared/i18n';
 import {
   appSettingsSchema,
   DEFAULT_APP_SETTINGS,
   restoreAppSettings,
-  withSecrets,
+  withDerived,
 } from '../domain/app-settings';
 import type { StoredAppSettings } from '../domain/app-settings';
 
@@ -26,6 +27,8 @@ export class SettingsRepository {
   public constructor(
     dataSource: DataSource,
     private readonly secrets: SecretBox,
+    // Языки системы по предпочтению: из них раскрывается выбор языка system
+    private readonly systemLocales: () => readonly string[],
   ) {
     this.repository = dataSource.getRepository(SettingOrmEntity);
   }
@@ -40,7 +43,7 @@ export class SettingsRepository {
   }
 
   public get(): AppSettings {
-    return withSecrets(this.current, this.sealedToken !== null);
+    return withDerived(this.current, this.sealedToken !== null, this.systemLocales());
   }
 
   // Привязанный чат Telegram меняют только привязка кодом и отвязка: сохранение формы настроек его не трогает,
@@ -70,10 +73,7 @@ export class SettingsRepository {
       return this.get();
     }
     if (!this.secrets.available()) {
-      throw new DomainError(
-        'secrets-unavailable',
-        'Системное хранилище секретов недоступно: токен не сохранён',
-      );
+      throw new DomainError('secrets-unavailable', t('errors:secretsUnavailable'));
     }
     const sealed = this.secrets.seal(token.trim());
     await this.repository.save({ key: TELEGRAM_TOKEN_KEY, value: sealed });

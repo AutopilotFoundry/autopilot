@@ -1,14 +1,16 @@
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { RotateCcw, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { Trans } from 'react-i18next';
 
+import { issueWithPath } from '@shared/i18n';
 import {
   DEFAULT_BROWSER,
   DEFAULT_CODE_REVIEW,
-  DEFAULT_LOOP_SETTINGS,
   DEFAULT_MEMORY,
   DEFAULT_TAG_RULES,
-  DEFAULT_WORKFLOW,
+  defaultLoopSettings,
+  defaultWorkflow,
   projectConfigSchema,
   TASK_FOCUS_KINDS,
 } from '@shared/project-config';
@@ -40,12 +42,13 @@ import { CopyFromProject, PresetPicker, VariablesEditor } from '../components/se
 import { Banner, Button, Input } from '../components/ui';
 import { BrowserEditor, WorkflowEditor } from '../components/workflow-editors';
 import { errorText } from '../lib/api';
+import { t } from '../lib/i18n';
 import { keys, useAction, useProject } from '../lib/queries';
 import { scrollToElement } from '../lib/scroll';
 import {
   matchesSettings,
-  PROJECT_SETTINGS_SECTIONS,
-  PROJECT_SETTINGS_TABS,
+  projectSettingsSections,
+  projectSettingsTabs,
   sectionTab,
 } from '../lib/settings-index';
 import type { ProjectSettingsTab } from '../lib/settings-index';
@@ -79,7 +82,7 @@ const VIEWS: Record<string, SectionView> = {
   docs: { render: ({ config, patch }) => <DocsEditor config={config} patch={patch} /> },
   variables: { render: ({ config, patch }) => <VariablesEditor config={config} patch={patch} /> },
   workflow: {
-    reset: config => ({ ...config, workflow: DEFAULT_WORKFLOW }),
+    reset: config => ({ ...config, workflow: defaultWorkflow() }),
     render: ({ config, patch }) => <WorkflowEditor config={config} patch={patch} />,
   },
   focus: {
@@ -89,7 +92,7 @@ const VIEWS: Record<string, SectionView> = {
   review: {
     reset: config => ({
       ...config,
-      loop: { ...config.loop, backlogReview: DEFAULT_LOOP_SETTINGS.backlogReview },
+      loop: { ...config.loop, backlogReview: defaultLoopSettings().backlogReview },
     }),
     render: ({ config, patch, rootDir }) => (
       <BacklogReviewEditor config={config} patch={patch} rootDir={rootDir} />
@@ -132,7 +135,7 @@ const VIEWS: Record<string, SectionView> = {
     reset: config => ({
       ...config,
       loop: {
-        ...DEFAULT_LOOP_SETTINGS,
+        ...defaultLoopSettings(),
         schedule: config.loop.schedule,
         pauseOnBattery: config.loop.pauseOnBattery,
         maxIterationsPerRun: config.loop.maxIterationsPerRun,
@@ -181,8 +184,8 @@ export function ProjectSettingsScreen() {
   const tab: ProjectSettingsTab = search.tab ?? sectionTab(search.section) ?? 'project';
   const searching = query.trim().length > 0;
   const sections = searching
-    ? PROJECT_SETTINGS_SECTIONS.filter(section => matchesSettings(section, query))
-    : PROJECT_SETTINGS_SECTIONS.filter(section => section.tab === tab);
+    ? projectSettingsSections().filter(section => matchesSettings(section, query))
+    : projectSettingsSections().filter(section => section.tab === tab);
   // Разделы появляются вместе с конфигурацией: до неё следить не за чем
   const { active, pin } = useActiveSection(
     config ? sections.map(section => `settings-${section.id}`) : [],
@@ -204,9 +207,11 @@ export function ProjectSettingsScreen() {
   if (!config) {
     return (
       <div className="px-8 py-6">
-        <Banner tone="fail" title="Нечего настраивать">
-          Конфигурация проекта не читается: {project.data.configError}. Исправь файл{' '}
-          {project.data.loopDir}/config.json вручную.
+        <Banner tone="fail" title={t('editors:screen.nothing')}>
+          {t('editors:screen.broken', {
+            error: project.data.configError,
+            path: project.data.loopDir,
+          })}
         </Banner>
       </div>
     );
@@ -244,22 +249,24 @@ export function ProjectSettingsScreen() {
               onKeyDown={event => {
                 if (event.key === 'Escape') setQuery('');
               }}
-              placeholder="Найти настройку: браузер, расписание, ревью…"
-              aria-label="Поиск по настройкам"
+              placeholder={t('editors:screen.search')}
+              aria-label={t('editors:screen.searchLabel')}
               className="pl-9"
             />
           </div>
           {searching ? (
             <p className="text-[12.5px] text-text-3">
-              {sections.length > 0 ? `Найдено разделов: ${sections.length}` : 'Ничего не найдено'}
+              {sections.length > 0
+                ? t('editors:screen.found', { count: sections.length })
+                : t('editors:screen.nothingFound')}
             </p>
           ) : null}
         </div>
         <div
           role="tablist"
-          aria-label="Группы настроек"
+          aria-label={t('editors:screen.groups')}
           className="flex gap-1 overflow-x-auto [scrollbar-width:none]">
-          {PROJECT_SETTINGS_TABS.map(item => (
+          {projectSettingsTabs().map(item => (
             <button
               key={item.id}
               type="button"
@@ -274,7 +281,7 @@ export function ProjectSettingsScreen() {
       </div>
       <div className="flex max-lg:flex-col">
         <nav
-          aria-label="Разделы вкладки"
+          aria-label={t('editors:screen.sections')}
           className="sticky top-32 flex shrink-0 flex-col gap-0.5 self-start max-lg:hidden"
           style={{ width: navPane.size }}>
           {sections.map(section => (
@@ -295,13 +302,13 @@ export function ProjectSettingsScreen() {
         </nav>
         <ResizeHandle
           pane={navPane}
-          label="Ширина меню настроек"
+          label={t('editors:screen.menuWidth')}
           className="mx-5 self-stretch max-lg:hidden"
         />
         <div className="flex min-w-0 flex-1 flex-col gap-8 pb-28">
           {running ? (
-            <Banner tone="info" title="Цикл работает">
-              Сохранённые настройки подхватятся со следующей итерации.
+            <Banner tone="info" title={t('editors:screen.running')}>
+              {t('editors:screen.runningAbout')}
             </Banner>
           ) : null}
           {sections.map(section => {
@@ -317,7 +324,7 @@ export function ProjectSettingsScreen() {
                   <div className="min-w-0">
                     {searching ? (
                       <p className="mb-0.5 text-[11.5px] tracking-wide text-text-3 uppercase">
-                        {PROJECT_SETTINGS_TABS.find(item => item.id === section.tab)?.title}
+                        {projectSettingsTabs().find(item => item.id === section.tab)?.title}
                       </p>
                     ) : null}
                     <h2 id={`settings-${section.id}-title`} className="text-[16px] font-semibold">
@@ -333,8 +340,8 @@ export function ProjectSettingsScreen() {
                       variant="ghost"
                       icon={RotateCcw}
                       onClick={() => setDraft(view.reset ? view.reset(value) : value)}
-                      title="Вернуть значения по умолчанию в черновик">
-                      По умолчанию
+                      title={t('editors:screen.resetTitle')}>
+                      {t('editors:screen.reset')}
                     </Button>
                   ) : null}
                 </header>
@@ -342,18 +349,23 @@ export function ProjectSettingsScreen() {
                   {danger ? (
                     <>
                       <p className="mt-1 max-w-[70ch] text-[13px] leading-relaxed text-text-2">
-                        <span className="font-medium text-text">Отключить</span> — проект пропадёт
-                        из приложения вместе с историей итераций, отчётами и аналитикой. Папка
-                        .autopilot с бэклогом, промптами, памятью и логами останется на диске:
-                        проект можно подключить снова.
+                        <Trans
+                          t={t}
+                          i18nKey="editors:screen.detachAbout"
+                          components={{ b: <span className="font-medium text-text" /> }}
+                        />
                       </p>
                       <p className="mt-2 max-w-[70ch] text-[13px] leading-relaxed text-text-2">
-                        <span className="font-medium text-text">Удалить все данные</span> — то же,
-                        плюс папка .autopilot уйдёт в корзину. Код репозиториев, коммиты и ветки
-                        цикла не трогаются.
+                        <Trans
+                          t={t}
+                          i18nKey="editors:screen.purgeAbout"
+                          components={{ b: <span className="font-medium text-text" /> }}
+                        />
                       </p>
                       {running ? (
-                        <p className="mt-2 text-[13px] text-warn">Сначала останови цикл проекта.</p>
+                        <p className="mt-2 text-[13px] text-warn">
+                          {t('editors:screen.stopFirst')}
+                        </p>
                       ) : null}
                       {remove.error ? (
                         <p className="mt-2 text-[13px] text-fail">{errorText(remove.error)}</p>
@@ -363,13 +375,13 @@ export function ProjectSettingsScreen() {
                           variant="danger"
                           disabled={running}
                           onClick={() => setConfirmRemove('detach')}>
-                          Отключить проект
+                          {t('editors:screen.detach')}
                         </Button>
                         <Button
                           variant="danger"
                           disabled={running}
                           onClick={() => setConfirmRemove('purge')}>
-                          Удалить все данные проекта
+                          {t('editors:screen.purge')}
                         </Button>
                       </div>
                     </>
@@ -381,13 +393,21 @@ export function ProjectSettingsScreen() {
             );
           })}
           <p className="text-[12.5px] text-text-3">
-            Файл настроек: <span className="font-mono">{data.loopDir}/config.json</span> ·{' '}
-            <Link
-              to="/projects/$projectId/files"
-              params={{ projectId }}
-              className="text-ink hover:underline">
-              промпты
-            </Link>
+            <Trans
+              t={t}
+              i18nKey="editors:screen.file"
+              values={{ path: data.loopDir }}
+              components={{
+                path: <span className="font-mono" />,
+                prompts: (
+                  <Link
+                    to="/projects/$projectId/files"
+                    params={{ projectId }}
+                    className="text-ink hover:underline"
+                  />
+                ),
+              }}
+            />
           </p>
         </div>
       </div>
@@ -399,12 +419,12 @@ export function ProjectSettingsScreen() {
             ) : save.error ? (
               <span className="text-fail">{errorText(save.error)}</span>
             ) : (
-              'Есть несохранённые изменения'
+              t('editors:screen.unsaved')
             )}
           </p>
           <div className="flex shrink-0 gap-2">
             <Button variant="ghost" onClick={() => setDraft(null)}>
-              Отменить
+              {t('editors:screen.discard')}
             </Button>
             <Button
               variant="primary"
@@ -413,7 +433,7 @@ export function ProjectSettingsScreen() {
               onClick={() =>
                 save.mutate({ projectId, config: value }, { onSuccess: () => setDraft(null) })
               }>
-              Сохранить настройки
+              {t('editors:screen.save')}
             </Button>
           </div>
         </div>
@@ -425,10 +445,14 @@ export function ProjectSettingsScreen() {
         }}
         title={
           confirmRemove === 'purge'
-            ? `Удалить все данные «${config.name}»?`
-            : `Отключить «${config.name}»?`
+            ? t('editors:screen.purgeTitle', { name: config.name })
+            : t('editors:screen.detachTitle', { name: config.name })
         }
-        confirmLabel={confirmRemove === 'purge' ? 'Удалить данные' : 'Отключить'}
+        confirmLabel={
+          confirmRemove === 'purge'
+            ? t('editors:screen.purgeConfirm')
+            : t('editors:screen.detachConfirm')
+        }
         busy={remove.isPending}
         onConfirm={() =>
           remove.mutate(
@@ -438,12 +462,15 @@ export function ProjectSettingsScreen() {
         }>
         {confirmRemove === 'purge' ? (
           <>
-            История итераций, отчёты и журнал удалятся из приложения насовсем. Папка{' '}
-            <span className="font-mono">{data.loopDir}</span> с бэклогом, промптами, памятью и
-            логами уйдёт в корзину — оттуда её можно вернуть. Код и ветки репозиториев останутся.
+            <Trans
+              t={t}
+              i18nKey="editors:screen.purgeConfirmAbout"
+              values={{ path: data.loopDir }}
+              components={{ path: <span className="font-mono" /> }}
+            />
           </>
         ) : (
-          <>История итераций удалится из приложения. Файлы в {data.loopDir} останутся.</>
+          <>{t('editors:screen.detachConfirmAbout', { path: data.loopDir })}</>
         )}
       </ConfirmDialog>
     </div>
@@ -456,14 +483,7 @@ function configIssue(config: ProjectConfig): string | null {
   if (parsed.success) return null;
   const issue = parsed.error.issues[0];
   if (!issue) return null;
-  const path = issue.path.join('.');
-  const message =
-    issue.code === 'too_small'
-      ? `не меньше ${String(issue.minimum)}`
-      : issue.code === 'too_big'
-        ? `не больше ${String(issue.maximum)}`
-        : issue.message;
-  return `Не сохранится: ${path ? `${path} — ` : ''}${message}`;
+  return t('editors:screen.invalid', { issue: issueWithPath(issue) });
 }
 
 // Раздел, который сейчас читают: последний, чей верх уже дошёл до шапки с вкладками; у самого низа страницы —

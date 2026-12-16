@@ -10,13 +10,6 @@ import type { ProjectConfig } from './project-config';
 export const ASSIST_FIELDS = ['idea', 'goals', 'backlogRules', 'reviewRules'] as const;
 export type AssistField = (typeof ASSIST_FIELDS)[number];
 
-export const ASSIST_FIELD_LABELS: Record<AssistField, string> = {
-  idea: 'Идея проекта',
-  goals: 'Цели и планка качества',
-  backlogRules: 'Правила проверки бэклога',
-  reviewRules: 'Правила ревью кода',
-};
-
 // Кто пишет: агент очереди по ключу (agentKey) и модель с усилием
 export const assistChoiceSchema = z.object({
   agent: z.string().min(1),

@@ -3,24 +3,21 @@ import { Sparkles } from 'lucide-react';
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 
-import { ASSIST_FIELD_LABELS } from '@shared/assist';
 import type { AssistChoice, AssistField, AssistTarget } from '@shared/assist';
 import { agentChain, agentKey, EFFORTS } from '@shared/project-config';
 import type { AgentSetup, Effort, ProjectConfig } from '@shared/project-config';
 
 import { call, errorText } from '../lib/api';
+import { t } from '../lib/i18n';
 
-import { agentTitle, EFFORT_TEXT } from './config-editors';
+import { agentTitle, effortText } from './config-editors';
 import { Button, Field, Input, Select, Textarea } from './ui';
 
 // Что увидит человек до траты токенов: одна сессия агента только для чтения, без правок проекта
 export function AssistCostNote() {
   return (
     <p className="rounded-lg border border-line bg-sunken px-3.5 py-2.5 text-[12.5px] leading-relaxed text-text-2">
-      Это одна сессия выбранного агента: он прочитает проект (README, документацию, структуру) и
-      ничего в нём не изменит. Обычно 1–3 минуты. По подписке тратится часть лимита, по API — обычно
-      от нескольких центов до доллара, в зависимости от модели. Результат ты увидишь и поправишь до
-      того, как он попадёт в настройки.
+      {t('ui:assist.cost')}
     </p>
   );
 }
@@ -51,7 +48,7 @@ export function AssistChoiceFields({
   const chain = agentChain(config);
   return (
     <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.9fr)] gap-3">
-      <Field label="Агент" htmlFor={`${id}-agent`}>
+      <Field label={t('ui:assist.agent')} htmlFor={`${id}-agent`}>
         <Select
           id={`${id}-agent`}
           value={choice.agent}
@@ -62,15 +59,12 @@ export function AssistChoiceFields({
           {chain.map((setup, index) => (
             <option key={agentKey(setup)} value={agentKey(setup)}>
               {agentTitle(setup)}
-              {index === 0 ? ' — основной' : ''}
+              {index === 0 ? t('ui:assist.main') : ''}
             </option>
           ))}
         </Select>
       </Field>
-      <Field
-        label="Модель"
-        hint="По умолчанию быстрая и дешёвая; для сложного проекта можно сильнее"
-        htmlFor={`${id}-model`}>
+      <Field label={t('ui:assist.model')} hint={t('ui:assist.modelHint')} htmlFor={`${id}-model`}>
         <Input
           id={`${id}-model`}
           className="font-mono text-[13px]"
@@ -78,7 +72,7 @@ export function AssistChoiceFields({
           onChange={event => onChange({ ...choice, model: event.target.value })}
         />
       </Field>
-      <Field label="Усилие" htmlFor={`${id}-effort`}>
+      <Field label={t('ui:assist.effort')} htmlFor={`${id}-effort`}>
         <Select
           id={`${id}-effort`}
           value={choice.effort}
@@ -88,7 +82,7 @@ export function AssistChoiceFields({
           }}>
           {EFFORTS.map((effort: Effort) => (
             <option key={effort} value={effort}>
-              {EFFORT_TEXT[effort]}
+              {effortText(effort)}
             </option>
           ))}
         </Select>
@@ -119,9 +113,7 @@ export function AssistDialogFrame({
             <Sparkles className="size-4 text-ink" aria-hidden />
             {title}
           </Dialog.Title>
-          <Dialog.Description className="sr-only">
-            Подсказка ИИ по проекту: агент только читает папку проекта
-          </Dialog.Description>
+          <Dialog.Description className="sr-only">{t('ui:assist.dialogAbout')}</Dialog.Description>
           <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-6 py-4">{children}</div>
           <div className="flex justify-end gap-2 border-t border-line px-6 py-4">{footer}</div>
         </Dialog.Content>
@@ -168,7 +160,7 @@ export function AiFieldButton({
     if (!next) setStage({ kind: 'ask' });
     setOpen(next);
   };
-  const label = ASSIST_FIELD_LABELS[field];
+  const label = t(`ui:assist.fields.${field}`);
   return (
     <>
       <button
@@ -176,19 +168,19 @@ export function AiFieldButton({
         onClick={() => setOpen(true)}
         className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12.5px] font-medium text-ink transition-colors hover:bg-ink-soft">
         <Sparkles className="size-3.5" aria-hidden />
-        {value.trim() ? 'Улучшить с ИИ' : 'Сгенерировать с ИИ'}
+        {value.trim() ? t('ui:assist.improve') : t('ui:assist.generate')}
       </button>
       <AssistDialogFrame
         open={open}
         onOpenChange={close}
-        title={`${label}: ${value.trim() ? 'улучшить' : 'написать'} с ИИ`}
+        title={t(value.trim() ? 'ui:assist.titleImprove' : 'ui:assist.titleWrite', { label })}
         footer={
           stage.kind === 'running' ? (
-            <Button onClick={() => close(false)}>Остановить</Button>
+            <Button onClick={() => close(false)}>{t('ui:assist.stop')}</Button>
           ) : stage.kind === 'result' ? (
             <>
               <Button variant="ghost" onClick={run}>
-                Ещё вариант
+                {t('ui:assist.again')}
               </Button>
               <Button
                 variant="primary"
@@ -196,20 +188,20 @@ export function AiFieldButton({
                   onApply(stage.text);
                   close(false);
                 }}>
-                Вставить в поле
+                {t('ui:assist.insert')}
               </Button>
             </>
           ) : (
             <>
               <Button variant="ghost" onClick={() => close(false)}>
-                Отмена
+                {t('ui:assist.cancel')}
               </Button>
               <Button
                 variant="primary"
                 icon={Sparkles}
                 disabled={!choice.model.trim()}
                 onClick={run}>
-                {stage.kind === 'error' ? 'Попробовать снова' : 'Сгенерировать'}
+                {stage.kind === 'error' ? t('ui:assist.retry') : t('ui:assist.go')}
               </Button>
             </>
           )
@@ -223,26 +215,21 @@ export function AiFieldButton({
             />
             <p className="text-[12px] text-text-3">
               {stage.agent}
-              {stage.costUsd !== null ? ` · $${stage.costUsd.toFixed(2)}` : ''}. Можно поправить
-              прямо здесь; в поле попадёт после «Вставить», а в проект — после «Сохранить
-              настройки».
+              {stage.costUsd !== null ? ` · $${stage.costUsd.toFixed(2)}` : ''}
+              {t('ui:assist.resultNote')}
             </p>
           </>
         ) : stage.kind === 'running' ? (
           <p className="animate-pulse text-[13.5px] text-text-2">
-            Агент читает проект и пишет «{label}»…
+            {t('ui:assist.writing', { label })}
           </p>
         ) : (
           <>
             <AssistCostNote />
             <AssistChoiceFields config={config} choice={choice} onChange={setChoice} />
             <Field
-              label="Пожелание (необязательно)"
-              hint={
-                value.trim()
-                  ? 'Текущий текст поля агент возьмёт за основу и сохранит твои решения'
-                  : 'Например: «упор на безопасность», «коротко», «для команды из двух человек»'
-              }>
+              label={t('ui:assist.wish')}
+              hint={value.trim() ? t('ui:assist.wishCurrent') : t('ui:assist.wishExample')}>
               <Input value={wish} onChange={event => setWish(event.target.value)} />
             </Field>
             {stage.kind === 'error' ? (

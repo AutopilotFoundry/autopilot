@@ -2,6 +2,7 @@ import type { LoopEvent } from '@shared/loop';
 
 import type { Clock } from '../../../shared/clock';
 import type { EventBus } from '../../../shared/event-bus';
+import { t } from '../../../shared/i18n';
 import { MEMORY_KEYS } from '../../project';
 import type { LoopFilesPort, ProjectService } from '../../project';
 
@@ -54,14 +55,21 @@ export class MemoryCompactor {
         await this.log(
           projectId,
           'info',
-          `Память цикла: старшие записи ${key}.md перенесены в архив, в файле ≈${estimateTokens(result.after)} ток. из ≈${tokens}`,
+          t('report:memory.rotated', {
+            key,
+            after: estimateTokens(result.after),
+            before: tokens,
+          }),
         );
         this.bus.publish({ type: 'files', projectId, keys: [key] });
       } catch (error) {
         await this.log(
           projectId,
           'warn',
-          `Память цикла: ${key}.md не перенесён в архив — ${error instanceof Error ? error.message : String(error)}`,
+          t('report:memory.failed', {
+            key,
+            error: error instanceof Error ? error.message : String(error),
+          }),
         );
       }
     }

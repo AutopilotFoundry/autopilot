@@ -6,6 +6,8 @@ import { createConnection } from 'node:net';
 import { homedir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
 
+import { INTL_TAGS, systemLocale, TEXTS } from './cli-texts.mjs';
+
 // Тот же адрес, что у приложения: именованный канал на Windows, файл в папке данных на macOS и Linux
 function socketPath() {
   if (process.platform === 'win32') return `\\\\.\\pipe\\autopilot-${userInfo().username}`;
@@ -21,44 +23,17 @@ function socketPath() {
 // Сессии цикла получают точный адрес в окружении: так команда работает и у сборки из исходников
 const SOCKET = process.env.AUTOPILOT_SOCKET || socketPath();
 
-const NOTE_SCOPES = {
-  next: 'следующей итерации',
-  always: 'пока не отменю',
-  plan: 'при планировании',
-};
+// Язык ответа — язык интерфейса приложения: CLI спрашивает его один раз, при первом выводе. Без приложения — язык
+// системы. AUTOPILOT_LOCALE (его ставит сессия цикла) избавляет от лишнего запроса
+let locale = TEXTS[process.env.AUTOPILOT_LOCALE] ? process.env.AUTOPILOT_LOCALE : null;
 
-const HELP = `autopilot — пульт автономного цикла Claude Code
-
-  autopilot                      открыть приложение
-  autopilot list                 проекты и состояние циклов
-  autopilot status [проект]      состояние цикла
-  autopilot start <проект> [--dirty]   запустить (--dirty: с незакоммиченными правками)
-  autopilot stop <проект> [--now|--revert]  остановить после итерации (--now: немедленно, правки остаются;
-                                 --revert: немедленно, правки итерации откатываются)
-  autopilot skip <проект>        прервать текущую итерацию, цикл продолжится
-  autopilot plan <проект> [--dirty]    одна сессия планирования
-  autopilot review <проект> [--project] ревью новых коммитов (или всего проекта)
-  autopilot note <проект> <текст> [--always|--plan]  указание агенту: следующей итерации, пока не отменю
-                                 (--always) или при планировании (--plan); без текста — показать очередь
-  autopilot steer <проект> <текст>     поправить агента на ходу: сессия продолжится с указанием
-  autopilot log <проект> [N]     последние строки журнала
-  autopilot call <канал> [json]  любой вызов API
-  autopilot task <команда>       бэклог из сессии агента цикла: autopilot task help
-
-Проект — имя или путь к папке.`;
-
-const PHASES = {
-  stopped: 'остановлен',
-  starting: 'запускается',
-  working: 'работает',
-  verifying: 'проверка',
-  fixing: 'починка',
-  'rolling-back': 'откат',
-  'idle-pause': 'пауза',
-  'fail-pause': 'пауза после отката',
-  'waiting-limit': 'ждёт лимит',
-  stopping: 'останавливается',
-};
+async function texts() {
+  if (!locale) {
+    const settings = await request('app.settings', null).catch(() => null);
+    locale = settings && TEXTS[settings.locale] ? settings.locale : systemLocale();
+  }
+  return TEXTS[locale];
+}
 
 function request(channel, input) {
   return new Promise((resolveRequest, reject) => {
@@ -75,14 +50,13 @@ function request(channel, input) {
       if (reply.ok) resolveRequest(reply.value);
       else reject(new Error(reply.error.message));
     });
-    socket.on('error', () =>
-      reject(new Error('Autopilot не запущен: открой приложение или выполни autopilot')),
-    );
+    socket.on('error', () => reject(new Error(TEXTS[locale ?? systemLocale()].notRunning)));
   });
 }
 
 async function findProject(ref) {
-  if (!ref) throw new Error('Укажи проект: имя или путь');
+  const text = await texts();
+  if (!ref) throw new Error(text.noProject);
   const projects = await request('projects.list', null);
   const path = resolve(ref);
   const found =
@@ -90,20 +64,18 @@ async function findProject(ref) {
     projects.filter(project => project.name.toLowerCase() === ref.toLowerCase());
   if (Array.isArray(found)) {
     if (found.length === 1) return found[0];
-    throw new Error(
-      found.length === 0 ? `Проект «${ref}» не найден` : `Имя «${ref}» неоднозначно: укажи путь`,
-    );
+    throw new Error(found.length === 0 ? text.notFound(ref) : text.ambiguous(ref));
   }
   return found;
 }
 
-function describe(project) {
+function describe(project, text) {
   const status = project.status;
-  const parts = [`${project.name}: ${PHASES[status.phase] ?? status.phase}`];
-  if (status.iteration) parts.push(`итерация ${status.iteration}`);
+  const parts = [`${project.name}: ${text.phases[status.phase] ?? status.phase}`];
+  if (status.iteration) parts.push(text.iteration(status.iteration));
   if (status.task)
     parts.push(status.task.length > 90 ? `${status.task.slice(0, 90)}…` : status.task);
-  if (status.stopRequested && status.phase !== 'stopped') parts.push('остановится после итерации');
+  if (status.stopRequested && status.phase !== 'stopped') parts.push(text.stopping);
   if (status.phase === 'stopped' && status.message) parts.push(status.message);
   return parts.join(' · ');
 }
@@ -121,20 +93,6 @@ async function openApp() {
     stdio: 'ignore',
   }).unref();
 }
-
-const TASK_HELP = `autopilot task — бэклог из сессии агента цикла
-
-  autopilot task show              текущая задача и подзадача целиком
-  autopilot task done "что сделано"  подзадача готова и закоммичена
-  autopilot task split <<'EOF'     подзадача велика: части встанут сразу за текущей
-  [{"title":"…","body":"…","tags":[]}]
-  EOF
-  autopilot task block "почему"    задачу не сделать без нарушения требований: она уйдёт человеку
-  autopilot task add <<'EOF'       новые задачи в конец бэклога (JSON как у split)
-  autopilot task list              открытые задачи коротко
-  autopilot task search "слова"    сделанное и заблокированное раньше
-
-Текст команды — аргументами или на stdin; JSON для split и add — списком или одним объектом.`;
 
 const STDIN_COMMANDS = new Set(['split', 'add']);
 
@@ -158,79 +116,76 @@ async function main() {
     case 'help':
     case '--help':
     case '-h':
-      console.log(HELP);
+      console.log((await texts()).help);
       return;
     case 'list': {
+      const text = await texts();
       const projects = await request('projects.list', null);
-      if (projects.length === 0) console.log('Проектов нет');
-      for (const project of projects) console.log(describe(project));
+      if (projects.length === 0) console.log(text.noProjects);
+      for (const project of projects) console.log(describe(project, text));
       return;
     }
     case 'status': {
-      if (positional[0]) console.log(describe(await findProject(positional[0])));
+      const text = await texts();
+      if (positional[0]) console.log(describe(await findProject(positional[0]), text));
       else
-        for (const project of await request('projects.list', null)) console.log(describe(project));
+        for (const project of await request('projects.list', null))
+          console.log(describe(project, text));
       return;
     }
     case 'start': {
       const project = await findProject(positional[0]);
       await request('loop.start', { projectId: project.id, allowDirty: flags.has('--dirty') });
-      console.log(`${project.name}: цикл запущен`);
+      console.log((await texts()).started(project.name));
       return;
     }
     case 'stop': {
       const project = await findProject(positional[0]);
       const mode = flags.has('--revert') ? 'revert' : flags.has('--now') ? 'now' : 'soft';
       await request('loop.stop', { projectId: project.id, mode });
-      const told = {
-        soft: 'остановится после текущей итерации',
-        now: 'останавливается немедленно',
-        revert: 'останавливается, правки итерации откатываются',
-      };
-      console.log(`${project.name}: ${told[mode]}`);
+      console.log(`${project.name}: ${(await texts()).stop[mode]}`);
       return;
     }
     case 'note': {
       const project = await findProject(positional[0]);
+      const told = await texts();
       const text = positional.slice(1).join(' ').trim();
       if (!text) {
         const notes = await request('notes.list', { projectId: project.id });
-        if (notes.length === 0) console.log(`${project.name}: указаний нет`);
-        for (const note of notes) console.log(`[${NOTE_SCOPES[note.scope]}] ${note.text}`);
+        if (notes.length === 0) console.log(told.noNotes(project.name));
+        for (const note of notes) console.log(`[${told.scopes[note.scope]}] ${note.text}`);
         return;
       }
       const scope = flags.has('--always') ? 'always' : flags.has('--plan') ? 'plan' : 'next';
       await request('notes.add', { projectId: project.id, text, scope });
-      console.log(`${project.name}: указание добавлено (${NOTE_SCOPES[scope]})`);
+      console.log(told.noteAdded(project.name, told.scopes[scope]));
       return;
     }
     case 'steer': {
       const project = await findProject(positional[0]);
       const text = positional.slice(1).join(' ').trim();
-      if (!text) throw new Error('Нужен текст указания');
+      if (!text) throw new Error((await texts()).noteText);
       await request('loop.steer', { projectId: project.id, text });
-      console.log(`${project.name}: агент остановлен и продолжит с указанием`);
+      console.log((await texts()).steered(project.name));
       return;
     }
     case 'skip': {
       const project = await findProject(positional[0]);
       await request('loop.abortIteration', { projectId: project.id });
-      console.log(`${project.name}: итерация прерывается, её правки откатятся`);
+      console.log((await texts()).skipped(project.name));
       return;
     }
     case 'plan': {
       const project = await findProject(positional[0]);
       await request('loop.planOnce', { projectId: project.id, allowDirty: flags.has('--dirty') });
-      console.log(`${project.name}: сессия планирования запущена`);
+      console.log((await texts()).planned(project.name));
       return;
     }
     case 'review': {
       const project = await findProject(positional[0]);
       const scope = flags.has('--project') ? 'project' : 'new';
       await request('loop.reviewOnce', { projectId: project.id, allowDirty: false, scope });
-      console.log(
-        `${project.name}: ревью ${scope === 'project' ? 'всего проекта' : 'новых коммитов'} запущено или поставлено перед следующей итерацией`,
-      );
+      console.log((await texts()).reviewed(project.name, scope === 'project'));
       return;
     }
     case 'log': {
@@ -239,18 +194,19 @@ async function main() {
         projectId: project.id,
         limit: Number(positional[1] ?? 30),
       });
+      await texts();
       for (const line of lines)
-        console.log(`${new Date(line.at).toLocaleTimeString('ru-RU')} ${line.text}`);
+        console.log(`${new Date(line.at).toLocaleTimeString(INTL_TAGS[locale])} ${line.text}`);
       return;
     }
     case 'task': {
       const [sub = 'help', ...rest] = args;
       if (sub === 'help' || sub === '--help') {
-        console.log(TASK_HELP);
+        console.log((await texts()).taskHelp);
         return;
       }
       const token = process.env.AUTOPILOT_TASK_TOKEN;
-      if (!token) throw new Error('Команды бэклога доступны только в сессии цикла Autopilot');
+      if (!token) throw new Error((await texts()).taskOnly);
       // JSON для split и add обычно приходит heredoc-ом; остальным командам stdin не нужен — не ждать его
       const text =
         rest.length > 0 ? rest.join(' ') : STDIN_COMMANDS.has(sub) ? await readStdin() : '';
@@ -263,7 +219,7 @@ async function main() {
       return;
     }
     default:
-      console.log(HELP);
+      console.log((await texts()).help);
       process.exitCode = 1;
   }
 }

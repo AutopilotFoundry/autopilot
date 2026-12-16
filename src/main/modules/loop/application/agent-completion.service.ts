@@ -2,6 +2,7 @@ import { agentChain } from '@shared/project-config';
 import type { ModelProfileKey, ProjectConfig } from '@shared/project-config';
 
 import { DomainError } from '../../../shared/domain-error';
+import { t } from '../../../shared/i18n';
 import type { LimitPolicy } from '../domain/polices/limit.policy';
 
 import { COMPLETION_BUDGET_USD, COMPLETION_TIMEOUT_MS } from './ports/agent-runner.port';
@@ -40,19 +41,24 @@ export class AgentCompletionService {
           effort,
         });
         const limit = this.limits.detect(result.text);
-        if (limit !== null) failures.push(`${runner.label}: лимит подписки, ${limit}`);
+        if (limit !== null)
+          failures.push(t('journal:completion.limit', { agent: runner.label, limit }));
         else if (!result.text.trim())
-          failures.push(`${runner.label}: пустой ответ модели ${model}`);
+          failures.push(t('journal:completion.empty', { agent: runner.label, model }));
         else return { ...result, agent: runner.label, model };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const limit = this.limits.detect(message);
-        failures.push(`${runner.label}: ${limit === null ? message : `лимит подписки, ${limit}`}`);
+        failures.push(
+          limit === null
+            ? t('journal:completion.failed', { agent: runner.label, message })
+            : t('journal:completion.limit', { agent: runner.label, limit }),
+        );
       }
     }
     throw new DomainError(
       'agent-completion-failed',
-      `Ни один агент очереди не ответил. ${failures.join('; ')}`,
+      t('errors:agentCompletionFailed', { failures: failures.join('; ') }),
     );
   }
 }

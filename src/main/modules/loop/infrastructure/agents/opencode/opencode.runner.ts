@@ -1,4 +1,5 @@
 import type { ProcessRunner } from '../../../../../platform/process/process-runner';
+import { t } from '../../../../../shared/i18n';
 import type {
   AgentRunnerPort,
   AgentSessionRequest,
@@ -51,7 +52,7 @@ export class OpenCodeRunner implements AgentRunnerPort {
     const result = await this.processes.run(
       this.binary(),
       ['run', '--model', model, '--agent', 'plan', '--archived'],
-      { cwd, input: 'Ответь одним словом: ok', timeoutMs: 120_000 },
+      { cwd, input: t('agent:probe'), timeoutMs: 120_000 },
     );
     return result.output;
   }
@@ -70,7 +71,10 @@ export class OpenCodeRunner implements AgentRunnerPort {
       },
     );
     parser.flush();
-    if (result.timedOut) throw new Error(`OpenCode не ответил за ${request.timeoutMs / 1000} с`);
+    if (result.timedOut)
+      throw new Error(
+        t('journal:agent.noAnswer', { agent: 'OpenCode', seconds: request.timeoutMs / 1000 }),
+      );
     if (result.code !== 0 || !parser.answer)
       return { text: [...parser.errors, result.output].join('\n').trim(), costUsd: null };
     return { text: parser.answer, costUsd: parser.usage.costUsd };

@@ -3,6 +3,7 @@ import { RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { LocaleRoot } from './components/locale-root';
 import { connectLiveEvents } from './lib/events';
 import { router } from './router';
 import './styles.css';
@@ -18,12 +19,14 @@ connectLiveEvents(queryClient, projectId => {
 });
 
 const root = document.getElementById('root');
-if (!root) throw new Error('Нет корневого элемента');
+if (!root) throw new Error('Root element is missing');
 
 createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      <LocaleRoot>
+        <RouterProvider router={router} />
+      </LocaleRoot>
     </QueryClientProvider>
   </StrictMode>,
 );

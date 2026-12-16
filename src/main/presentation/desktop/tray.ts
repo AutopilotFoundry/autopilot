@@ -3,22 +3,8 @@ import type { MenuItemConstructorOptions } from 'electron';
 import { join } from 'node:path';
 
 import type { ProjectSummary } from '@shared/api';
-import type { LoopPhase } from '@shared/loop';
 
-const PHASE_LABELS: Record<LoopPhase, string> = {
-  stopped: 'остановлен',
-  starting: 'запускается',
-  working: 'работает',
-  verifying: 'проверка',
-  fixing: 'починка',
-  'rolling-back': 'откат',
-  'idle-pause': 'пауза',
-  'fail-pause': 'пауза после отката',
-  'waiting-limit': 'ждёт лимит',
-  'waiting-schedule': 'ждёт рабочего окна',
-  'waiting-power': 'ждёт зарядки',
-  stopping: 'останавливается',
-};
+import { t } from '../../shared/i18n';
 
 export interface TrayActions {
   open(projectId: string | null): void;
@@ -52,16 +38,16 @@ export class LoopTray {
     if (process.platform === 'darwin')
       this.tray.setTitle(active.length > 0 ? String(active.length) : '');
     this.tray.setToolTip(
-      active.length > 0 ? `Autopilot: работает циклов — ${active.length}` : 'Autopilot',
+      active.length > 0 ? t('desktop:tray.running', { count: active.length }) : 'Autopilot',
     );
     const items: MenuItemConstructorOptions[] = projects.map(project => ({
-      label: `${project.name} — ${PHASE_LABELS[project.status.phase]}${project.status.iteration ? ` · №${project.status.iteration}` : ''}`,
+      label: `${project.name} — ${t(`loop:phase.${project.status.phase}`)}${project.status.iteration ? ` · ${t('desktop:tray.iteration', { number: project.status.iteration })}` : ''}`,
       submenu: [
-        { label: 'Открыть', click: () => this.actions.open(project.id) },
+        { label: t('desktop:tray.open'), click: () => this.actions.open(project.id) },
         {
           label: project.status.stopRequested
-            ? 'Остановится после итерации'
-            : 'Остановить после итерации',
+            ? t('desktop:tray.stopping')
+            : t('desktop:tray.stopAfter'),
           enabled: project.status.phase !== 'stopped' && !project.status.stopRequested,
           click: () => this.actions.softStop(project.id),
         },
@@ -69,11 +55,11 @@ export class LoopTray {
     }));
     this.tray.setContextMenu(
       Menu.buildFromTemplate([
-        ...(items.length > 0 ? items : [{ label: 'Проектов нет', enabled: false }]),
+        ...(items.length > 0 ? items : [{ label: t('desktop:tray.noProjects'), enabled: false }]),
         { type: 'separator' },
-        { label: 'Открыть Autopilot', click: () => this.actions.open(null) },
-        { label: 'Мини-окно', click: () => this.actions.toggleMini() },
-        { label: 'Выйти', click: () => this.actions.quit() },
+        { label: t('desktop:tray.openApp'), click: () => this.actions.open(null) },
+        { label: t('desktop:tray.mini'), click: () => this.actions.toggleMini() },
+        { label: t('desktop:tray.quit'), click: () => this.actions.quit() },
       ]),
     );
   }

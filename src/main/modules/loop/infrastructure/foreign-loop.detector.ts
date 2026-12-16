@@ -1,6 +1,7 @@
 import { isAbsolute, relative } from 'node:path';
 
 import type { ProcessRunner } from '../../../platform/process/process-runner';
+import { t } from '../../../shared/i18n';
 import type { ForeignLoopDetectorPort } from '../application/ports/foreign-loop-detector.port';
 
 // Ищет запущенный старый loop.bash, рабочая папка которого внутри проекта: два цикла не должны работать вместе
@@ -29,7 +30,8 @@ export class ProcessForeignLoopDetector implements ForeignLoopDetectorPort {
         ?.slice(1);
       if (!dir) continue;
       const rel = relative(rootDir, dir);
-      if (!rel.startsWith('..') && !isAbsolute(rel)) return `loop.bash (pid ${pid}) в ${dir}`;
+      if (!rel.startsWith('..') && !isAbsolute(rel))
+        return t('journal:agent.foreignLoop', { pid, dir });
     }
     return null;
   }

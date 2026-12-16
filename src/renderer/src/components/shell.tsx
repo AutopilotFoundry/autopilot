@@ -14,9 +14,10 @@ import type { ReactNode } from 'react';
 
 import type { ProjectSummary } from '@shared/api';
 
+import { t } from '../lib/i18n';
 import { useProjects } from '../lib/queries';
 import { MOD_LABEL, useShortcuts } from '../lib/use-shortcuts';
-import { PHASE } from '../lib/vocabulary';
+import { phaseMeta } from '../lib/vocabulary';
 
 import { CommandPalette } from './command-palette';
 import { LoadMore, useRevealed } from './infinite-list';
@@ -69,8 +70,8 @@ export function Shell() {
             <button
               type="button"
               onClick={toggle}
-              aria-label="Свернуть панель"
-              title={`Свернуть панель (${MOD_LABEL}\\)`}
+              aria-label={t('ui:shell.collapse')}
+              title={t('ui:shell.collapseShortcut', { shortcut: `${MOD_LABEL}\\` })}
               className="no-drag inline-flex size-7 items-center justify-center rounded-md text-text-3 transition-colors hover:bg-raised hover:text-text">
               <PanelLeftClose className="size-4" aria-hidden />
             </button>
@@ -80,7 +81,7 @@ export function Shell() {
             activeOptions={{ exact: true }}
             className="mx-2 mb-3 flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13.5px] text-text-2 transition-colors hover:bg-surface hover:text-text data-[status=active]:bg-raised data-[status=active]:font-medium data-[status=active]:text-text data-[status=active]:shadow-card">
             <LayoutList className="size-4" aria-hidden />
-            Все проекты
+            {t('ui:shell.allProjects')}
             <kbd className="ml-auto font-mono text-[11px] text-text-3">{MOD_LABEL}0</kbd>
           </Link>
           <button
@@ -88,20 +89,20 @@ export function Shell() {
             onClick={openPalette}
             className="mx-2 mb-3 flex items-center gap-2.5 rounded-md border border-line bg-surface px-2.5 py-1.5 text-[13px] text-text-3 transition-colors hover:border-line-strong hover:text-text-2">
             <Search className="size-4" aria-hidden />
-            Поиск и команды
+            {t('ui:shell.search')}
             <kbd className="ml-auto font-mono text-[11px]">{MOD_LABEL}K</kbd>
           </button>
           <div className="flex items-center justify-between px-4 pb-2">
-            <span className="text-[12px] font-medium text-text-3">Проекты</span>
+            <span className="text-[12px] font-medium text-text-3">{t('ui:shell.projects')}</span>
             <Link
               to="/new"
-              aria-label="Новый проект"
-              title="Новый проект"
+              aria-label={t('ui:shell.newProject')}
+              title={t('ui:shell.newProject')}
               className="no-drag inline-flex size-7 items-center justify-center rounded-md text-text-2 transition-colors hover:bg-raised hover:text-text">
               <Plus className="size-4" aria-hidden />
             </Link>
           </div>
-          <nav className="min-h-0 flex-1 overflow-y-auto px-2" aria-label="Проекты">
+          <nav className="min-h-0 flex-1 overflow-y-auto px-2" aria-label={t('ui:shell.projects')}>
             {revealed.visible.map(project => (
               <Link
                 key={project.id}
@@ -113,16 +114,16 @@ export function Shell() {
                   <span className="block truncate text-[13.5px] font-medium">{project.name}</span>
                   <span className="block truncate text-[12px] text-text-3">
                     {project.configError
-                      ? 'конфигурация не читается'
+                      ? t('ui:shell.configBroken')
                       : project.status.phase === 'stopped'
-                        ? `${project.openTasks} в бэклоге`
-                        : `${PHASE[project.status.phase].label.toLowerCase()}${project.status.iteration ? ` · №${project.status.iteration}` : ''}`}
+                        ? t('ui:shell.inBacklog', { count: project.openTasks })
+                        : `${phaseMeta(project.status.phase).label.toLowerCase()}${project.status.iteration ? ` · ${t('ui:number', { number: project.status.iteration })}` : ''}`}
                   </span>
                 </span>
               </Link>
             ))}
             {projects.data?.length === 0 ? (
-              <p className="px-2.5 py-2 text-[12.5px] text-text-3">Пока пусто</p>
+              <p className="px-2.5 py-2 text-[12.5px] text-text-3">{t('ui:shell.empty')}</p>
             ) : null}
             <LoadMore hasMore={revealed.hasMore} onMore={revealed.more} />
           </nav>
@@ -132,19 +133,19 @@ export function Shell() {
               to="/import"
               className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] text-text-2 transition-colors hover:bg-surface hover:text-text data-[status=active]:bg-raised data-[status=active]:text-text">
               <FolderInput className="size-4" aria-hidden />
-              Перенести старый цикл
+              {t('ui:shell.import')}
             </Link>
             <Link
               to="/settings"
               className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] text-text-2 transition-colors hover:bg-surface hover:text-text data-[status=active]:bg-raised data-[status=active]:text-text">
               <Settings2 className="size-4" aria-hidden />
-              Настройки
+              {t('ui:shell.settings')}
             </Link>
             <AppVersion />
           </div>
         </aside>
       )}
-      <ResizeHandle pane={sidebar} label="Ширина панели проектов" />
+      <ResizeHandle pane={sidebar} label={t('ui:shell.width')} />
       <main className="flex min-w-0 flex-1 flex-col bg-surface">
         <Outlet />
       </main>
@@ -194,7 +195,7 @@ function Rail({
     <aside
       className="flex shrink-0 flex-col items-center gap-1 border-r border-line bg-housing pb-2"
       style={{ width: RAIL_WIDTH }}
-      aria-label="Свёрнутая панель">
+      aria-label={t('ui:shell.collapsed')}>
       {window.loop.platform === 'darwin' ? (
         <div className="drag h-[52px] w-full shrink-0" />
       ) : (
@@ -203,37 +204,37 @@ function Rail({
       <button
         type="button"
         onClick={onExpand}
-        aria-label="Развернуть панель"
-        title={`Развернуть панель (${MOD_LABEL}\\)`}
+        aria-label={t('ui:shell.expand')}
+        title={t('ui:shell.expandShortcut', { shortcut: `${MOD_LABEL}\\` })}
         className={item}>
         <PanelLeftOpen className="size-4" aria-hidden />
       </button>
       <Link
         to="/"
         activeOptions={{ exact: true }}
-        aria-label="Все проекты"
-        title="Все проекты"
+        aria-label={t('ui:shell.allProjects')}
+        title={t('ui:shell.allProjects')}
         className={item}>
         <LayoutList className="size-4" aria-hidden />
       </Link>
       <button
         type="button"
         onClick={onSearch}
-        aria-label="Поиск и команды"
-        title={`Поиск и команды (${MOD_LABEL}K)`}
+        aria-label={t('ui:shell.search')}
+        title={t('ui:shell.searchShortcut', { shortcut: `${MOD_LABEL}K` })}
         className={item}>
         <Search className="size-4" aria-hidden />
       </button>
       <nav
         className="mt-2 flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto border-t border-line pt-2"
-        aria-label="Проекты">
+        aria-label={t('ui:shell.projects')}>
         {revealed.visible.map(project => (
           <Link
             key={project.id}
             to="/projects/$projectId"
             params={{ projectId: project.id }}
             aria-label={project.name}
-            title={`${project.name} · ${PHASE[project.status.phase].label.toLowerCase()}`}
+            title={`${project.name} · ${phaseMeta(project.status.phase).label.toLowerCase()}`}
             className={`${item} relative`}>
             <span className="text-[12px] font-semibold uppercase">{project.name.slice(0, 2)}</span>
             <span className="absolute right-1 bottom-1">
@@ -242,11 +243,19 @@ function Rail({
           </Link>
         ))}
         <LoadMore hasMore={revealed.hasMore} onMore={revealed.more} />
-        <Link to="/new" aria-label="Новый проект" title="Новый проект" className={item}>
+        <Link
+          to="/new"
+          aria-label={t('ui:shell.newProject')}
+          title={t('ui:shell.newProject')}
+          className={item}>
           <Plus className="size-4" aria-hidden />
         </Link>
       </nav>
-      <Link to="/settings" aria-label="Настройки" title="Настройки" className={item}>
+      <Link
+        to="/settings"
+        aria-label={t('ui:shell.settings')}
+        title={t('ui:shell.settings')}
+        className={item}>
         <Settings2 className="size-4" aria-hidden />
       </Link>
     </aside>

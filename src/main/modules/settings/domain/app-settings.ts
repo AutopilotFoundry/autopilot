@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import type { AppSettings } from '@shared/api';
+import { LANGUAGE_SETTINGS, resolveLocale, v } from '@shared/i18n';
 import { customLimitFields } from '@shared/project-config';
 import { THEMES } from '@shared/themes';
 
@@ -24,11 +25,13 @@ export const appSettingsSchema = z.object({
   notifyRunReport: z.boolean(),
   keepRunningInTray: z.boolean(),
   theme: z.enum(THEME_IDS_TUPLE),
+  // Язык добавлен позже: сохранённые до него настройки следуют системе
+  language: z.enum(LANGUAGE_SETTINGS).default('system'),
   digest: z.object({
     enabled: z.boolean(),
     time: timeSchema,
     withSummary: z.boolean(),
-    webhookUrl: z.string().url().startsWith('https://', 'Только https').nullable(),
+    webhookUrl: z.string().url().startsWith('https://', v('httpsOnly')).nullable(),
   }),
   miniWindow: z.object({ enabled: z.boolean(), alwaysOnTop: z.boolean() }),
   // Telegram бот: чат, привязанный кодом из приложения, получает события и управляет циклами. Команды
@@ -49,8 +52,8 @@ export const appSettingsSchema = z.object({
     .array(
       z.object({
         id: z.string().trim().min(1).max(64),
-        name: z.string().trim().min(1, 'У своего агента должно быть имя').max(40),
-        command: z.string().trim().min(1, 'У своего агента должна быть команда'),
+        name: z.string().trim().min(1, v('customAgentName')).max(40),
+        command: z.string().trim().min(1, v('customAgentCommand')),
         args: z.array(z.string()),
         ...customLimitFields,
       }),
@@ -71,6 +74,7 @@ export const DEFAULT_APP_SETTINGS: StoredAppSettings = {
   notifyRunReport: true,
   keepRunningInTray: true,
   theme: 'system',
+  language: 'system',
   digest: { enabled: false, time: '09:00', withSummary: false, webhookUrl: null },
   miniWindow: { enabled: false, alwaysOnTop: true },
   telegram: {
@@ -110,6 +114,15 @@ export function restoreAppSettings(stored: unknown): StoredAppSettings {
   return { ...DEFAULT_APP_SETTINGS, ...rest, agentPaths, digest, telegram };
 }
 
-export function withSecrets(settings: StoredAppSettings, telegramTokenSet: boolean): AppSettings {
-  return { ...settings, telegramTokenSet };
+// Настройки для окна: признак токена Telegram и язык, раскрытый по языкам системы
+export function withDerived(
+  settings: StoredAppSettings,
+  telegramTokenSet: boolean,
+  systemLocales: readonly string[],
+): AppSettings {
+  return {
+    ...settings,
+    telegramTokenSet,
+    locale: resolveLocale(settings.language, systemLocales),
+  };
 }

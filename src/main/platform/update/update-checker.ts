@@ -2,6 +2,7 @@ import type { UpdateState } from '@shared/api';
 import { compareVersions, isNewerVersion } from '@shared/version';
 
 import type { EventBus } from '../../shared/event-bus';
+import { t } from '../../shared/i18n';
 import type { Notifier } from '../desktop/desktop';
 import type { ProcessRunner } from '../process/process-runner';
 
@@ -64,9 +65,7 @@ export class UpdateChecker {
       this.state = {
         ...this.state,
         checkedAt,
-        error: result.timedOut
-          ? 'GitHub не ответил за 30 с'
-          : 'Нет доступа к репозиторию: проверь сеть и вход в GitHub для git',
+        error: result.timedOut ? t('errors:updateTimeout') : t('errors:updateUnreachable'),
       };
     } else {
       const versions = result.output
@@ -98,8 +97,8 @@ export class UpdateChecker {
     if (!latest || !isNewerVersion(latest, current) || this.notified === latest) return;
     this.notified = latest;
     this.deps.notifier.notify(
-      `Вышел Autopilot ${latest}`,
-      `У тебя ${current}. Ссылка на релиз — в окне приложения`,
+      t('desktop:update.title', { version: latest }),
+      t('desktop:update.body', { current }),
       this.deps.openWindow,
     );
   }

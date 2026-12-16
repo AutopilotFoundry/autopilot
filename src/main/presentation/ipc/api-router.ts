@@ -9,6 +9,7 @@ import type {
   TelegramLink,
 } from '@shared/api';
 import { ASSIST_FIELDS, assistChoiceSchema } from '@shared/assist';
+import { issueWithPath } from '@shared/i18n';
 import {
   attachmentFileSchema,
   attachmentsText,
@@ -34,6 +35,7 @@ import type { InsightsService, ReportService } from '../../modules/report';
 import type { SettingsRepository } from '../../modules/settings';
 import type { UpdateChecker } from '../../platform/update/update-checker';
 import { DomainError } from '../../shared/domain-error';
+import { t } from '../../shared/i18n';
 
 import type { IterationDiffQuery } from './iteration-diff.query';
 import type { ProjectSummaryQuery } from './project-summary.query';
@@ -48,6 +50,7 @@ export interface DesktopActions {
   opencodeModels(): Promise<string[]>;
   checkBrowser(): Promise<{ connected: boolean; detail: string }>;
   applyTheme(theme: AppSettings['theme']): void;
+  applyLocale(locale: AppSettings['locale']): void;
   toggleMini(): void;
   openDataFolder(): Promise<void>;
   sendDigestNow(): Promise<number>;
@@ -110,7 +113,10 @@ export class ApiRouter {
 
   public async handle(channel: string, input: unknown): Promise<ApiResult<unknown>> {
     if (!isChannel(this.handlers, channel))
-      return { ok: false, error: { code: 'unknown-channel', message: `Нет вызова ${channel}` } };
+      return {
+        ok: false,
+        error: { code: 'unknown-channel', message: t('errors:unknownChannel', { channel }) },
+      };
     return this.invoke(channel, input);
   }
 
@@ -130,7 +136,7 @@ export class ApiRouter {
           ok: false,
           error: {
             code: 'invalid-input',
-            message: `${issue?.path.join('.') ?? ''}: ${issue?.message ?? ''}`,
+            message: issue ? issueWithPath(issue) : t('validation:invalid'),
           },
         };
       }
@@ -139,7 +145,7 @@ export class ApiRouter {
         ok: false,
         error: {
           code: 'internal',
-          message: error instanceof Error ? error.message : 'Внутренняя ошибка',
+          message: error instanceof Error ? error.message : t('errors:internal'),
         },
       };
     }
@@ -298,7 +304,7 @@ export class ApiRouter {
         await backlog.finish(
           itemRef.parse(input).itemId,
           'done',
-          'отмечено человеком',
+          t('journal:review.marked'),
           null,
           now(),
         );
@@ -442,7 +448,7 @@ export class ApiRouter {
         const record = await iterations.findById(
           z.object({ iterationId: z.string().min(1) }).parse(input).iterationId,
         );
-        if (!record) throw new DomainError('iteration-not-found', 'Итерация не найдена');
+        if (!record) throw new DomainError('iteration-not-found', t('errors:iterationNotFound'));
         return files.readIterationEvents(await projects.get(record.projectId), record.number);
       },
       'iterations.stats': async (input: unknown) => {
@@ -586,6 +592,7 @@ export class ApiRouter {
       'app.updateSettings': async (input: unknown) => {
         const saved = await settings.save(input);
         desktop.applyTheme(saved.theme);
+        desktop.applyLocale(saved.locale);
         return saved;
       },
       'app.environment': async () => desktop.environment(),
@@ -626,10 +633,7 @@ export class ApiRouter {
         const { path } = z.object({ path: z.string().min(1) }).parse(input);
         const owners = await projects.list();
         if (!owners.some(project => project.contains(path))) {
-          throw new DomainError(
-            'path-forbidden',
-            'Открыть можно только папку подключённого проекта',
-          );
+          throw new DomainError('path-forbidden', t('errors:pathForbidden'));
         }
         await desktop.openPath(path);
         return null;

@@ -1,5 +1,6 @@
 import type { GitClient } from '../../../platform/git/git.client';
 import type { ProcessRunner } from '../../../platform/process/process-runner';
+import { t } from '../../../shared/i18n';
 import type { BranchPolicy } from '../domain/polices/branch.policy';
 
 import type { RepoHead } from './verification.service';
@@ -33,14 +34,18 @@ export class RollbackService {
         const base = branch ?? (await this.git.currentBranch(entry.dir)) ?? 'detached';
         failedBranch = `${this.branches.failedBranch(base, iteration)}${label ? `-${label}` : ''}`;
         await this.git.pointBranchAtHead(entry.dir, failedBranch);
-        notes.push(`${entry.repo.name}: коммиты откатенной итерации в ветке ${failedBranch}`);
+        notes.push(
+          t('journal:rollback.failedBranch', { repo: entry.repo.name, branch: failedBranch }),
+        );
       }
       if ((await this.git.dirtyFiles(entry.dir)).length > 0) {
         await this.git.stash(
           entry.dir,
-          `autopilot: итерация ${iteration} откатена${label ? ` (${label})` : ''}`,
+          label
+            ? t('journal:rollback.stashMessageLabeled', { number: iteration, label })
+            : t('journal:rollback.stashMessage', { number: iteration }),
         );
-        notes.push(`${entry.repo.name}: незакоммиченные правки в git stash`);
+        notes.push(t('journal:rollback.stashed', { repo: entry.repo.name }));
       }
       await this.git.resetHard(entry.dir, entry.head);
     }
@@ -52,7 +57,8 @@ export class RollbackService {
         cwd: entry.dir,
         timeoutMs: REBUILD_TIMEOUT_MS,
       });
-      if (result.code !== 0) notes.push(`${entry.repo.name}: пересборка после отката не прошла`);
+      if (result.code !== 0)
+        notes.push(t('journal:rollback.rebuildFailed', { repo: entry.repo.name }));
     }
     return { failedBranch, notes };
   }

@@ -7,6 +7,7 @@ import type { ChatArchiveEntry } from '@shared/chat';
 
 import { isMissingFile, writeFileAtomic } from '../../../platform/files/atomic-write';
 import { DomainError } from '../../../shared/domain-error';
+import { t } from '../../../shared/i18n';
 import type { Project } from '../../project';
 import type { ChatStorePort, StoredChat } from '../application/ports/chat-store.port';
 
@@ -76,7 +77,7 @@ export class ChatStore implements ChatStorePort {
         const first = messages.find(message => message.role === 'user');
         return {
           id: name,
-          title: (first?.text ?? 'Без сообщений').split('\n')[0]?.slice(0, 160) ?? '',
+          title: (first?.text ?? t('journal:chat.noMessages')).split('\n')[0]?.slice(0, 160) ?? '',
           messages: messages.length,
           startedAt: messages[0]?.at ?? null,
           lastAt: messages.at(-1)?.at ?? null,
@@ -89,13 +90,13 @@ export class ChatStore implements ChatStorePort {
 
   public async restore(project: Project, archiveId: string, stamp: string): Promise<void> {
     if (!ARCHIVE_FILE.test(archiveId))
-      throw new DomainError('chat-archive-missing', 'Такого разговора в архиве нет');
+      throw new DomainError('chat-archive-missing', t('errors:chatArchiveMissing'));
     const source = join(project.loopDir, ARCHIVE_DIR, archiveId);
     const current = await this.read(project);
     if (current.messages.length > 0) await this.archive(project, stamp);
     await rename(source, this.path(project)).catch((error: unknown) => {
       if (isMissingFile(error))
-        throw new DomainError('chat-archive-missing', 'Такого разговора в архиве нет');
+        throw new DomainError('chat-archive-missing', t('errors:chatArchiveMissing'));
       throw error;
     });
   }

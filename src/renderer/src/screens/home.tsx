@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import { CheckCircle2, Circle, FolderInput, Plus } from 'lucide-react';
+import { Trans } from 'react-i18next';
 
 import type { ProjectSummary } from '@shared/api';
 
@@ -9,7 +10,8 @@ import { OutcomeMark, PhaseDot } from '../components/marks';
 import { ScreenHeader } from '../components/shell';
 import { Banner, Button } from '../components/ui';
 import { errorText } from '../lib/api';
-import { dateTime, plural, shortPath } from '../lib/format';
+import { dateTime, shortPath } from '../lib/format';
+import { t } from '../lib/i18n';
 import {
   keys,
   useAction,
@@ -20,7 +22,7 @@ import {
 } from '../lib/queries';
 import { useNow } from '../lib/use-now';
 import { MOD_LABEL } from '../lib/use-shortcuts';
-import { OUTCOME, PHASE, TONE_TEXT } from '../lib/vocabulary';
+import { outcomeMeta, phaseMeta, TONE_TEXT } from '../lib/vocabulary';
 
 export function HomeScreen() {
   const projects = useProjects();
@@ -30,27 +32,29 @@ export function HomeScreen() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <ScreenHeader
-        title="Все проекты"
+        title={t('home:title')}
         subtitle={
           list.length > 0
-            ? `${list.filter(project => project.status.phase !== 'stopped').length} из ${list.length} в работе`
+            ? t('home:running', {
+                active: list.filter(project => project.status.phase !== 'stopped').length,
+                total: list.length,
+              })
             : undefined
         }
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-[1100px] flex-col gap-6 px-8 py-7">
           {environment.data && environment.data.agents.every(agent => agent.version === null) ? (
-            <Banner tone="warn" title="Ни один агент не найден">
-              Цикл запускает агента через его CLI: claude, codex или opencode. Установи один из них
-              или укажи путь в{' '}
-              <Link to="/settings" className="text-ink underline">
-                настройках
-              </Link>
-              .
+            <Banner tone="warn" title={t('home:noAgentTitle')}>
+              <Trans
+                t={t}
+                i18nKey="home:noAgent"
+                components={{ settings: <Link to="/settings" className="text-ink underline" /> }}
+              />
             </Banner>
           ) : null}
           {projects.isError ? (
-            <Banner tone="fail" title="Проекты не загрузились">
+            <Banner tone="fail" title={t('home:loadFailed')}>
               {errorText(projects.error)}
             </Banner>
           ) : null}
@@ -76,33 +80,25 @@ function Welcome() {
   return (
     <div className="flex flex-col gap-6 py-6">
       <div className="max-w-[60ch]">
-        <h2 className="text-[20px] font-semibold tracking-[-0.015em]">
-          Цикл, который работает, пока тебя нет
-        </h2>
-        <p className="mt-2 text-[14px] leading-relaxed text-text-2">
-          Агент берёт первую задачу из бэклога, делает её во всех репозиториях проекта, цикл
-          проверяет сборку и линт, коммитит или откатывает, и переходит к следующей. Здесь видно,
-          что он сделал, и можно вмешаться.
-        </p>
+        <h2 className="text-[20px] font-semibold tracking-[-0.015em]">{t('home:welcomeTitle')}</h2>
+        <p className="mt-2 text-[14px] leading-relaxed text-text-2">{t('home:welcome')}</p>
       </div>
       <div className="grid grid-cols-2 gap-3">
         <Link
           to="/new"
           className="group flex flex-col gap-2 rounded-lg border border-line bg-raised p-5 shadow-card transition-colors hover:border-ink">
           <Plus className="size-5 text-ink" aria-hidden />
-          <span className="text-[15px] font-semibold">Новый проект</span>
+          <span className="text-[15px] font-semibold">{t('home:newProject')}</span>
           <span className="text-[13px] leading-relaxed text-text-2">
-            Выбери папку, опиши идею, настрой репозитории, проверки и модели.
+            {t('home:newProjectAbout')}
           </span>
         </Link>
         <Link
           to="/import"
           className="group flex flex-col gap-2 rounded-lg border border-line bg-raised p-5 shadow-card transition-colors hover:border-ink">
           <FolderInput className="size-5 text-ink" aria-hidden />
-          <span className="text-[15px] font-semibold">Перенести старый цикл</span>
-          <span className="text-[13px] leading-relaxed text-text-2">
-            Папка с loop.bash: настройки, промпты, бэклог и история итераций переедут копией.
-          </span>
+          <span className="text-[15px] font-semibold">{t('home:import')}</span>
+          <span className="text-[13px] leading-relaxed text-text-2">{t('home:importAbout')}</span>
         </Link>
       </div>
     </div>
@@ -119,32 +115,36 @@ function Onboarding({ projects }: { projects: number }) {
   const steps = [
     {
       done: agent !== undefined,
-      title: agent ? `Агент найден: ${agent.version}` : 'Установи Claude Code, Codex или OpenCode',
-      action: agent ? null : { to: '/settings' as const, label: 'Пути к агентам' },
+      title: agent
+        ? t('home:onboarding.agentFound', { version: agent.version })
+        : t('home:onboarding.installAgent'),
+      action: agent ? null : { to: '/settings' as const, label: t('home:onboarding.agentPaths') },
     },
     {
       done: environment.data.gitVersion !== null,
-      title: environment.data.gitVersion ? `Git: ${environment.data.gitVersion}` : 'Установи git',
+      title: environment.data.gitVersion
+        ? t('home:onboarding.git', { version: environment.data.gitVersion })
+        : t('home:onboarding.installGit'),
       action: null,
     },
     {
       done: projects > 0,
-      title: projects > 0 ? 'Первый проект подключён' : 'Заведи проект или перенеси старый цикл',
-      action: projects > 0 ? null : { to: '/new' as const, label: 'Новый проект' },
+      title: projects > 0 ? t('home:onboarding.projectReady') : t('home:onboarding.addProject'),
+      action: projects > 0 ? null : { to: '/new' as const, label: t('home:onboarding.newProject') },
     },
   ];
   if (steps.every(step => step.done)) {
     return (
       <div className="flex items-center gap-3 rounded-lg border border-line px-4 py-2.5 text-[13px] text-text-2">
         <CheckCircle2 className="size-4 text-ok" aria-hidden />
-        Всё готово к работе: агент, git и первый проект на месте.
+        {t('home:onboarding.allDone')}
         <Button
           size="sm"
           variant="ghost"
           className="ml-auto"
           busy={save.isPending}
           onClick={() => save.mutate({ ...settings.data, onboarded: true })}>
-          Скрыть
+          {t('home:onboarding.hide')}
         </Button>
       </div>
     );
@@ -156,27 +156,25 @@ function Onboarding({ projects }: { projects: number }) {
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 id="onboarding-title" className="text-[15px] font-semibold">
-            Перед первым запуском
+            {t('home:onboarding.title')}
           </h2>
-          <p className="mt-0.5 text-[13px] text-text-2">
-            Три шага, и цикл сможет работать, пока тебя нет.
-          </p>
+          <p className="mt-0.5 text-[13px] text-text-2">{t('home:onboarding.about')}</p>
         </div>
         <Button
           size="sm"
           variant="ghost"
           busy={save.isPending}
           onClick={() => save.mutate({ ...settings.data, onboarded: true })}>
-          Скрыть
+          {t('home:onboarding.hide')}
         </Button>
       </div>
       <ol className="mt-4 flex flex-col gap-2.5">
         {steps.map(step => (
           <li key={step.title} className="flex items-center gap-3 text-[13.5px]">
             {step.done ? (
-              <CheckCircle2 className="size-4.5 text-ok" aria-label="сделано" />
+              <CheckCircle2 className="size-4.5 text-ok" aria-label={t('home:onboarding.done')} />
             ) : (
-              <Circle className="size-4.5 text-text-3" aria-label="не сделано" />
+              <Circle className="size-4.5 text-text-3" aria-label={t('home:onboarding.notDone')} />
             )}
             <span className={step.done ? 'text-text-2' : 'font-medium'}>{step.title}</span>
             {step.action ? (
@@ -188,8 +186,7 @@ function Onboarding({ projects }: { projects: number }) {
         ))}
       </ol>
       <p className="mt-4 text-[12.5px] text-text-3">
-        Дальше: {MOD_LABEL}K — палитра команд, вкладка «Отчёт» — что агент сделал, пока тебя не
-        было.
+        {t('home:onboarding.next', { shortcut: `${MOD_LABEL}K` })}
       </p>
     </section>
   );
@@ -199,7 +196,7 @@ function Onboarding({ projects }: { projects: number }) {
 function ProjectRow({ project }: { project: ProjectSummary }) {
   const iterations = useIterations(project.id);
   const now = useNow(60_000);
-  const phase = PHASE[project.status.phase];
+  const phase = phaseMeta(project.status.phase);
   const last = project.lastIteration;
   return (
     <Link
@@ -216,7 +213,9 @@ function ProjectRow({ project }: { project: ProjectSummary }) {
           {phase.label}
         </span>
         {project.status.iteration ? (
-          <span className="font-mono text-[12.5px] text-text-3">№{project.status.iteration}</span>
+          <span className="font-mono text-[12.5px] text-text-3">
+            {t('ui:number', { number: project.status.iteration })}
+          </span>
         ) : null}
       </div>
       <DayStrip iterations={iterations.data ?? []} now={now} />
@@ -225,17 +224,17 @@ function ProjectRow({ project }: { project: ProjectSummary }) {
           <p className="flex items-center gap-2">
             <OutcomeMark outcome={last.outcome} />
             <span className="truncate">
-              {OUTCOME[last.outcome].label} · {dateTime(last.finishedAt ?? last.startedAt)}
+              {outcomeMeta(last.outcome).label} · {dateTime(last.finishedAt ?? last.startedAt)}
             </span>
           </p>
         ) : (
-          <p className="text-text-3">итераций не было</p>
+          <p className="text-text-3">{t('home:card.none')}</p>
         )}
         <p className="mt-0.5 truncate text-text-3">
           {project.configError ? (
-            <span className="text-fail">конфигурация не читается</span>
+            <span className="text-fail">{t('home:card.configBroken')}</span>
           ) : (
-            `${project.openTasks} ${plural(project.openTasks, 'задача', 'задачи', 'задач')} в бэклоге`
+            t('home:card.tasks', { count: project.openTasks })
           )}
         </p>
       </div>

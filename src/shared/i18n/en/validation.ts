@@ -1,0 +1,20 @@
+// Сообщения проверки форм и входа: схемы хранят ключ, а текст получается при показе на языке интерфейса
+export const validation = {
+  fileName: 'Only letters, digits, dot, hyphen and underscore',
+  subagentName: 'A subagent name is lowercase latin letters, digits and hyphen',
+  subagentDescription: 'Describe when to call the subagent',
+  subagentPrompt: 'The subagent needs instructions',
+  branchSlug: 'The pattern needs {slug}',
+  regex: 'Invalid regular expression',
+  docPath: 'A document path is latin letters, digits, dots, hyphens, slashes and *',
+  repoPath: 'A path from the repository root, without .. and /',
+  variableName: 'Name: latin letters, digits and underscore',
+  httpsOnly: 'https only',
+  customAgentName: 'A custom agent needs a name',
+  customAgentCommand: 'A custom agent needs a command',
+  tooSmall: 'at least {{minimum}}',
+  tooBig: 'at most {{maximum}}',
+  required: 'required',
+  invalid: 'invalid value',
+  issue: '{{path}} — {{message}}',
+};

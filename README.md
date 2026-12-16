@@ -5,115 +5,165 @@
 <h1 align="center">Autopilot</h1>
 
 <p align="center">
-  Десктопное приложение для непрерывной автономной разработки силами AI агентов.
+  A desktop app that keeps AI coding agents working on your project for hours, without you.
 </p>
 
-<p align="center">macOS · Windows · Linux</p>
+<p align="center">
+  macOS · Windows · Linux &nbsp;|&nbsp; Claude Code · Codex · OpenCode · any CLI
+</p>
+
+<p align="center">
+  <b>English</b> · <a href="README.ru.md">Русский</a>
+</p>
 
 ---
 
-Autopilot запускает агента (Claude Code, Codex или любой CLI) в цикле над вашим проектом. Каждая итерация берёт одну задачу из бэклога, реализует её, проходит проверки и либо остаётся в истории отдельными коммитами, либо откатывается без следа. Цикл работает часами без участия человека, а когда задачи заканчиваются, сам пополняет бэклог исходя из идеи и целей проекта.
+Autopilot runs an agent in a loop over your repositories. Each iteration takes one task from the backlog, implements it, runs your checks and either keeps the result as clean commits or rolls it back without a trace. When the backlog runs dry, the agent plans the next tasks from your project's idea and goals.
 
-## Как устроена итерация
+You come back to a history of small, checked commits, a report of what happened, and a loop you can steer at any moment from the app, the terminal or Telegram.
 
-1. Первая открытая задача из `.autopilot/backlog.md` уходит агенту вместе с промптом проекта.
-2. Агент вносит изменения во все нужные репозитории и коммитит их по пожеланиям проекта (по умолчанию Conventional Commits).
-3. Проверки запускаются в каждом репозитории, где появились новые коммиты. Библиотеки проверяются первыми.
-4. На красную проверку выделяется ограниченное число коротких сессий починки.
-5. Итерация принимается или откатывается. При откате коммиты сохраняются в ветку `…-failed-N`, незакоммиченные правки уходят в stash, а причина записывается в `failures.md` и учитывается следующими итерациями.
+## How an iteration works
 
-Задача, откатившаяся заданное число раз подряд, помечается заблокированной, и цикл переходит к следующей.
+```mermaid
+flowchart LR
+    A[Backlog task] --> B[Agent session]
+    B --> C{Checks}
+    C -- green --> D[Commits stay]
+    C -- red --> E[Short fix sessions]
+    E --> C
+    E -- still red --> F[Rollback]
+    F --> G[Reason saved to failures.md]
+```
 
-## Возможности
+1. The first open task goes to the agent together with the project prompt.
+2. The agent changes every repository it needs and commits by your rules (Conventional Commits by default).
+3. Checks run in each repository with new commits, libraries first.
+4. A red check gets a few short fix sessions.
+5. The iteration is accepted, or rolled back: commits go to a `…-failed-N` branch, uncommitted changes go to `git stash`, and the reason lands in `failures.md` so the next attempts learn from it.
 
-**Агенты**
+A task that keeps failing is blocked and the loop moves on.
 
-- Вложения: картинки и файлы к указаниям, поправкам и задачам бэклога. Их можно приложить кнопкой, вставить из буфера или перетащить. Файлы лежат в `.autopilot/attachments`.
-- Claude Code, Codex или собственный CLI с подстановками `{model}`, `{effort}`, `{cwd}`. Свои CLI хранятся в библиотеке в настройках приложения и выбираются в проектах списком.
-- Очередь запасных агентов подменяет основного, пока у того действует лимит подписки. Агента, который не найден на компьютере, выбрать нельзя.
-- Лимит подписки узнаётся по событиям агента (у Claude — `rate_limit_event`), по текстам ошибок Claude и Codex и по шаблону и кодам выхода своего CLI. Время сброса берётся из сообщения, и цикл ждёт до него. Сессия, упавшая за секунды без единого действия, считается недоступностью агента, а не неудачей итерации.
-- Субагенты проекта (ревью, поиск и свои) с моделью под каждого агента очереди: Claude Code получает их нативно, остальные агенты — ролями в промпте.
-- Профили моделей и метки задач: метка меняет профиль для всей очереди, свою модель у отдельного агента, включает браузер и MCP серверы.
+## Highlights
 
-- Доводка до конца: режим, в котором агент доводит возможность во всех слоях (логика, связка, интерфейс, наполнение, проверка), не перескакивая к другим. Слои и объём наполнения — от «только механика» до «как для релиза» — настраиваются. Законченную возможность агент сдаёт, а независимый приёмщик проверяет её целиком: по слоям, по аспектам качества (интерфейс, логика, надёжность и свои) и по твоему эталону, протыкивая интерфейс в браузере. Недостающее возвращается задачами.
-- «Только мои задачи»: агент не заводит новых задач, и цикл останавливается на пустом бэклоге.
-- Браузер Claude in Chrome: по меткам, всегда или никогда, с кнопкой проверки подключения и предупреждением, если расширение отвалилось.
-- Поиск по настройкам на экране настроек и в палитре ⌘K; настройки проекта разбиты на вкладки.
+- **Works while you sleep.** A fallback queue of agents takes over when one hits its subscription limit; the loop waits for the reset only when everyone is out.
+- **Nothing is lost.** Every rollback keeps the work in a branch and a stash, and uncommitted changes are never overwritten silently.
+- **Quality gates you define.** Plain commands, error baselines that may only go down, or checks of changed files only while old debt remains.
+- **Finish features, not tickets.** An optional mode where a product manager agent writes requirements first and accepts the feature only when every layer works, clicking through the UI in a real browser.
+- **Independent code review.** A reviewer from a different provider checks new commits; findings become the next tasks.
+- **Steer on the fly.** Correct the agent mid session, with or without reverting its changes. Notes for the next iteration, permanent rules and planning hints queue up in the app.
+- **Costs under control.** Iteration and spending limits per run, a per session cap, a work schedule, pause on battery, alerts on unusually slow or expensive iterations.
+- **Remote control.** A Telegram bot and a CLI do everything the window does.
 
-- Обсуждение проекта: вкладка, где можно поговорить с агентом о бэклоге, плане и настройках — и между итерациями, и пока цикл идёт. Агент только читает код и файлы цикла; новый бэклог, правку настроек или указание циклу он присылает предложением, и оно применяется кнопкой.
+## Quick start
 
-- Подсказки ИИ: у идеи, целей и правил ревью кнопка «Сгенерировать с ИИ» — агент (на выбор, с моделью) читает проект и пишет черновик, ты правишь и вставляешь. Новый проект настраивается с ИИ за пару фраз: агент заполняет идею, цели, режим, фокус, проверки и первые задачи и объясняет, что и почему.
+1. Install an agent CLI and sign in, for example [Claude Code](https://docs.anthropic.com/en/docs/claude-code), Codex or OpenCode.
+2. Download Autopilot for your system from [Releases](../../releases). A new version installs over the old one and keeps your projects.
+3. Create a project: pick the folder, then either let **Set up with AI** fill in the idea, goals, checks and first tasks, or go through the wizard step by step.
+4. Press **Run the loop**.
 
-**Проверки качества**
+Project files live in `<project>/.autopilot/` and are hidden from git automatically.
 
-- `command`: команда должна завершиться успешно.
-- `ratchet`: число найденных проблем не растёт, и планка технического долга опускается вместе с ним.
-- `progressive`: пока полная проверка красная, проверяются только изменённые файлы.
-- Запрещённые команды: вызов, подпавший под шаблон, обрывается, а агент получает объяснение.
-- Новые задачи сверяются дешёвой моделью с фокусом проекта и вашими правилами.
-- Независимое ревью кода: автоматически раз в N итераций с коммитами или по кнопке «Ревью» (`autopilot review [--project]`, `/review` в Telegram). Ревьюит новые коммиты — после прошлого ревью, в первый раз от ответвления от main — или, по выбору, весь проект. Ревьюеры идут очередью: первый (по умолчанию агент другого провайдера), остальные — при его лимите, у каждого своя модель ревью. Код ревьюер не правит; находки не ниже порога встают задачами `[review]` в начало бэклога.
+## Features
 
-**Расходы и время**
+<details>
+<summary><b>Agents</b></summary>
 
-- Лимиты запуска по числу итераций и по стоимости, потолок стоимости одной сессии.
-- При лимите подписки цикл ждёт сброса или завершает запуск, на ваш выбор.
-- Рабочее окно по часам и дням недели, пауза при работе от батареи, запрет сна системы.
-- Предупреждения об аномально дорогих, долгих и зависших итерациях.
+- Claude Code, Codex, OpenCode or your own CLI with `{model}`, `{effort}` and `{cwd}` placeholders. Custom CLIs are kept in a library in the app settings and picked per project.
+- A fallback queue replaces the main agent while it is rate limited. Limits are detected from agent events (`rate_limit_event` for Claude), from Claude and Codex error texts, and from your CLI's pattern and exit codes. The reset time is read from the message.
+- Model profiles per kind of work (task, simple, hard, planning, fix, report) and task tags such as `[ui]` or `[hard]` that switch the profile, the model of a single agent, the browser or MCP servers.
+- Project subagents (review, search and your own) with a model per queue agent: Claude Code gets them natively, other agents get them as roles in the prompt.
+- Attachments: images and files for notes, corrections and backlog tasks, added with a button, pasted or dropped.
+- **Finish to the end** mode: the agent completes a feature in every layer (logic, wiring, interface, content, verification). An independent acceptance step checks it against layers, quality aspects and your reference, and returns what is missing as subtasks.
+- **Project discussion**: talk to an agent about the backlog, plans and settings, even while the loop runs. It only reads; its proposals apply with a button.
+- **AI suggestions** for the idea, goals and review rules, and a quick setup of a new project from a couple of sentences.
 
-**Наблюдаемость**
+</details>
 
-- Ход итерации в реальном времени: текущий инструмент, журнал, длительность.
-- История итераций с коммитами и диффом каждого изменения.
-- Аналитика расходов и результатов за выбранный период.
-- Ветки на проверку после запуска, по желанию с отправкой в origin.
-- Темы: как в системе, светлая, тёмная и фирменная Autopilot с огненным акцентом.
-- Системные уведомления и значок в трее с мини окном.
-- Telegram бот: итоги итераций, остановки с отчётом и лимиты подписки приходят в чат, а циклами можно управлять с телефона.
+<details>
+<summary><b>Quality gates</b></summary>
 
-**Проекты**
+- `command`: the command must succeed.
+- `ratchet`: the number of problems may not grow, and the baseline drops along with it.
+- `progressive`: while the full check is red, only changed files are checked.
+- Banned commands: a matching call is cut off and the agent gets an explanation.
+- Backlog review: a cheap model checks new tasks against the project focus and your rules.
+- Code review every N iterations or on demand (`autopilot review [--project]`, `/review` in Telegram). Reviewers queue like agents; findings above the threshold become `[review]` tasks at the top of the backlog. The reviewer never edits code.
 
-- Несколько репозиториев в одном проекте: приложения и библиотеки с пересборкой после отката.
-- Идея, цели и документация проекта подставляются в промпт; промпты задачи и починки редактируются.
-- Защита рабочего дерева: запуск на незакоммиченных изменениях требует явного решения, работа не теряется.
-- Импорт проектов из прежнего скрипта `loop.bash`.
+</details>
 
-**Документация и запреты**
+<details>
+<summary><b>Time and money</b></summary>
 
-- Раз в N итераций (по умолчанию 10) агент сверяет документацию проекта с кодом и оптимизирует её. Режим «агент находит сам» охватывает файлы агентов (CLAUDE.md, AGENTS.md и подобные), README и docs/; режим «только список» — только перечисленные файлы.
-- Пуш и слияние: по умолчанию агент не может сам пушить и вливать в main или master. Команда обрывается у любого агента, Claude получает запрет заранее. Оба разрешения включаются в настройке веток.
-- Память цикла: из decisions.md и analysis.md, разросшихся больше порога (по умолчанию 12 000 токенов, 0 — выключено), цикл после итерации переносит старшие записи в `.autopilot/archive` — без модели и без потерь. Агент ищет в архиве поиском, когда задача касается старого решения.
-- Запретные файлы: пути, которые агенты не меняют или не трогают вовсе. Правку любым агентом цикл отменяет после сессии (закоммиченную — отдельным коммитом), Claude Code получает запрет заранее. По умолчанию запретов нет.
+- Run limits by iterations and by cost, and a cap for a single session.
+- On a subscription limit the loop waits for the reset or ends the run, your choice.
+- A work window by hours and weekdays, pause on battery, no system sleep while running.
+- Alerts for unusually expensive, slow or silent iterations.
 
-**Интерфейс**
+</details>
 
-- Журнал цикла — нижняя панель на всех вкладках проекта: свёрнутой показывает последнюю строку, разворачивается кликом или ⌘J и тянется по высоте.
-- Решающие кнопки (запуск, планирование, остановка) подтверждаются диалогом, где описано, что произойдёт.
-- Границы панелей тянутся мышью, боковая панель сворачивается в полосу иконок (⌘\\).
-- История итераций разбита на страницы (25, 50 или 100), поиск и фильтр работают по всей истории.
+<details>
+<summary><b>Observability</b></summary>
 
-## Управление из Telegram
+- Live iteration view: the current tool, the journal, the duration.
+- Iteration history with commits and a diff of every change, paged, with search and filters.
+- Reports for a run, a day or a week, with an optional model summary that costs cents.
+- Analytics of spending and outcomes over time.
+- Branches to review after a run, optionally pushed to origin.
+- System notifications, a tray icon and a mini window.
 
-1. Создайте бота у [@BotFather](https://t.me/BotFather) командой `/newbot` и вставьте токен в **Настройки → Telegram**.
-2. Нажмите «Подключить чат» и затем «Start» в открывшемся боте. Команды исполняются только из подключённого чата.
-3. Выберите события: каждая итерация или только откаты, остановки с отчётом за запуск, лимиты подписки.
+</details>
 
-Внизу чата три кнопки: **Проекты**, **Бэклог** и **Ещё**. Бот держит одну живую панель: навигация правит её на месте, а служебные нажатия убираются из чата.
+<details>
+<summary><b>Projects and guardrails</b></summary>
 
-- **Карточка проекта.** Это пульт: запустить или спланировать, остановить после итерации или сразу (с откатом правок или без), пропустить итерацию, бэклог, журнал, отчёт.
-- **Бэклог.** Задачи в очереди, готовые и заблокированные, по страницам. Задачу можно отметить готовой, отправить в блок, сделать следующей или удалить. Новая задача добавляется кнопкой «➕ Задача» или командой `/task`.
-- **Свободный текст.** Бот предлагает поправить агента прямо сейчас (продолжить с правками итерации или откатить их и начать задачу заново), учесть текст на следующей итерации, держать его постоянным правилом или добавить задачей в бэклог.
-- **Фото и файлы.** Скриншот, альбом или документ с подписью бот обрабатывает как текст: поправка, указание или задача в бэклог, а вложения получает агент.
-- **Указания.** В карточке проекта собраны все действующие указания, и каждое снимается кнопкой.
+- Several repositories per project: applications and libraries, with a rebuild after a rollback.
+- The idea, goals and project docs go into the prompt; the task and fix prompts are editable.
+- Every N tasks a separate iteration checks the project documentation (CLAUDE.md, AGENTS.md, README, docs/) against the code.
+- Push and merge are off for agents by default: such commands are cut off for any agent.
+- Forbidden files: paths agents must not change or even read. Any edit is undone after the session.
+- Loop memory: older entries of `decisions.md` and `analysis.md` move to an archive the agent can search.
+- Import of projects from the old `loop.bash` script.
 
-Команды: `/status`, `/backlog`, `/task`, `/run`, `/stop`, `/skip`, `/plan`, `/note`, `/steer`, `/log`, `/report`, `/notify`, `/help`. Бот работает, пока запущено приложение.
+</details>
 
-## Установка
+<details>
+<summary><b>Telegram</b></summary>
 
-Готовые сборки для macOS, Windows и Linux публикуются в [Releases](../../releases). Новая версия ставится поверх старой, проекты и история сохраняются.
+1. Create a bot with [@BotFather](https://t.me/BotFather) (`/newbot`) and paste the token in **Settings → Telegram**.
+2. Press **Connect chat**, then **Start** in the bot. Commands are accepted only from the connected chat.
+3. Choose the events: every iteration or rollbacks only, stops with a run report, subscription limits.
 
-Нужен установленный и авторизованный CLI агента, например `claude`.
+The bot keeps one live panel: a project card to run, stop or skip, the backlog, the journal and reports. Send any text, photo or file and the bot asks whether to steer the agent now, keep it as a note, or add it as a task.
 
-## Разработка
+Commands: `/status`, `/backlog`, `/task`, `/run`, `/stop`, `/skip`, `/plan`, `/note`, `/steer`, `/log`, `/report`, `/notify`, `/help`.
+
+</details>
+
+<details>
+<summary><b>CLI</b></summary>
+
+While the app is running:
+
+```bash
+autopilot status [project]
+autopilot start <project> [--dirty]
+autopilot stop <project> [--now|--revert]
+autopilot plan <project>
+autopilot review <project> [--project]
+autopilot note <project> <text> [--always|--plan]
+autopilot steer <project> <text>
+autopilot log <project> [N]
+```
+
+A project is its name or folder path. `autopilot help` lists everything.
+
+</details>
+
+## Languages
+
+The interface, notifications, the Telegram bot, the CLI and the prompts for agents are available in English and Russian. Choose the language in **Settings → Language**; by default Autopilot follows the system language and falls back to English.
+
+## Development
 
 ```bash
 npm install
@@ -121,16 +171,6 @@ npm run rebuild:native
 npm run dev
 ```
 
-`npm run dist` собирает установщик под текущую систему, `npm run icons` перерисовывает иконки из `resources/brand`.
+`npm run typecheck`, `npm run lint` and `npm run build` must pass. `npm run dist` builds an installer for the current system, `npm run icons` renders the icons from `resources/brand`.
 
-## CLI
-
-При запущенном приложении:
-
-```bash
-bin/autopilot.mjs status
-bin/autopilot.mjs start <проект>
-bin/autopilot.mjs stop <проект> [--now]
-bin/autopilot.mjs plan
-bin/autopilot.mjs log
-```
+Translations live in `src/shared/i18n`: English is the source, every other language is type checked against it, so a missing key fails the build.

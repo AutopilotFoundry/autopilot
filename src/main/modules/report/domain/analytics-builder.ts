@@ -1,6 +1,8 @@
 import type { ProjectAnalytics, WeekStats } from '@shared/api';
 import type { IterationRecord } from '@shared/loop';
 
+import { t } from '../../../shared/i18n';
+
 const TOP = 8;
 
 // Аналитика проекта из истории итераций: недели, доля откатов, цена сделанной задачи, проверки, которые краснеют чаще.
@@ -78,7 +80,7 @@ export class AnalyticsBuilder {
   private checkOf(reason: string | null): string {
     const first = (reason ?? '').split('\n')[0] ?? '';
     const match = /^([\w.-]+: [^:(]+?)(?::| \(|$)/.exec(first.trim());
-    return match?.[1]?.trim() ?? (first.trim() || 'причина не записана');
+    return match?.[1]?.trim() ?? (first.trim() || t('report:noReason'));
   }
 
   private top(values: string[]): [string, number][] {

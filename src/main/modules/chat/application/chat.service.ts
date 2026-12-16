@@ -9,6 +9,7 @@ import { agentChain, agentKey } from '@shared/project-config';
 import type { Clock } from '../../../shared/clock';
 import { DomainError } from '../../../shared/domain-error';
 import type { EventBus } from '../../../shared/event-bus';
+import { t } from '../../../shared/i18n';
 import type { BacklogMarkdownPolicy, BacklogService } from '../../backlog';
 import type { IterationRepositoryPort } from '../../iteration';
 import type { LoopFilesPort, Project, ProjectService } from '../../project';
@@ -72,12 +73,11 @@ export class ChatService {
   }
 
   public async send(projectId: string, text: string, attachments: string[]): Promise<ChatState> {
-    const message = text.trim() || (attachments.length > 0 ? 'Посмотри вложения' : '');
-    if (!message) throw new DomainError('chat-empty', 'Напиши сообщение');
+    const message = text.trim() || (attachments.length > 0 ? t('journal:chat.seeAttachments') : '');
+    if (!message) throw new DomainError('chat-empty', t('errors:chatEmpty'));
     if (message.length > MAX_MESSAGE)
-      throw new DomainError('chat-long', `Сообщение длиннее ${MAX_MESSAGE} символов`);
-    if (this.live.has(projectId))
-      throw new DomainError('chat-busy', 'Агент ещё отвечает: дождись ответа или останови его');
+      throw new DomainError('chat-long', t('errors:chatLong', { max: MAX_MESSAGE }));
+    if (this.live.has(projectId)) throw new DomainError('chat-busy', t('errors:chatBusyWait'));
     const project = await this.deps.projects.get(projectId);
     // Проверка, что вложения есть в папке проекта; агент получает их пути вместе с сообщением
     const paths = await this.deps.projects.attachmentPaths(projectId, attachments);
@@ -108,8 +108,7 @@ export class ChatService {
 
   // Новый разговор: прежний уходит в архив, сессия агента начинается заново
   public async reset(projectId: string): Promise<ChatState> {
-    if (this.live.has(projectId))
-      throw new DomainError('chat-busy', 'Агент ещё отвечает: останови его, потом начни заново');
+    if (this.live.has(projectId)) throw new DomainError('chat-busy', t('errors:chatBusyReset'));
     const project = await this.deps.projects.get(projectId);
     await this.deps.store.archive(project, this.deps.clock.now().toISOString());
     await this.publish(projectId);
@@ -122,8 +121,7 @@ export class ChatService {
 
   // Вернуться к прежнему разговору: Claude продолжит его сессию, остальные агенты получат историю в промпте
   public async restore(projectId: string, archiveId: string): Promise<ChatState> {
-    if (this.live.has(projectId))
-      throw new DomainError('chat-busy', 'Агент ещё отвечает: останови его, потом переключайся');
+    if (this.live.has(projectId)) throw new DomainError('chat-busy', t('errors:chatBusySwitch'));
     const project = await this.deps.projects.get(projectId);
     await this.deps.store.restore(project, archiveId, this.deps.clock.now().toISOString());
     await this.publish(projectId);
@@ -140,9 +138,10 @@ export class ChatService {
     const chat = await this.deps.store.read(project);
     const message = chat.messages.find(item => item.id === messageId);
     const proposal = message?.proposals[index];
-    if (!message || !proposal) throw new DomainError('proposal-missing', 'Предложение не найдено');
+    if (!message || !proposal)
+      throw new DomainError('proposal-missing', t('errors:proposalMissing'));
     if (proposal.status !== 'pending')
-      throw new DomainError('proposal-done', 'Предложение уже применено или отклонено');
+      throw new DomainError('proposal-done', t('errors:proposalDone'));
     if (action === 'apply') await this.apply(project, proposal);
     const resolved: ChatProposal = {
       ...proposal,
@@ -185,7 +184,7 @@ export class ChatService {
         // Открытая задача с тем же названием уже стоит: повторное применение её не дублирует
         const open = await this.deps.backlog.open(project.id);
         if (open.some(item => item.title === proposal.task.title))
-          throw new DomainError('task-exists', 'Задача с таким названием уже в бэклоге');
+          throw new DomainError('task-exists', t('errors:taskExists'));
         await this.deps.backlog.addSpecced(
           project.id,
           proposal.task,
@@ -241,7 +240,7 @@ export class ChatService {
       if (reply.aborted) {
         await this.appendAssistant(project, {
           text: reply.texts.join('\n\n'),
-          error: 'Ответ остановлен',
+          error: t('journal:chat.stopped'),
           agent: reply.agent,
           costUsd: reply.costUsd,
         });
@@ -269,7 +268,7 @@ export class ChatService {
     }
     await this.appendAssistant(project, {
       text: '',
-      error: `Ни один агент очереди не ответил. ${failures.join('; ')}`,
+      error: t('journal:chat.failed', { failures: failures.join('; ') }),
     });
   }
 
@@ -288,7 +287,10 @@ export class ChatService {
 
   private track(turn: LiveTurn, event: AgentEvent): void {
     if (event.kind === 'tool') {
-      turn.activity = `${event.tool ?? 'инструмент'} ${event.text}`.slice(0, MAX_ACTIVITY);
+      turn.activity = `${event.tool ?? t('journal:session.tool')} ${event.text}`.slice(
+        0,
+        MAX_ACTIVITY,
+      );
     } else if (event.kind === 'text' && event.text.trim()) {
       turn.draft = event.text.trim();
       turn.activity = null;

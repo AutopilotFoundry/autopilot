@@ -6,16 +6,17 @@ import {
   DEFAULT_BROWSER,
   DEFAULT_CODE_REVIEW,
   DEFAULT_DOCS,
-  DEFAULT_LOOP_SETTINGS,
   DEFAULT_MEMORY,
   DEFAULT_MODELS,
   DEFAULT_TAG_RULES,
-  DEFAULT_WORKFLOW,
+  defaultLoopSettings,
+  defaultWorkflow,
   TASK_FOCUS_KINDS,
 } from '@shared/project-config';
 import type { Check, ProjectConfig, RepoConfig } from '@shared/project-config';
 
 import { DomainError } from '../../../shared/domain-error';
+import { t } from '../../../shared/i18n';
 import type { BacklogMarkdownPolicy, BacklogService } from '../../backlog';
 import type { IterationRepositoryPort } from '../../iteration';
 import type { FolderInspectorPort, LoopFilesPort, Project, ProjectService } from '../../project';
@@ -52,11 +53,8 @@ export class LegacyImportService {
     const sourceDir = resolve(sourceDirInput);
     const rootDir = resolve(rootDirInput);
     const legacy = await this.source.read(sourceDir);
-    const warnings = [
-      'Проверки репозиториев выведены по их структуре (tsconfig, eslint, скрипты): сверь их в настройках',
-    ];
-    if (!legacy.texts['prompt.md'])
-      warnings.push('prompt.md не найден: промпт придётся написать заново');
+    const warnings = [t('journal:legacy.checksDerived')];
+    if (!legacy.texts['prompt.md']) warnings.push(t('journal:legacy.noPrompt'));
     const files: Partial<Record<LoopFileKey, string>> = {
       prompt: this.relocate(legacy.texts['prompt.md'] ?? ''),
       fixPrompt: this.relocate(legacy.texts['fix-prompt.md'] ?? ''),
@@ -135,7 +133,7 @@ export class LegacyImportService {
     const task = models.task ?? DEFAULT_MODELS.task;
     return {
       version: 1,
-      name: rootDir.split('/').at(-1) ?? 'Проект',
+      name: rootDir.split('/').at(-1) ?? t('journal:legacy.project'),
       idea: '',
       goals: '',
       workDir: relative(rootDir, workDir) || '.',
@@ -156,18 +154,18 @@ export class LegacyImportService {
       protectedPaths: [],
       memory: DEFAULT_MEMORY,
       review: DEFAULT_CODE_REVIEW,
-      workflow: DEFAULT_WORKFLOW,
+      workflow: defaultWorkflow(),
       browser: DEFAULT_BROWSER,
       docs: DEFAULT_DOCS,
       focus: [...TASK_FOCUS_KINDS],
       variables: {},
       loop: {
-        ...DEFAULT_LOOP_SETTINGS,
-        iterationTimeoutMin: script.timeoutMin ?? DEFAULT_LOOP_SETTINGS.iterationTimeoutMin,
-        maxConsecutiveFails: script.maxFails ?? DEFAULT_LOOP_SETTINGS.maxConsecutiveFails,
-        fixAttempts: script.fixAttempts ?? DEFAULT_LOOP_SETTINGS.fixAttempts,
-        branchPrefix: script.branchPrefix ?? DEFAULT_LOOP_SETTINGS.branchPrefix,
-        autoCompactTokens: script.compactTokens ?? DEFAULT_LOOP_SETTINGS.autoCompactTokens,
+        ...defaultLoopSettings(),
+        iterationTimeoutMin: script.timeoutMin ?? defaultLoopSettings().iterationTimeoutMin,
+        maxConsecutiveFails: script.maxFails ?? defaultLoopSettings().maxConsecutiveFails,
+        fixAttempts: script.fixAttempts ?? defaultLoopSettings().fixAttempts,
+        branchPrefix: script.branchPrefix ?? defaultLoopSettings().branchPrefix,
+        autoCompactTokens: script.compactTokens ?? defaultLoopSettings().autoCompactTokens,
       },
       // Старый цикл работал только с Claude Code
       agent: {
@@ -189,7 +187,7 @@ export class LegacyImportService {
     const dir = join(scriptRoot, name);
     const path = relative(rootDir, dir) || '.';
     if (path.startsWith('..'))
-      throw new DomainError('legacy-outside', `Репозиторий ${name} лежит вне выбранного корня`);
+      throw new DomainError('legacy-outside', t('errors:legacyOutside', { name }));
     const detected = await this.inspector.inspectRepo(rootDir, dir);
     if (!script.libs.has(name))
       return { name, path, kind: 'app', checks: detected.suggestedChecks };

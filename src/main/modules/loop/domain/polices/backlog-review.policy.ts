@@ -3,6 +3,8 @@ import { z } from 'zod';
 import type { BacklogReviewSettings } from '@shared/project-config';
 import type { BacklogItemRecord } from '@shared/tasks';
 
+import { t } from '../../../../shared/i18n';
+
 export interface ReviewVerdict {
   task: BacklogItemRecord;
   reason: string;
@@ -38,30 +40,24 @@ export class BacklogReviewPolicy {
     const rules: string[] = [];
     if (settings.checkFocus && focus.banned.length > 0) {
       rules.push(
-        `Фокус проекта. Разрешены задачи видов:\n${focus.allowed.map(kind => `- ${kind}`).join('\n')}\nЗапрещены:\n${focus.banned.map(kind => `- ${kind}`).join('\n')}`,
+        t('review:backlog.focus', {
+          allowed: focus.allowed.map(kind => `- ${kind}`).join('\n'),
+          banned: focus.banned.map(kind => `- ${kind}`).join('\n'),
+        }),
       );
     }
     if (settings.checkBlocked && blocked.trim()) {
-      rules.push(
-        `Задачи, которые человек уже отклонил или отложил. Новая задача о том же — отказ:\n${blocked}`,
-      );
+      rules.push(t('review:backlog.blocked', { blocked }));
     }
-    if (settings.rules.trim()) rules.push(`Правила человека:\n${settings.rules.trim()}`);
+    if (settings.rules.trim())
+      rules.push(t('review:backlog.rules', { rules: settings.rules.trim() }));
     const list = tasks
       .map(
         (task, index) =>
           `${index + 1}. ${task.tags.map(tag => `[${tag}] `).join('')}${task.title}${task.body ? `\n   ${task.body.replaceAll('\n', '\n   ')}` : ''}`,
       )
       .join('\n');
-    return `Ты проверяешь новые задачи, которые автономный агент дописал в бэклог проекта. Отклони задачу, только если она явно
-нарушает правило ниже; в сомнении — пропусти.
-
-${rules.join('\n\n')}
-
-Новые задачи:
-${list}
-
-Ответь только JSON массивом без пояснений, по элементу на задачу: [{"n": номер, "ok": true|false, "reason": "причина отказа по-русски, коротко"}]`;
+    return t('review:backlog.body', { rules: rules.join('\n\n'), list });
   }
 
   // Есть ли по чему проверять: без правил модель спрашивать незачем
@@ -93,7 +89,7 @@ ${list}
     return parsed.data.flatMap(verdict => {
       const task = tasks[verdict.n - 1];
       return !verdict.ok && task
-        ? [{ task, reason: verdict.reason.trim() || 'нарушает правила проверки' }]
+        ? [{ task, reason: verdict.reason.trim() || t('review:backlog.fallbackReason') }]
         : [];
     });
   }

@@ -9,6 +9,7 @@ import { CHART_WINDOWS, fittingWindow, StripChart } from '../components/strip-ch
 import { Banner, Readout, Readouts, SectionTitle } from '../components/ui';
 import { call, errorText } from '../lib/api';
 import { duration, usd } from '../lib/format';
+import { t } from '../lib/i18n';
 import { useIterations } from '../lib/queries';
 import { useNow } from '../lib/use-now';
 
@@ -24,11 +25,11 @@ export function AnalyticsScreen() {
   return (
     <div className="mx-auto flex max-w-[1240px] flex-col gap-8 px-8 py-6">
       <div className="flex items-center justify-between">
-        <p className="text-[13px] text-text-3">Считается по истории итераций, без модели</p>
+        <p className="text-[13px] text-text-3">{t('stats:analytics.about')}</p>
         <div
           className="flex rounded-md border border-line bg-raised p-0.5"
           role="group"
-          aria-label="Период">
+          aria-label={t('stats:analytics.period')}>
           {PERIODS.map(value => (
             <button
               key={value}
@@ -36,14 +37,14 @@ export function AnalyticsScreen() {
               aria-pressed={days === value}
               onClick={() => setDays(value)}
               className="rounded px-3 py-1.5 text-[13px] text-text-2 aria-pressed:bg-sunken aria-pressed:font-medium aria-pressed:text-text">
-              {value} дней
+              {t('stats:analytics.days', { count: value })}
             </button>
           ))}
         </div>
       </div>
       <TimelineSection projectId={projectId} />
       {analytics.isError ? (
-        <Banner tone="fail" title="Аналитика не посчиталась">
+        <Banner tone="fail" title={t('stats:analytics.failed')}>
           {errorText(analytics.error)}
         </Banner>
       ) : null}
@@ -71,7 +72,7 @@ function TimelineSection({ projectId }: { projectId: string }) {
           <div
             className="flex rounded-md border border-line bg-raised p-0.5"
             role="group"
-            aria-label="Окно ленты">
+            aria-label={t('stats:analytics.window')}>
             {CHART_WINDOWS.map(option => (
               <button
                 key={option.hours}
@@ -79,12 +80,12 @@ function TimelineSection({ projectId }: { projectId: string }) {
                 aria-pressed={hours === option.hours}
                 onClick={() => setHours(option.hours)}
                 className="rounded px-2.5 py-1 text-[12.5px] text-text-2 transition-colors hover:text-text aria-pressed:bg-sunken aria-pressed:font-medium aria-pressed:text-text">
-                {option.label}
+                {t(option.key)}
               </button>
             ))}
           </div>
         }>
-        <span id="strip-title">Лента</span>
+        <span id="strip-title">{t('stats:analytics.strip')}</span>
       </SectionTitle>
       <div className="chart-paper overflow-hidden rounded-lg border border-line shadow-card">
         <StripChart
@@ -110,7 +111,7 @@ function AnalyticsBody({ data, projectId }: { data: ProjectAnalytics; projectId:
   if (data.weeks.length === 0) {
     return (
       <p className="rounded-lg border border-dashed border-line px-6 py-10 text-center text-[14px] text-text-2">
-        За период итераций не было
+        {t('stats:analytics.empty')}
       </p>
     );
   }
@@ -118,19 +119,19 @@ function AnalyticsBody({ data, projectId }: { data: ProjectAnalytics; projectId:
     <>
       <Readouts>
         <Readout
-          label="доля откатов"
+          label={t('stats:analytics.rollbackRate')}
           value={`${Math.round(data.rollbackRate * 100)}%`}
           warn={data.rollbackRate > 0.3}
         />
         <Readout
-          label="цена сделанной задачи"
+          label={t('stats:analytics.taskCost')}
           value={data.costPerDoneTask === null ? '—' : usd(data.costPerDoneTask)}
         />
         <Readout
-          label="обычная итерация"
+          label={t('stats:analytics.typical')}
           value={data.medianIterationMs === null ? '—' : duration(data.medianIterationMs)}
         />
-        <Readout label="без ревью" value={String(data.unreviewed)} />
+        <Readout label={t('stats:analytics.unreviewed')} value={String(data.unreviewed)} />
       </Readouts>
 
       <section aria-labelledby="weeks-title">
@@ -140,23 +141,25 @@ function AnalyticsBody({ data, projectId }: { data: ProjectAnalytics; projectId:
               type="button"
               onClick={() => setTable(value => !value)}
               className="text-[12.5px] text-text-2 hover:text-text">
-              {table ? 'Показать график' : 'Показать таблицей'}
+              {table ? t('stats:analytics.showChart') : t('stats:analytics.showTable')}
             </button>
           }>
-          <span id="weeks-title">Итерации по неделям</span>
+          <span id="weeks-title">{t('stats:analytics.weeks')}</span>
         </SectionTitle>
-        <div className="mb-3 flex flex-wrap gap-4 text-[12.5px] text-text-2" aria-label="Легенда">
+        <div
+          className="mb-3 flex flex-wrap gap-4 text-[12.5px] text-text-2"
+          aria-label={t('stats:analytics.legend')}>
           <span className="flex items-center gap-1.5">
             <OutcomeMark outcome="committed" size={10} />
-            готово
+            {t('stats:analytics.done')}
           </span>
           <span className="flex items-center gap-1.5">
             <OutcomeMark outcome="rolled-back" size={10} />
-            откат
+            {t('stats:analytics.rollback')}
           </span>
           <span className="flex items-center gap-1.5">
             <OutcomeMark outcome="interrupted" size={10} />
-            прочее: план, пусто, оборвано (штриховка)
+            {t('stats:analytics.other')}
           </span>
         </div>
         {table ? (
@@ -169,7 +172,7 @@ function AnalyticsBody({ data, projectId }: { data: ProjectAnalytics; projectId:
       {data.weeks.some(week => week.costUsd > 0) ? (
         <section aria-labelledby="cost-title">
           <SectionTitle>
-            <span id="cost-title">Расход по неделям</span>
+            <span id="cost-title">{t('stats:analytics.cost')}</span>
           </SectionTitle>
           <CostChart weeks={fillWeeks(data.weeks, data.days)} />
         </section>
@@ -178,10 +181,10 @@ function AnalyticsBody({ data, projectId }: { data: ProjectAnalytics; projectId:
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
         <section aria-labelledby="checks-title">
           <SectionTitle>
-            <span id="checks-title">Чаще всего откатывает</span>
+            <span id="checks-title">{t('stats:analytics.checks')}</span>
           </SectionTitle>
           {data.failingChecks.length === 0 ? (
-            <p className="text-[13px] text-text-3">Откатов не было</p>
+            <p className="text-[13px] text-text-3">{t('stats:analytics.noRollbacks')}</p>
           ) : (
             <BarList
               items={data.failingChecks.map(item => ({ label: item.check, value: item.count }))}
@@ -191,10 +194,10 @@ function AnalyticsBody({ data, projectId }: { data: ProjectAnalytics; projectId:
         </section>
         <section aria-labelledby="repos-title">
           <SectionTitle>
-            <span id="repos-title">Коммиты по репозиториям</span>
+            <span id="repos-title">{t('stats:analytics.repos')}</span>
           </SectionTitle>
           {data.repos.length === 0 ? (
-            <p className="text-[13px] text-text-3">Коммитов не было</p>
+            <p className="text-[13px] text-text-3">{t('stats:analytics.noCommits')}</p>
           ) : (
             <BarList
               items={data.repos.map(item => ({ label: item.repo, value: item.commits }))}
@@ -207,7 +210,7 @@ function AnalyticsBody({ data, projectId }: { data: ProjectAnalytics; projectId:
       {data.expensive.length > 0 ? (
         <section aria-labelledby="expensive-title">
           <SectionTitle>
-            <span id="expensive-title">Самые дорогие итерации</span>
+            <span id="expensive-title">{t('stats:analytics.expensive')}</span>
           </SectionTitle>
           <ul className="flex flex-col divide-y divide-line rounded-lg border border-line bg-raised">
             {data.expensive.map(item => (
@@ -215,13 +218,15 @@ function AnalyticsBody({ data, projectId }: { data: ProjectAnalytics; projectId:
                 <span className="w-20 shrink-0 font-mono font-semibold tabular">
                   {usd(item.costUsd)}
                 </span>
-                <span className="font-mono text-text-3 tabular">№{item.number}</span>
-                <span className="min-w-0 truncate">{item.task ?? 'задача не записана'}</span>
+                <span className="font-mono text-text-3 tabular">
+                  {t('ui:number', { number: item.number })}
+                </span>
+                <span className="min-w-0 truncate">{item.task ?? t('stats:noTask')}</span>
                 <Link
                   to="/projects/$projectId"
                   params={{ projectId }}
                   className="ml-auto shrink-0 text-ink hover:underline">
-                  к итерациям
+                  {t('stats:analytics.toIterations')}
                 </Link>
               </li>
             ))}
@@ -275,7 +280,7 @@ function WeeksChart({ weeks }: { weeks: WeekStats[] }) {
       <div
         className="flex h-[200px] items-end gap-1.5 border-b border-line-strong pb-0"
         role="img"
-        aria-label="Итерации по неделям">
+        aria-label={t('stats:analytics.weeks')}>
         <svg width="0" height="0" aria-hidden className="absolute">
           <defs>
             <pattern
@@ -322,9 +327,15 @@ function WeeksChart({ weeks }: { weeks: WeekStats[] }) {
       </div>
       {hover ? (
         <div className="pointer-events-none absolute top-2 right-2 rounded-md border border-line bg-raised px-3 py-2 text-[12.5px] shadow-pop">
-          <p className="font-semibold">Неделя с {weekLabel(hover.week)}</p>
+          <p className="font-semibold">
+            {t('stats:analytics.weekOf', { week: weekLabel(hover.week) })}
+          </p>
           <p className="text-text-2">
-            {hover.iterations} итер. · готово {hover.committed} · откатов {hover.rolledBack}
+            {t('stats:analytics.weekSummary', {
+              count: hover.iterations,
+              committed: hover.committed,
+              rolledBack: hover.rolledBack,
+            })}
           </p>
           {hover.costUsd > 0 ? <p className="font-mono text-text-3">{usd(hover.costUsd)}</p> : null}
         </div>
@@ -374,11 +385,11 @@ function WeeksTable({ weeks }: { weeks: WeekStats[] }) {
     <table className="w-full text-[13px]">
       <thead>
         <tr className="border-b border-line text-left text-text-3">
-          <th className="py-2 font-medium">Неделя с</th>
-          <th className="py-2 text-right font-medium">Итераций</th>
-          <th className="py-2 text-right font-medium">Готово</th>
-          <th className="py-2 text-right font-medium">Откатов</th>
-          <th className="py-2 text-right font-medium">Расход</th>
+          <th className="py-2 font-medium">{t('stats:analytics.weekStart')}</th>
+          <th className="py-2 text-right font-medium">{t('stats:analytics.colIterations')}</th>
+          <th className="py-2 text-right font-medium">{t('stats:analytics.colDone')}</th>
+          <th className="py-2 text-right font-medium">{t('stats:analytics.colRollbacks')}</th>
+          <th className="py-2 text-right font-medium">{t('stats:analytics.colCost')}</th>
         </tr>
       </thead>
       <tbody className="font-mono tabular">
@@ -407,12 +418,15 @@ function CostChart({ weeks }: { weeks: WeekStats[] }) {
       <div
         className="relative flex h-[120px] items-end gap-1.5 border-t border-dashed border-t-line-strong border-b border-b-line-strong"
         role="img"
-        aria-label="Расход по неделям">
+        aria-label={t('stats:analytics.cost')}>
         {weeks.map(week => (
           <div
             key={week.week}
             className="flex h-full min-w-0 flex-1 flex-col items-center justify-end"
-            title={`Неделя с ${weekLabel(week.week)}: ${usd(week.costUsd)}`}>
+            title={t('stats:analytics.weekCost', {
+              week: weekLabel(week.week),
+              cost: usd(week.costUsd),
+            })}>
             <div
               className="w-full max-w-[44px] rounded-t bg-ink"
               style={{

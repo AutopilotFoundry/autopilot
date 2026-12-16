@@ -1,6 +1,7 @@
 import type { DigestService } from '../../modules/report';
 import type { SettingsRepository } from '../../modules/settings';
 import type { DigestDelivery } from '../../platform/notify/digest-delivery';
+import { t } from '../../shared/i18n';
 
 const CHECK_MS = 60_000;
 const LAST_SENT_KEY = 'digest-last-sent';
@@ -28,7 +29,7 @@ export class DigestScheduler {
   // Отправка по кнопке «Отправить сейчас»: тот же текст, день отправки не меняется
   public async sendNow(): Promise<number> {
     const text = await this.digest.compose(this.settings.get().digest.withSummary);
-    return this.delivery.send(text ?? 'Autopilot: за сутки итераций не было', this.target());
+    return this.delivery.send(text ?? t('desktop:digestEmpty'), this.target());
   }
 
   private async tick(): Promise<void> {

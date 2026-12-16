@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import type { AgentEvent, AgentEventKind, ModelUsage } from '@shared/loop';
 
+import { t } from '../../../../../shared/i18n';
 import type { AgentLimitSignal, SessionTokens } from '../../../application/ports/agent-runner.port';
 
 // Строки stream-json CLI Claude Code: разбираются только поля, нужные окну; остальное пропускается
@@ -159,7 +160,7 @@ export class ClaudeStreamParser {
     const { id, model, usage } = entry.message;
     if (!id || !usage || this.requests.has(id)) return;
     this.requests.add(id);
-    const name = model ?? 'неизвестно';
+    const name = model ?? t('journal:agent.unknownModel');
     const current = this.streamed.get(name) ?? {
       model: name,
       inputTokens: 0,
@@ -248,21 +249,39 @@ export class ClaudeStreamParser {
       case 'system':
         if (entry.subtype === 'init' && entry.session_id) this.sessionId = entry.session_id;
         return entry.subtype === 'init'
-          ? [draft('system', `Сессия начата${entry.model ? `: ${entry.model}` : ''}`)]
+          ? [
+              draft(
+                'system',
+                entry.model
+                  ? t('journal:agent.sessionStartedModel', { model: entry.model })
+                  : t('journal:agent.sessionStarted'),
+              ),
+            ]
           : [];
       case 'rate_limit_event': {
         const info = entry.rate_limit_info;
         if (info.status !== 'rejected') return [];
         this.limit = {
-          text: `лимит ${info.rateLimitType ?? 'подписки'} исчерпан`,
+          text: t('journal:agent.limitExhausted', {
+            type: info.rateLimitType ?? t('journal:agent.limitSubscription'),
+          }),
           resetsAt: info.resetsAt ? new Date(info.resetsAt * 1000) : null,
         };
-        return [draft('system', `Лимит подписки: ${info.rateLimitType ?? 'исчерпан'}`, null, true)];
+        return [
+          draft(
+            'system',
+            t('journal:agent.limitEvent', {
+              type: info.rateLimitType ?? t('journal:agent.limitEventExhausted'),
+            }),
+            null,
+            true,
+          ),
+        ];
       }
       case 'assistant':
         this.countRequest(entry);
         if (entry.error === 'rate_limit' && this.limit === null)
-          this.limit = { text: 'лимит подписки исчерпан', resetsAt: null };
+          this.limit = { text: t('journal:agent.limitPlain'), resetsAt: null };
         return entry.message.content.flatMap((part): Draft[] => {
           const text = textBlock.safeParse(part);
           if (text.success)

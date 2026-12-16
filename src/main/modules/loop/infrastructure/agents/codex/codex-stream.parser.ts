@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import type { AgentEvent, AgentEventKind } from '@shared/loop';
 
+import { t } from '../../../../../shared/i18n';
 import type { SessionTokens } from '../../../application/ports/agent-runner.port';
 import type { AgentOutputParser } from '../cli-session';
 import { LineBuffer } from '../cli-session';
@@ -104,7 +105,7 @@ export class CodexStreamParser implements AgentOutputParser {
     const entry = parsed.data;
     switch (entry.type) {
       case 'thread.started':
-        this.publish(draft('system', 'Сессия Codex начата'));
+        this.publish(draft('system', t('journal:agent.codexStarted')));
         return;
       case 'turn.completed':
         this.finished = true;

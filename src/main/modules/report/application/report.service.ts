@@ -2,6 +2,7 @@ import type { ProjectReport, ReportRange } from '@shared/report';
 
 import type { Clock } from '../../../shared/clock';
 import { DomainError } from '../../../shared/domain-error';
+import { t } from '../../../shared/i18n';
 import type { BacklogService } from '../../backlog';
 import type { IterationRepositoryPort } from '../../iteration';
 import type { AgentCompletionService } from '../../loop';
@@ -40,11 +41,7 @@ export class ReportService {
   public async summarize(projectId: string, range: ReportRange): Promise<ProjectReport> {
     const project = await this.projects.get(projectId);
     const report = await this.collect(project, range);
-    if (report.iterations === 0)
-      throw new DomainError(
-        'report-empty',
-        'За этот период итераций не было: пересказывать нечего',
-      );
+    if (report.iterations === 0) throw new DomainError('report-empty', t('errors:reportEmpty'));
     const config = project.config;
     const digestText = this.digest.text(report);
     const hash = this.digest.hash(project.id, report, config.models.summary.model);

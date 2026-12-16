@@ -2,6 +2,7 @@ import { EFFORTS } from '@shared/project-config';
 import type { Effort, ModelProfile } from '@shared/project-config';
 
 import { DomainError } from '../../../shared/domain-error';
+import { t } from '../../../shared/i18n';
 
 // Настройки старого loop.bash: репозитории, лимиты, префикс ветки и окружение сессии агента
 export interface LegacyScript {
@@ -26,8 +27,7 @@ const COMPACT_VARIABLE = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW';
 export class LegacyScriptParser {
   public parse(script: string): LegacyScript {
     const repos = this.array(script, 'REPOS');
-    if (repos.length === 0)
-      throw new DomainError('legacy-repos', 'В loop.bash не найден список REPOS');
+    if (repos.length === 0) throw new DomainError('legacy-repos', t('errors:legacyRepos'));
     const timeoutSeconds = this.number(script, 'ITERATION_TIMEOUT_S');
     const env: Record<string, string> = {};
     for (const match of script.matchAll(/\b(CLAUDE_CODE_[A-Z_]+)=(\S+)/g)) {

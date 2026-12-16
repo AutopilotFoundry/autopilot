@@ -5,6 +5,7 @@ import type { ReviewScopeKind } from '@shared/project-config';
 import type { GitClient } from '../../../platform/git/git.client';
 import { processCommand, terminateTree } from '../../../platform/process/process-tree';
 import { DomainError } from '../../../shared/domain-error';
+import { formatDate, t } from '../../../shared/i18n';
 import type { IterationRepositoryPort } from '../../iteration';
 import type { ProjectService } from '../../project';
 import { LoopRun } from '../domain/loop-run.entity';
@@ -103,10 +104,10 @@ export class LoopSupervisor {
         (await this.isAgentProcess(pid, iteration.projectId)) &&
         terminateTree(pid, true)
       ) {
-        notes.push(`Остановлен осиротевший агент итерации ${iteration.number} (pid ${pid})`);
+        notes.push(t('journal:supervisor.orphanStopped', { number: iteration.number, pid }));
       }
       iteration.finish('interrupted', new Date().toISOString(), {
-        reason: 'Приложение закрылось посреди итерации',
+        reason: t('journal:supervisor.appClosed'),
       });
       await this.deps.iterations.save(iteration);
     }
@@ -118,11 +119,14 @@ export class LoopSupervisor {
           reviewScope: 'new',
           resume: run,
         });
-        notes.push(`Продолжен цикл проекта ${run.projectId}`);
+        notes.push(t('journal:supervisor.resumed', { project: run.projectId }));
       } catch (error) {
         await this.deps.engine.journal.remove(run.projectId);
         notes.push(
-          `Цикл проекта ${run.projectId} не продолжен: ${error instanceof Error ? error.message : String(error)}`,
+          t('journal:supervisor.notResumed', {
+            project: run.projectId,
+            error: error instanceof Error ? error.message : String(error),
+          }),
         );
       }
     }
@@ -147,7 +151,7 @@ export class LoopSupervisor {
   // Правки, оставленные жёстким стопом, уходят в git stash: работа не теряется, а цикл стартует с чистого дерева
   public async stashDirty(projectId: string): Promise<RepoTreeState[]> {
     if (this.isActive(projectId))
-      throw new DomainError('loop-active', 'Пока цикл идёт, рабочие папки трогать нельзя');
+      throw new DomainError('loop-active', t('errors:loopActiveWorkdirs'));
     const project = await this.deps.projects.get(projectId);
     const heads = await Promise.all(
       project.config.repos.map(async repo => {
@@ -157,7 +161,7 @@ export class LoopSupervisor {
     );
     await this.deps.rollback.stashDirty(
       heads,
-      `autopilot: правки остановленной итерации ${new Date().toLocaleString('ru-RU')}`,
+      t('journal:supervisor.stashStopped', { at: formatDate(new Date()) }),
     );
     return this.workingTree(projectId);
   }

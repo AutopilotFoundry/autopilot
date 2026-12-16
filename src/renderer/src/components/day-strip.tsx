@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { IterationOutcome, IterationRecord } from '@shared/loop';
 
-import { OUTCOME, TONE_VAR } from '../lib/vocabulary';
+import { t } from '../lib/i18n';
+import { outcomeMeta, TONE_VAR } from '../lib/vocabulary';
 
 const DAY_MS = 24 * 3_600_000;
 const HEIGHT = 34;
@@ -41,8 +42,8 @@ export function DayStrip({ iterations, now }: { iterations: IterationRecord[]; n
   const running = recent.find(record => record.outcome === 'running');
   const label =
     recent.length === 0
-      ? 'За сутки итераций не было'
-      : `За сутки ${recent.length} итераций: готово ${committed}, откатов ${rolledBack}`;
+      ? t('ui:day.none')
+      : t('ui:day.summary', { count: recent.length, committed, rolledBack });
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
@@ -72,7 +73,7 @@ export function DayStrip({ iterations, now }: { iterations: IterationRecord[]; n
             const x1 = Math.max(x0 + 1.5, x(new Date(record.finishedAt ?? now).getTime()));
             const level = LEVEL[record.outcome];
             const top = BASE - level;
-            const color = TONE_VAR[OUTCOME[record.outcome].tone];
+            const color = TONE_VAR[outcomeMeta(record.outcome).tone];
             return (
               <g key={record.id}>
                 <rect
@@ -106,11 +107,14 @@ export function DayStrip({ iterations, now }: { iterations: IterationRecord[]; n
       </div>
       <p className="truncate text-[11.5px] text-text-3">
         {recent.length === 0 ? (
-          'за сутки тихо'
+          t('ui:day.quiet')
         ) : (
           <>
-            {recent.length} итер. · <span className="text-ok">готово {committed}</span>
-            {rolledBack > 0 ? <span className="text-fail"> · откатов {rolledBack}</span> : null}
+            {t('ui:day.iterations', { count: recent.length })} ·{' '}
+            <span className="text-ok">{t('ui:day.done', { count: committed })}</span>
+            {rolledBack > 0 ? (
+              <span className="text-fail">{t('ui:day.rollbacks', { count: rolledBack })}</span>
+            ) : null}
           </>
         )}
       </p>

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import type { ChatArchiveEntry } from '@shared/chat';
 
 import { errorText } from '../lib/api';
+import { t } from '../lib/i18n';
 import { keys, useAction, useChatArchives } from '../lib/queries';
 
 import { ConfirmDialog } from './confirm';
@@ -42,24 +43,24 @@ export function ChatHistory({ projectId, disabled }: { projectId: string; disabl
   return (
     <>
       <Button variant="ghost" icon={History} disabled={disabled} onClick={() => setOpen(true)}>
-        История
+        {t('ui:chatHistory.title')}
       </Button>
       <Dialog.Root open={open} onOpenChange={setOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40 data-[state=open]:animate-[fade_150ms_ease-out]" />
           <Dialog.Content className="fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100vh-48px)] w-[min(640px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-line bg-raised shadow-pop focus:outline-none">
             <Dialog.Title className="px-6 pt-5 text-[16px] font-semibold">
-              Прежние разговоры
+              {t('ui:chatHistory.heading')}
             </Dialog.Title>
             <Dialog.Description className="px-6 pt-1 text-[12.5px] text-text-3">
-              Вернись к любому: текущий разговор уйдёт в архив и тоже останется здесь.
+              {t('ui:chatHistory.about')}
             </Dialog.Description>
             <div className="flex min-h-0 flex-col gap-1.5 overflow-y-auto px-4 py-4">
-              {archives.isPending ? <p className="px-2 text-text-3">Загрузка…</p> : null}
+              {archives.isPending ? (
+                <p className="px-2 text-text-3">{t('ui:chatHistory.loading')}</p>
+              ) : null}
               {archives.data?.length === 0 ? (
-                <p className="px-2 text-[13px] text-text-3">
-                  Архив пуст: прежний разговор попадает сюда после «Нового разговора».
-                </p>
+                <p className="px-2 text-[13px] text-text-3">{t('ui:chatHistory.empty')}</p>
               ) : null}
               {(archives.data ?? []).map(entry => (
                 <button
@@ -71,7 +72,7 @@ export function ChatHistory({ projectId, disabled }: { projectId: string; disabl
                   <span className="line-clamp-2 text-[13.5px] font-medium">{entry.title}</span>
                   <span className="flex flex-wrap gap-x-3 text-[12px] text-text-3">
                     <span>{entry.lastAt ? new Date(entry.lastAt).toLocaleString('ru') : ''}</span>
-                    <span>{entry.messages} сообщ.</span>
+                    <span>{t('ui:chatHistory.messages', { count: entry.messages })}</span>
                     <ContextLabel entry={entry} />
                   </span>
                 </button>
@@ -89,8 +90,8 @@ export function ChatHistory({ projectId, disabled }: { projectId: string; disabl
           if (!value) setHeavy(null);
         }}
         tone="primary"
-        title="Разговор большой"
-        confirmLabel="Вернуться"
+        title={t('ui:chatHistory.heavyTitle')}
+        confirmLabel={t('ui:chatHistory.heavyConfirm')}
         busy={restore.isPending}
         onConfirm={() => {
           if (heavy) back(heavy);
@@ -98,11 +99,9 @@ export function ChatHistory({ projectId, disabled }: { projectId: string; disabl
         {heavy ? (
           <>
             {heavy.contextTokens === null
-              ? 'Размер контекста этого разговора неизвестен: он может быть очень большим.'
-              : `Контекст этого разговора — ~${thousands(heavy.contextTokens)} тыс. токенов.`}{' '}
-            Первое же сообщение заново загрузит его целиком: кэш прежней сессии к этому времени
-            истёк, поэтому оно обойдётся заметно дороже обычного, а каждое следующее перечитывает
-            тот же объём. Если нужна только суть — дешевле начать новый разговор и пересказать её.
+              ? t('ui:chatHistory.heavyUnknown')
+              : t('ui:chatHistory.heavyKnown', { tokens: thousands(heavy.contextTokens) })}{' '}
+            {t('ui:chatHistory.heavyAbout')}
           </>
         ) : null}
       </ConfirmDialog>
@@ -112,11 +111,12 @@ export function ChatHistory({ projectId, disabled }: { projectId: string; disabl
 
 // Размер неизвестен у разговора без стенограммы сессии: показывается честно, без оценки
 function ContextLabel({ entry }: { entry: ChatArchiveEntry }) {
-  if (entry.contextTokens === null) return <span className="text-warn">контекст неизвестен</span>;
+  if (entry.contextTokens === null)
+    return <span className="text-warn">{t('ui:chatHistory.contextUnknown')}</span>;
   const heavy = entry.contextTokens >= HEAVY_CONTEXT;
   return (
     <span className={heavy ? 'text-warn' : undefined}>
-      контекст ~{thousands(entry.contextTokens)} тыс.
+      {t('ui:chatHistory.context', { tokens: thousands(entry.contextTokens) })}
     </span>
   );
 }

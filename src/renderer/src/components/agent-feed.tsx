@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AgentEvent } from '@shared/loop';
 
 import { time } from '../lib/format';
+import { t } from '../lib/i18n';
 
 import { MarkdownText } from './markdown-text';
 import { ResizeHandle, usePane } from './resizable';
@@ -75,11 +76,11 @@ export function AgentFeed({
         {live && events.length > 0 ? (
           <p className="mt-2 flex items-center gap-2 text-[12px] text-ink">
             <span className="size-1.5 animate-pulse rounded-full bg-ink" aria-hidden />
-            агент работает
+            {t('ui:agentFeed.working')}
           </p>
         ) : null}
       </div>
-      <ResizeHandle pane={pane} axis="y" label="Высота ленты агента" className="mt-1.5" />
+      <ResizeHandle pane={pane} axis="y" label={t('ui:agentFeed.height')} className="mt-1.5" />
     </div>
   );
 }
@@ -131,7 +132,7 @@ function FeedEntry({ event }: { event: AgentEvent }) {
       return (
         <div
           className={`mt-3 border-t pt-2.5 text-[13px] leading-relaxed ${event.isError ? 'border-fail/40 text-fail' : 'border-line'}`}>
-          <p className="mb-1 text-[11.5px] font-medium text-text-3">Итог сессии</p>
+          <p className="mb-1 text-[11.5px] font-medium text-text-3">{t('ui:agentFeed.result')}</p>
           <MarkdownText text={event.text} />
         </div>
       );

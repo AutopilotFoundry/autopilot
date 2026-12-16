@@ -15,9 +15,10 @@ import type {
   TelegramUpdate,
 } from '../../platform/telegram/telegram-client';
 import { DomainError } from '../../shared/domain-error';
+import { t } from '../../shared/i18n';
 
 import type { IncomingFile, Reply, TelegramCommands } from './telegram-commands';
-import { BOT_COMMANDS, isMenuText, MENU_KEYBOARD, WELCOME_TEXT } from './telegram-commands';
+import { botCommands, isMenuText, menuKeyboard, welcomeText } from './telegram-commands';
 
 const IDLE_MS = 5_000;
 const RETRY_MS = 10_000;
@@ -62,11 +63,13 @@ export class TelegramBot {
   // Код привязки для окна настроек; новый код отменяет прежний
   public async createLink(): Promise<TelegramLink> {
     const token = this.settings.telegramToken();
-    if (!token) throw new DomainError('telegram-token-missing', 'Сначала сохрани токен бота');
+    if (!token) throw new DomainError('telegram-token-missing', t('errors:telegramTokenMissing'));
     const { username } = await this.client.me(token).catch((error: unknown) => {
       throw new DomainError(
         'telegram-token-invalid',
-        `Telegram не принял токен: ${error instanceof Error ? error.message : String(error)}`,
+        t('errors:telegramTokenInvalid', {
+          error: error instanceof Error ? error.message : String(error),
+        }),
       );
     });
     const code = Array.from(
@@ -110,12 +113,18 @@ export class TelegramBot {
     }
   }
 
+  // Смена языка: меню команд бота пересобирается на новом языке. Кнопки внизу чата обновятся со следующей
+  // клавиатурой, а до того старые подписи распознаются на любом языке
+  public async refreshLocale(): Promise<void> {
+    if (this.token) await this.client.setCommands(this.token, botCommands());
+  }
+
   // Новый токен: другой бот, своё меню команд и своя очередь обновлений
   private async connect(token: string): Promise<void> {
     this.botName = (await this.client.me(token)).username;
     this.token = token;
     this.offset = 0;
-    await this.client.setCommands(token, BOT_COMMANDS);
+    await this.client.setCommands(token, botCommands());
   }
 
   private async handle(token: string, update: TelegramUpdate, startedAt: number): Promise<void> {
@@ -127,7 +136,7 @@ export class TelegramBot {
       const reply = this.reply(token, chatId, null, null);
       if (chatId !== telegram.chatId || !telegram.control) {
         await reply.open({
-          text: 'Чат не подключён или управление из Telegram выключено в настройках приложения.',
+          text: t('telegram:bot.notLinked'),
         });
         return;
       }
@@ -148,13 +157,13 @@ export class TelegramBot {
         return;
       if (chatId !== telegram.chatId) {
         await reply.open({
-          text: '👋 Это бот Автопилота, но этот чат ещё не подключён.\n\nОткрой приложение → <b>Настройки → Telegram</b> → «Подключить чат» и нажми «Start» в открывшемся окне.',
+          text: t('telegram:bot.foreign'),
         });
         return;
       }
       if (!telegram.control) {
         await reply.open({
-          text: 'Управление из Telegram выключено в настройках приложения. Уведомления продолжают приходить.',
+          text: t('telegram:bot.controlOff'),
         });
         return;
       }
@@ -169,7 +178,7 @@ export class TelegramBot {
       const chatId = String(callback.message.chat.id);
       const reply = this.reply(token, chatId, callback.message.message_id, callback.id);
       if (chatId !== telegram.chatId || !telegram.control) {
-        await reply.toast('Чат не подключён или управление выключено');
+        await reply.toast(t('telegram:bot.notLinkedToast'));
         return;
       }
       await this.commands.callback(callback.data ?? '', reply);
@@ -185,7 +194,9 @@ export class TelegramBot {
       file = await this.downloadFile(token, message);
     } catch (error) {
       await reply.open({
-        text: `📎 Не удалось получить файл: ${escapeHtml(error instanceof Error ? error.message : String(error))}`,
+        text: t('telegram:bot.fileFailed', {
+          error: escapeHtml(error instanceof Error ? error.message : String(error)),
+        }),
       });
       return;
     }
@@ -213,11 +224,9 @@ export class TelegramBot {
       size.width * size.height > best.width * best.height ? size : best,
     );
     const source = photo ?? message.document;
-    if (!source) throw new Error('В сообщении нет файла');
+    if (!source) throw new Error(t('telegram:bot.noFile'));
     if ((source.file_size ?? 0) > DOWNLOAD_LIMIT_BYTES)
-      throw new Error(
-        'файл больше 20 МБ, Telegram не даёт боту его скачать. Приложи его в окне приложения',
-      );
+      throw new Error(t('telegram:bot.fileTooBig'));
     const name = photo
       ? `photo-${message.message_id}.jpg`
       : (message.document?.file_name ?? `file-${message.message_id}`);
@@ -228,13 +237,13 @@ export class TelegramBot {
     const link = this.link;
     if (!link || link.expiresAt < Date.now() || code.trim().toUpperCase() !== link.code) {
       await reply.open({
-        text: 'Код привязки устарел или неверный. Нажми «Подключить чат» в приложении ещё раз.',
+        text: t('telegram:bot.badCode'),
       });
       return true;
     }
     this.link = null;
     await this.settings.setTelegramChat(chatId);
-    await reply.open({ ...MENU_KEYBOARD, text: WELCOME_TEXT });
+    await reply.open({ ...menuKeyboard(), text: welcomeText() });
     return true;
   }
 

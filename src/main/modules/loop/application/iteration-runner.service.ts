@@ -3,10 +3,11 @@ import { join, relative } from 'node:path';
 
 import { ATTACHMENTS_DIR, attachmentsText } from '@shared/loop';
 import type { AgentNote, IterationCommit } from '@shared/loop';
-import { TASK_FOCUS_KINDS, TASK_FOCUS_LABELS, taskAuthor } from '@shared/project-config';
+import { focusPrompt, TASK_FOCUS_KINDS, taskAuthor } from '@shared/project-config';
 
 import type { Notifier } from '../../../platform/desktop/desktop';
 import type { GitClient } from '../../../platform/git/git.client';
+import { t } from '../../../shared/i18n';
 import type { BacklogService, CurrentWork } from '../../backlog';
 import { Iteration } from '../../iteration';
 import type { IterationRepositoryPort } from '../../iteration';
@@ -38,7 +39,7 @@ import {
   gitRulesAddendum,
   memoryArchiveAddendum,
   notesAddendum,
-  PLAN_ONLY_ADDENDUM,
+  planOnlyAddendum,
   protectedPathsAddendum,
   taskSizingAddendum,
   workflowAddendum,
@@ -130,13 +131,23 @@ export class IterationRunner {
       },
       { decisions, analysis },
     );
-    context.run.beginIteration(number, profile.task);
+    context.run.beginIteration(number, profile.task, iteration.snapshot().kind);
     context.beginIterationScope();
     await context.saveIteration(iteration);
     context.publishStatus();
     await context.log(
       'info',
-      `Итерация ${number}: ${profile.mode === 'plan' ? 'планирование' : docs ? `сверка документации (${project.config.docs.files.join(', ')})` : (profile.task ?? '')} · ${profile.model}, ${profile.effort}${profile.chrome ? ', браузер' : ''}`,
+      t(profile.chrome ? 'journal:runner.startBrowser' : 'journal:runner.start', {
+        number,
+        work:
+          profile.mode === 'plan'
+            ? t('journal:runner.planning')
+            : docs
+              ? t('journal:runner.docs', { files: project.config.docs.files.join(', ') })
+              : (profile.task ?? ''),
+        model: profile.model,
+        effort: profile.effort,
+      }),
     );
 
     const stopWatchingDuration = await this.watchDuration(context, number);
@@ -152,12 +163,12 @@ export class IterationRunner {
         consumed = notes.consumed;
         prompt =
           this.deps.prompts.render(template, project) +
-          (requested === 'plan' ? PLAN_ONLY_ADDENDUM : '') +
+          (requested === 'plan' ? planOnlyAddendum() : '') +
           focusAddendum(project.config.focus) +
           taskSizingAddendum(project.config.tagRules) +
           workflowAddendum(project.config.workflow, profile.mode === 'plan') +
           (work && subtask
-            ? `\n\n## Твоя задача\n\n${this.deps.taskView.work(work.item, subtask, false)}`
+            ? t('prompts:taskHeading', { task: this.deps.taskView.work(work.item, subtask, false) })
             : '') +
           `\n\n${this.deps.taskView.commands(subtask ? 'work' : 'plan', taskAuthor(project.config.workflow))}` +
           protectedPathsAddendum(project.config.protectedPaths) +
@@ -199,7 +210,7 @@ export class IterationRunner {
         context.publishStatus();
         await context.log(
           'warn',
-          `Проверка красная, починка ${attempt}: ${firstLine(result.reason)}`,
+          t('journal:runner.fixAttempt', { attempt, reason: firstLine(result.reason) }),
         );
         const fixTemplate = (await this.deps.files.read(project, 'fixPrompt')).content;
         const fixPrompt = `${this.deps.prompts.render(fixTemplate, project)}\n\`\`\`\n${result.reason}\n\`\`\`\n${protectedPathsAddendum(project.config.protectedPaths)}${gitRulesAddendum(project.config.loop, context.run.branch)}`;
@@ -230,7 +241,7 @@ export class IterationRunner {
         project.config.loop,
       );
       await this.settle(context, iteration, decision, result, heads, {
-        task: docs ? 'сверка документации' : profile.task,
+        task: docs ? t('journal:runner.docsTask') : profile.task,
         work: work && subtask ? { item: work.item, subtask } : null,
       });
       await this.watchCost(context, iteration);
@@ -244,7 +255,7 @@ export class IterationRunner {
       if (iteration.isRunning) {
         const reason =
           error instanceof RunAborted
-            ? 'Остановлено немедленно: правки сессии остались в рабочих папках'
+            ? t('journal:runner.abortedNow')
             : error instanceof Error
               ? error.message
               : String(error);
@@ -271,13 +282,18 @@ export class IterationRunner {
     for (const note of report.notes) await context.log('warn', note);
     await this.deps.backlog.revert(context.project.id, iteration.id);
     iteration.finish('interrupted', context.now(), {
-      reason: 'Прервано человеком: правки итерации откатены',
+      reason: t('journal:runner.interruptedReverted'),
       ...(report.failedBranch ? { failedBranch: report.failedBranch } : {}),
     });
     await context.saveIteration(iteration);
     await context.log(
       'warn',
-      `Итерация ${iteration.number} прервана${context.run.stopRequested ? ', цикл останавливается' : ', цикл продолжается'}`,
+      t(
+        context.run.stopRequested
+          ? 'journal:runner.interruptedStopping'
+          : 'journal:runner.interruptedContinuing',
+        { number: iteration.number },
+      ),
     );
   }
 
@@ -300,7 +316,7 @@ export class IterationRunner {
       );
       context.publishNotes();
     }
-    await context.log('info', `Указаний человека передано агенту: ${used.length}`);
+    await context.log('info', t('journal:runner.notesPassed', { count: used.length }));
     const texts = used.map(
       note =>
         note.text +
@@ -335,7 +351,7 @@ export class IterationRunner {
     const project = context.project;
     switch (decision.outcome) {
       case 'rolled-back': {
-        const reason = result.reason ?? 'Проверка красная';
+        const reason = result.reason ?? t('journal:runner.checkFailed');
         context.run.enter('rolling-back');
         context.publishStatus();
         const report = await this.deps.rollback.rollback(
@@ -348,7 +364,12 @@ export class IterationRunner {
         await this.deps.files.append(
           project,
           'failures',
-          `## ${localStamp(new Date())} итерация ${iteration.number} откатена\nЗадача: ${task ?? 'планирование'}\n\`\`\`\n${reason}\n\`\`\`\n`,
+          t('journal:runner.failureEntry', {
+            stamp: localStamp(new Date()),
+            number: iteration.number,
+            task: task ?? t('journal:runner.planning'),
+            reason,
+          }),
         );
         context.publishFiles(['failures']);
         iteration.finish('rolled-back', context.now(), {
@@ -356,11 +377,14 @@ export class IterationRunner {
           ...(report.failedBranch ? { failedBranch: report.failedBranch } : {}),
         });
         await context.saveIteration(iteration);
-        await context.log('error', `Откат: ${firstLine(reason)}`);
+        await context.log('error', t('journal:runner.rolledBack', { reason: firstLine(reason) }));
         if (work) await this.blockIfStuck(context, task, work.item.id);
         if (this.deps.settings.get().notifyOnFailure) {
           this.deps.notifier.notify(
-            `${project.name}: итерация ${iteration.number} откатена`,
+            t('journal:runner.rolledBackTitle', {
+              project: project.name,
+              number: iteration.number,
+            }),
             firstLine(reason),
             () => this.deps.openProject(project.id),
           );
@@ -382,7 +406,10 @@ export class IterationRunner {
         await this.archiveFinished(context);
         iteration.finish('committed', context.now(), { commits });
         await context.saveIteration(iteration);
-        await context.log('info', `Готово, коммиты в: ${repos.map(repo => repo.name).join(', ')}`);
+        await context.log(
+          'info',
+          t('journal:runner.committed', { repos: repos.map(repo => repo.name).join(', ') }),
+        );
         return;
       }
       case 'backlog-updated':
@@ -390,22 +417,22 @@ export class IterationRunner {
         await this.archiveFinished(context);
         iteration.finish('backlog-updated', context.now());
         await context.saveIteration(iteration);
-        await context.log('info', 'Бэклог обновлён');
+        await context.log('info', t('journal:runner.backlogUpdated'));
         return;
       case 'empty':
         if (iteration.snapshot().kind === 'docs') {
           iteration.finish('empty', context.now(), {
-            reason: 'Документация актуальна: правок не понадобилось',
+            reason: t('journal:runner.docsUpToDateReason'),
           });
           await context.saveIteration(iteration);
-          await context.log('info', 'Документация актуальна');
+          await context.log('info', t('journal:runner.docsUpToDate'));
           return;
         }
         iteration.finish('empty', context.now(), {
-          reason: 'Сессия не сделала коммитов и не изменила бэклог',
+          reason: t('journal:runner.emptyReason'),
         });
         await context.saveIteration(iteration);
-        await context.log('warn', 'Итерация без результата');
+        await context.log('warn', t('journal:runner.empty'));
         return;
     }
   }
@@ -425,10 +452,15 @@ export class IterationRunner {
     );
     if (threshold === null) return () => undefined;
     const timer = setTimeout(() => {
-      const text = `Итерация ${number} идёт ${Math.round(threshold / 60_000)} мин — заметно дольше обычного`;
+      const text = t('journal:runner.longIteration', {
+        number,
+        minutes: Math.round(threshold / 60_000),
+      });
       void context.log('warn', text);
-      this.deps.notifier.notify(`${project.name}: долгая итерация`, text, () =>
-        this.deps.openProject(project.id),
+      this.deps.notifier.notify(
+        t('journal:runner.longIterationTitle', { project: project.name }),
+        text,
+        () => this.deps.openProject(project.id),
       );
     }, threshold);
     return () => clearTimeout(timer);
@@ -448,9 +480,9 @@ export class IterationRunner {
         )
       : '';
     const focus = {
-      allowed: project.config.focus.map(kind => TASK_FOCUS_LABELS[kind].prompt),
-      banned: TASK_FOCUS_KINDS.filter(kind => !project.config.focus.includes(kind)).map(
-        kind => TASK_FOCUS_LABELS[kind].prompt,
+      allowed: project.config.focus.map(kind => focusPrompt(kind)),
+      banned: TASK_FOCUS_KINDS.filter(kind => !project.config.focus.includes(kind)).map(kind =>
+        focusPrompt(kind),
       ),
     };
     if (!this.deps.backlogReview.hasRules(settings, focus.banned.length > 0, blocked)) return;
@@ -462,7 +494,9 @@ export class IterationRunner {
       .catch((error: unknown) => {
         void context.log(
           'warn',
-          `Проверка бэклога не удалась: ${error instanceof Error ? error.message : String(error)}`,
+          t('journal:runner.backlogReviewFailed', {
+            error: error instanceof Error ? error.message : String(error),
+          }),
         );
         return null;
       });
@@ -471,34 +505,38 @@ export class IterationRunner {
     await context.saveIteration(iteration);
     const rejected = this.deps.backlogReview.parse(answer.text, tasks);
     if (rejected === null) {
-      await context.log(
-        'warn',
-        'Проверка бэклога вернула неразборчивый ответ: новые задачи оставлены как есть',
-      );
+      await context.log('warn', t('journal:runner.backlogReviewUnreadable'));
       return;
     }
     if (rejected.length === 0) {
-      await context.log('info', `Проверка бэклога: новые задачи (${tasks.length}) приняты`);
+      await context.log('info', t('journal:runner.backlogReviewAccepted', { count: tasks.length }));
       return;
     }
     for (const verdict of rejected)
       await context.log(
         'warn',
-        `Проверка бэклога отклонила «${verdict.task.title}»: ${verdict.reason}`,
+        t('journal:runner.backlogReviewRejected', {
+          title: verdict.task.title,
+          reason: verdict.reason,
+        }),
       );
     if (settings.action === 'block')
       for (const verdict of rejected)
         await this.deps.backlog.finish(
           verdict.task.id,
           'blocked',
-          `отклонено проверкой бэклога: ${verdict.reason}`,
+          t('journal:runner.backlogReviewBlockReason', { reason: verdict.reason }),
           iteration.id,
           context.now(),
         );
-    const what = settings.action === 'block' ? 'заблокированы' : 'оставлены в бэклоге';
     this.deps.notifier.notify(
-      `${project.name}: проверка бэклога`,
-      `Отклонено задач: ${rejected.length}, ${what}`,
+      t('journal:runner.backlogReviewTitle', { project: project.name }),
+      t(
+        settings.action === 'block'
+          ? 'journal:runner.backlogReviewBlocked'
+          : 'journal:runner.backlogReviewKept',
+        { count: rejected.length },
+      ),
       () => this.deps.openProject(project.id),
     );
   }
@@ -510,10 +548,15 @@ export class IterationRunner {
     const costs = recent.map(record => record.costUsd ?? 0);
     if (!this.deps.costs.isExpensive(iteration.costUsd, costs, project.config.loop.costAlertFactor))
       return;
-    const text = `Итерация ${iteration.number} стоила $${iteration.costUsd.toFixed(2)} — заметно дороже обычного`;
+    const text = t('journal:runner.costlyIteration', {
+      number: iteration.number,
+      cost: iteration.costUsd.toFixed(2),
+    });
     await context.log('warn', text);
-    this.deps.notifier.notify(`${project.name}: дорогая итерация`, text, () =>
-      this.deps.openProject(project.id),
+    this.deps.notifier.notify(
+      t('journal:runner.costlyIterationTitle', { project: project.name }),
+      text,
+      () => this.deps.openProject(project.id),
     );
   }
 
@@ -531,11 +574,11 @@ export class IterationRunner {
     await this.deps.backlog.finish(
       itemId,
       'blocked',
-      `заблокировано циклом: ${limit} отката подряд, причины в failures.md`,
+      t('journal:runner.stuckReason', { count: limit }),
       null,
       context.now(),
     );
-    await context.log('warn', `Задача заблокирована после ${limit} откатов подряд: ${task}`);
+    await context.log('warn', t('journal:runner.stuck', { count: limit, task }));
   }
 
   // Агент закоммитил, но не отметил подзадачу: она закрывается, иначе следующая итерация делала бы её заново.
@@ -550,11 +593,11 @@ export class IterationRunner {
     await this.deps.backlog.setSubtaskStatus(
       subtaskId,
       'done',
-      'закоммичено, агент не отметил подзадачу',
+      t('journal:runner.unmarkedReason'),
       iteration.id,
       context.now(),
     );
-    await context.log('warn', `Агент не отметил подзадачу «${subtask.title}»: закрыта циклом`);
+    await context.log('warn', t('journal:runner.unmarked', { title: subtask.title }));
   }
 
   // Причины откатов прошлых задач уходят в архив логов: агент читает только свежие
@@ -576,9 +619,9 @@ export class IterationRunner {
     context: RunContext,
     iteration: Iteration,
   ): Promise<{ decision: null; costUsd: number }> {
-    const cause = context.run.stopReason ?? 'Цикл остановлен во время ожидания лимита';
+    const cause = context.run.stopReason ?? t('journal:runner.limitStopped');
     iteration.finish('interrupted', context.now(), {
-      reason: `${cause}. Незакоммиченные правки оставлены в рабочих папках`,
+      reason: t('journal:runner.limitInterrupted', { cause }),
     });
     await context.saveIteration(iteration);
     return { decision: null, costUsd: iteration.costUsd };

@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { IterationOutcome, IterationRecord } from '@shared/loop';
 
 import { duration, time } from '../lib/format';
-import { iterationTitle, OUTCOME, TONE_VAR } from '../lib/vocabulary';
+import { t } from '../lib/i18n';
+import { iterationTitle, outcomeMeta, TONE_VAR } from '../lib/vocabulary';
 
 const PAD_X = 12;
 
@@ -41,10 +42,10 @@ export function fittingWindow(iterations: IterationRecord[], now: number): numbe
 }
 
 export const CHART_WINDOWS = [
-  { hours: 6, label: '6 ч' },
-  { hours: 12, label: '12 ч' },
-  { hours: 24, label: 'Сутки' },
-  { hours: 72, label: '3 дня' },
+  { hours: 6, key: 'ui:chart.h6' },
+  { hours: 12, key: 'ui:chart.h12' },
+  { hours: 24, key: 'ui:chart.h24' },
+  { hours: 72, key: 'ui:chart.h72' },
 ] as const;
 
 function tickStep(hours: number): number {
@@ -112,7 +113,7 @@ export function StripChart({
         x0,
         x1,
         level: LEVEL[record.outcome] * scale,
-        color: TONE_VAR[OUTCOME[record.outcome].tone],
+        color: TONE_VAR[outcomeMeta(record.outcome).tone],
       });
     }
     return result.sort((a, b) => a.x0 - b.x0);
@@ -135,7 +136,7 @@ export function StripChart({
         width={width}
         height={HEIGHT}
         role="img"
-        aria-label={`Лента итераций за ${hours} ч: ${placed.length}`}
+        aria-label={t('ui:chart.label', { hours, count: placed.length })}
         className="absolute inset-0 block">
         <defs>
           <pattern
@@ -265,8 +266,8 @@ export function StripChart({
             left: Math.min(Math.max((hover.x0 + hover.x1) / 2, 150), width - 150),
           }}>
           <p className="font-semibold">
-            №{hover.record.number} ·{' '}
-            <span style={{ color: hover.color }}>{OUTCOME[hover.record.outcome].label}</span>
+            {t('ui:number', { number: hover.record.number })} ·{' '}
+            <span style={{ color: hover.color }}>{outcomeMeta(hover.record.outcome).label}</span>
           </p>
           <p className="mt-0.5 line-clamp-2 text-text-2">{iterationTitle(hover.record).text}</p>
           <p className="mt-1 font-mono text-[11px] text-text-3">

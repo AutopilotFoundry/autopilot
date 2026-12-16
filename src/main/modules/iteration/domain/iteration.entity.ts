@@ -9,6 +9,7 @@ import type {
 } from '@shared/loop';
 
 import { DomainError } from '../../../shared/domain-error';
+import { t } from '../../../shared/i18n';
 
 // Токены одной сессии агента: итерация складывает их в свой расход
 export type IterationSessionTokens = Omit<IterationUsage, 'sessions'>;
@@ -111,8 +112,7 @@ export class Iteration {
 
   // Ревью можно поставить и пересмотреть в любой момент после итога; цикл его не ждёт
   public review(review: IterationReview): void {
-    if (this.isRunning)
-      throw new DomainError('iteration-running', 'Итерация ещё идёт: ревью — после итога');
+    if (this.isRunning) throw new DomainError('iteration-running', t('errors:iterationRunning'));
     this.state.review = review;
   }
 
@@ -188,6 +188,9 @@ export class Iteration {
 
   private assertRunning(): void {
     if (!this.isRunning)
-      throw new DomainError('iteration-finished', `Итерация ${this.state.number} уже завершена`);
+      throw new DomainError(
+        'iteration-finished',
+        t('errors:iterationFinished', { number: this.state.number }),
+      );
   }
 }

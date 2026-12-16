@@ -9,6 +9,7 @@ import type {
 
 import { DomainError } from '../../../shared/domain-error';
 import type { EventBus } from '../../../shared/event-bus';
+import { t } from '../../../shared/i18n';
 import type { BacklogMarkdownPolicy } from '../domain/backlog-markdown.policy';
 
 import type {
@@ -124,7 +125,7 @@ export class BacklogService {
       null,
       now,
     );
-    if (!item) throw new DomainError('task-not-created', 'Задача не создана');
+    if (!item) throw new DomainError('task-not-created', t('errors:taskNotCreated'));
     this.changed(projectId);
     return item;
   }
@@ -198,8 +199,7 @@ export class BacklogService {
 
   public async move(itemId: string, index: number): Promise<void> {
     const item = await this.require(itemId);
-    if (item.status !== 'open')
-      throw new DomainError('task-closed', 'Переставлять можно только открытые задачи');
+    if (item.status !== 'open') throw new DomainError('task-closed', t('errors:taskReorderClosed'));
     await this.repository.moveItem(item.projectId, itemId, index);
     this.changed(item.projectId);
   }
@@ -270,7 +270,7 @@ export class BacklogService {
   ): Promise<SubtaskRecord[]> {
     const item = await this.require(itemId);
     if (item.status !== 'open')
-      throw new DomainError('task-closed', 'Задача закрыта: подзадачи не добавить');
+      throw new DomainError('task-closed', t('errors:taskClosedSubtasks'));
     const subtasks = await this.repository.insertSubtasks(
       itemId,
       drafts.map(draft => ({ ...draft, origin })),
@@ -344,7 +344,7 @@ export class BacklogService {
 
   public async require(itemId: string): Promise<BacklogItemRecord> {
     const item = await this.repository.get(itemId);
-    if (!item) throw new DomainError('task-missing', 'Задача не найдена');
+    if (!item) throw new DomainError('task-missing', t('errors:taskMissing'));
     return item;
   }
 
@@ -352,7 +352,7 @@ export class BacklogService {
     subtaskId: string,
   ): Promise<{ item: BacklogItemRecord; subtask: SubtaskRecord }> {
     const subtask = await this.repository.getSubtask(subtaskId);
-    if (!subtask) throw new DomainError('task-missing', 'Подзадача не найдена');
+    if (!subtask) throw new DomainError('task-missing', t('errors:subtaskMissing'));
     return { item: await this.require(subtask.itemId), subtask };
   }
 

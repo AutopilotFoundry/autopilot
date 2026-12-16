@@ -6,6 +6,7 @@ import type { BacklogItemRecord } from '@shared/tasks';
 import type { Notifier, PowerSource, SleepGuard } from '../../../platform/desktop/desktop';
 import type { GitClient } from '../../../platform/git/git.client';
 import { DomainError } from '../../../shared/domain-error';
+import { formatDate, t } from '../../../shared/i18n';
 import type { BacklogService } from '../../backlog';
 import type { Project, ProjectService } from '../../project';
 import type { SettingsRepository } from '../../settings';
@@ -107,7 +108,7 @@ export class LoopEngine {
     // Если итерации нет (пауза, ожидание), откатывать нечего и это обычный стоп
     if (mode === 'revert' && this.context.abortIteration()) {
       this.run.enter('stopping');
-      void this.context.log('warn', 'Цикл останавливается, правки текущей итерации откатываются');
+      void this.context.log('warn', t('journal:engine.stoppingRevert'));
     }
     this.context.publishStatus();
     return this.status;
@@ -117,8 +118,8 @@ export class LoopEngine {
   public abortIteration(): LoopStatus {
     if (!this.run.isActive || !this.context) return this.status;
     if (!this.context.abortIteration())
-      throw new DomainError('no-iteration', 'Сейчас итерация не идёт: цикл в паузе или в ожидании');
-    void this.context.log('warn', 'Итерация прерывается по просьбе человека');
+      throw new DomainError('no-iteration', t('errors:noIteration'));
+    void this.context.log('warn', t('journal:engine.iterationInterrupt'));
     return this.status;
   }
 
@@ -126,21 +127,17 @@ export class LoopEngine {
   // с правками итерации или после их отката, заново
   public steer(text: string, mode: SteerMode): LoopStatus {
     if (!this.run.isActive || !this.context)
-      throw new DomainError('loop-stopped', 'Цикл не запущен');
+      throw new DomainError('loop-stopped', t('errors:loopNotRunning'));
     // Починка чинит красную проверку: откатив правки, чинить было бы нечего
     if (mode === 'revert' && this.status.phase !== 'working')
-      throw new DomainError(
-        'steer-revert-phase',
-        'Откатить правки можно, пока агент работает над задачей, а не чинит проверку',
-      );
+      throw new DomainError('steer-revert-phase', t('errors:steerRevertPhase'));
     if (!this.context.steer({ text, mode }))
-      throw new DomainError(
-        'no-session',
-        'Сейчас агент не работает: идёт проверка, пауза или ожидание',
-      );
+      throw new DomainError('no-session', t('errors:noSession'));
     void this.context.log(
       'warn',
-      `Человек поправляет агента${mode === 'revert' ? ' с откатом правок итерации' : ''}: ${text.split('\n')[0] ?? ''}`,
+      t(mode === 'revert' ? 'journal:engine.steerRevert' : 'journal:engine.steer', {
+        text: text.split('\n')[0] ?? '',
+      }),
     );
     return this.status;
   }
@@ -148,9 +145,9 @@ export class LoopEngine {
   // Ревью по кнопке в идущем цикле: встаёт перед следующей итерацией
   public requestReview(scope: ReviewScopeKind): LoopStatus {
     if (!this.run.isActive || !this.context)
-      throw new DomainError('loop-stopped', 'Цикл не запущен');
+      throw new DomainError('loop-stopped', t('errors:loopNotRunning'));
     this.reviewRequested = scope;
-    void this.context.log('info', 'Человек попросил ревью: оно пройдёт перед следующей итерацией');
+    void this.context.log('info', t('journal:engine.reviewRequested'));
     return this.status;
   }
 
@@ -166,24 +163,20 @@ export class LoopEngine {
   }
 
   private async preflight(project: Project, options: StartOptions): Promise<void> {
-    if (this.run.isActive) throw new DomainError('loop-active', 'Цикл уже запущен');
+    if (this.run.isActive) throw new DomainError('loop-active', t('errors:loopAlreadyRunning'));
     for (const repo of project.config.repos) {
       const dir = project.repoDir(repo);
       if (!(await this.deps.git.isRepo(dir)))
-        throw new DomainError('repo-missing', `${repo.name}: ${dir} не git репозиторий`);
+        throw new DomainError('repo-missing', t('errors:repoNotGit', { name: repo.name, dir }));
       if (!options.allowDirty && (await this.deps.git.dirtyFiles(dir)).length > 0) {
-        throw new DomainError('repo-dirty', `В ${repo.name} есть незакоммиченные правки`);
+        throw new DomainError('repo-dirty', t('errors:repoDirty', { repo: repo.name }));
       }
     }
     const schedule = project.config.loop.schedule;
     if (schedule.enabled && schedule.days.length === 0)
-      throw new DomainError('schedule-empty', 'В расписании не выбран ни один день недели');
+      throw new DomainError('schedule-empty', t('errors:scheduleNoWeekday'));
     const foreign = await this.deps.foreignLoops.find(project.rootDir);
-    if (foreign)
-      throw new DomainError(
-        'foreign-loop',
-        `В проекте уже работает другой цикл: ${foreign}. Два цикла помешают друг другу`,
-      );
+    if (foreign) throw new DomainError('foreign-loop', t('errors:foreignLoop', { foreign }));
     // Запасной агент, которого нет на машине, обнаружился бы только ночью на лимите: проверяем всю очередь сразу
     const runners = agentChain(project.config).map(setup => this.deps.agents.runnerFor(setup));
     const versions = await Promise.all(runners.map(runner => runner.version()));
@@ -191,20 +184,22 @@ export class LoopEngine {
     if (missing.length > 0) {
       throw new DomainError(
         'agent-missing',
-        `Не найден ${missing.join(', ')}: проверь путь к CLI в настройках приложения или проекта`,
+        t('errors:agentMissing', { agents: missing.join(', ') }),
       );
     }
   }
 
   private async loop(context: RunContext, options: StartOptions): Promise<void> {
     let message: string | null = null;
+    // Падение цикла пишется в журнал ошибкой, остальные причины остановки — сведением
+    let crashed = false;
     let releaseSleep: (() => void) | null = null;
     try {
       await this.deps.files.ensureLayout(context.project);
       await this.prepareBranch(context, options.resume);
       // Разовое планирование и ревью не продолжаются после падения: в журнал попадают только настоящие запуски
       if (options.once === null) await this.saveJournal(context);
-      await context.log('info', 'Замер планки проверок');
+      await context.log('info', t('journal:engine.measureBaselines'));
       for (const note of await this.deps.verification.measureBaselines(
         context.project,
         context.project.config.repos,
@@ -226,7 +221,7 @@ export class LoopEngine {
           releaseSleep = null;
         }
         if (this.run.consecutiveFails >= settings.maxConsecutiveFails) {
-          message = `${settings.maxConsecutiveFails} неудач подряд, цикл остановлен`;
+          message = t('journal:engine.consecutiveFails', { count: settings.maxConsecutiveFails });
           break;
         }
         const exhausted = this.deps.budget.exhausted(this.run.spent, settings);
@@ -265,7 +260,7 @@ export class LoopEngine {
           options.once === 'plan' ? null : await this.deps.backlog.firstOpen(context.project.id);
         const author = taskAuthor(context.project.config.workflow);
         if (options.once === null && !first && author === 'human') {
-          message = 'Бэклог пуст: новые задачи в этом проекте ставит человек';
+          message = t('journal:engine.backlogEmptyHuman');
           break;
         }
         // Новая задача: продакт-менеджер пишет требования и подзадачи до первой строки кода. Затем круг начинается
@@ -287,7 +282,7 @@ export class LoopEngine {
             this.run.recordIteration(accepted.costUsd, !accepted.decided);
           } else {
             await this.deps.backlog.finish(work.item.id, 'done', null, null, context.now());
-            await context.log('info', `Задача сделана: ${work.item.title}`);
+            await context.log('info', t('journal:engine.taskDone', { title: work.item.title }));
           }
           await this.saveJournal(context);
           continue;
@@ -315,7 +310,10 @@ export class LoopEngine {
         if (options.once === 'plan') break;
         await this.saveJournal(context);
         if (decision && decision.pauseMs > 0 && !this.run.stopRequested) {
-          await context.log('info', `Пауза ${Math.round(decision.pauseMs / 60_000)} мин`);
+          await context.log(
+            'info',
+            t('journal:engine.pause', { minutes: Math.round(decision.pauseMs / 60_000) }),
+          );
           await context.wait(
             decision.outcome === 'empty' ? 'idle-pause' : 'fail-pause',
             decision.pauseMs,
@@ -323,15 +321,20 @@ export class LoopEngine {
         }
       }
     } catch (error) {
+      crashed = !(error instanceof RunAborted);
       message =
         error instanceof RunAborted
-          ? 'Остановлен немедленно'
-          : `Цикл упал: ${error instanceof Error ? error.message : String(error)}`;
+          ? t('journal:engine.stoppedNow')
+          : t('journal:engine.crashed', {
+              error: error instanceof Error ? error.message : String(error),
+            });
     } finally {
       await this.pushBranch(context).catch((error: unknown) =>
         context.log(
           'error',
-          `Ветка не отправлена: ${error instanceof Error ? error.message : String(error)}`,
+          t('journal:engine.pushFailed', {
+            error: error instanceof Error ? error.message : String(error),
+          }),
         ),
       );
       releaseSleep?.();
@@ -340,16 +343,16 @@ export class LoopEngine {
       this.run.end(message);
       this.context = null;
       await context.log(
-        message?.startsWith('Цикл упал') ? 'error' : 'info',
-        `Цикл завершён${message ? `: ${message}` : ''}`,
+        crashed ? 'error' : 'info',
+        message ? t('journal:engine.finishedWith', { message }) : t('journal:engine.finished'),
       );
       context.publishStatus();
       const startedAt = this.run.snapshot().startedAt;
       if (startedAt && options.once === null) this.deps.onRunFinished(this.projectId, startedAt);
       if (this.deps.settings.get().notifyOnStop) {
         this.deps.notifier.notify(
-          `${context.project.name}: цикл остановлен`,
-          message ?? 'Остановлен по запросу',
+          t('journal:engine.stoppedTitle', { project: context.project.name }),
+          message ?? t('journal:engine.stoppedOnRequest'),
           () => this.deps.openProject(this.projectId),
         );
       }
@@ -366,11 +369,12 @@ export class LoopEngine {
       const now = this.deps.clock.now();
       if (!this.deps.schedule.isOpen(settings.schedule, now)) {
         const opening = this.deps.schedule.nextOpening(settings.schedule, now);
-        if (!opening)
-          throw new DomainError('schedule-empty', 'В расписании не выбран ни один день');
+        if (!opening) throw new DomainError('schedule-empty', t('errors:scheduleNoDay'));
         await context.log(
           'info',
-          `Вне рабочего окна, продолжу в ${opening.toLocaleString('ru-RU', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`,
+          t('journal:engine.outsideSchedule', {
+            at: formatDate(opening, { weekday: 'short', hour: '2-digit', minute: '2-digit' }),
+          }),
         );
         await context.wait('waiting-schedule', opening.getTime() - now.getTime());
         continue;
@@ -397,10 +401,7 @@ export class LoopEngine {
         }
       }
       this.run.onBranch(resume.branch);
-      await context.log(
-        'info',
-        `Цикл продолжен после перезапуска приложения, ветка ${resume.branch}`,
-      );
+      await context.log('info', t('journal:engine.resumed', { branch: resume.branch }));
       return;
     }
     if (project.config.loop.branchMode !== 'run') {
@@ -408,7 +409,12 @@ export class LoopEngine {
       const branch = first ? await this.deps.git.currentBranch(first.dir) : null;
       this.run.onBranch(branch);
       this.startBranch = branch;
-      await context.log('info', `Работа в текущих ветках${branch ? ` (${branch})` : ''}`);
+      await context.log(
+        'info',
+        branch
+          ? t('journal:engine.currentBranchesNamed', { branch })
+          : t('journal:engine.currentBranches'),
+      );
       return;
     }
     const branch = await this.freeRunBranch(
@@ -418,7 +424,7 @@ export class LoopEngine {
     for (const { dir } of repos) await this.deps.git.createBranch(dir, branch);
     this.run.onBranch(branch);
     this.startBranch = branch;
-    await context.log('info', `Ветка ${branch} во всех репозиториях`);
+    await context.log('info', t('journal:engine.runBranch', { branch }));
   }
 
   // Имя ветки, которого ещё нет ни в одном репозитории проекта
@@ -465,7 +471,7 @@ export class LoopEngine {
     }
     this.run.onBranch(branch);
     this.taskBranches.add(branch);
-    if (fresh) await context.log('info', `Ветка задачи ${branch}`);
+    if (fresh) await context.log('info', t('journal:engine.taskBranch', { branch }));
     // Коммиты ещё не начатой задачи считаются от начала её ветки: приёмка смотрит только их. У начатой задачи база
     // остаётся прежней (ветки включили посреди задачи)
     const started = item.subtasks.some(subtask => subtask.status !== 'open');
@@ -502,7 +508,7 @@ export class LoopEngine {
       for (const branch of branches) {
         if (!(await this.deps.git.branchExists(dir, branch))) continue;
         await this.deps.git.push(dir, 'origin', branch);
-        await context.log('info', `${repo.name}: ветка ${branch} отправлена в origin`);
+        await context.log('info', t('journal:engine.branchPushed', { repo: repo.name, branch }));
       }
     }
   }

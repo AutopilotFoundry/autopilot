@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import type { AgentEvent, AgentEventKind } from '@shared/loop';
 
+import { t } from '../../../../../shared/i18n';
 import type { AgentLimitSignal, SessionTokens } from '../../../application/ports/agent-runner.port';
 import type { AgentOutputParser } from '../cli-session';
 import { LineBuffer } from '../cli-session';
@@ -133,7 +134,7 @@ export class OpenCodeStreamParser implements AgentOutputParser {
       case 'step_start':
         if (this.sessionId === null) {
           this.sessionId = entry.sessionID;
-          this.publish(draft('system', `Сессия OpenCode начата: ${this.model}`));
+          this.publish(draft('system', t('journal:agent.opencodeStarted', { model: this.model })));
         }
         return;
       case 'step_finish':
@@ -155,7 +156,12 @@ export class OpenCodeStreamParser implements AgentOutputParser {
       }
       case 'retry':
         this.publish(
-          draft('system', `Повтор запроса (${entry.attempt}): ${entry.error.message}`, null, true),
+          draft(
+            'system',
+            t('journal:agent.retry', { attempt: entry.attempt, error: entry.error.message }),
+            null,
+            true,
+          ),
         );
         return;
       case 'error':

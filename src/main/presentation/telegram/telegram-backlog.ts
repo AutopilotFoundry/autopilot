@@ -4,6 +4,7 @@ import type { BacklogItemRecord, TaskStatus } from '@shared/tasks';
 
 import { escapeHtml } from '../../platform/telegram/telegram-client';
 import type { InlineButton, OutgoingMessage } from '../../platform/telegram/telegram-client';
+import { t } from '../../shared/i18n';
 import type { ApiRouter } from '../ipc/api-router';
 
 import { chunk, cut, tasksCount } from './telegram-format';
@@ -17,16 +18,11 @@ interface View {
   page: number;
 }
 
-const FILTERS: { filter: Filter; text: string }[] = [
-  { filter: 'o', text: 'В очереди' },
-  { filter: 'd', text: 'Готово' },
-  { filter: 'b', text: 'Блок' },
-];
-const STATUS_TEXT: Record<TaskStatus, string> = {
-  open: '⏳ в очереди',
-  done: '✅ готова',
-  blocked: '⛔ заблокирована',
-};
+const FILTERS: Filter[] = ['o', 'd', 'b'];
+
+function statusText(status: TaskStatus): string {
+  return t(`telegram:backlog.status.${status}`);
+}
 
 export type TaskOp = 'done' | 'open' | 'block' | 'top' | 'del' | 'delok';
 const TASK_OPS: readonly string[] = [
@@ -64,19 +60,21 @@ export class TelegramBacklog {
     const back = `${view.filter}${page}`;
 
     const lines = [
-      `🗺 <b>${escapeHtml(project.name)}</b> · бэклог`,
-      `<i>${tasksCount(counts.o)} · готово ${counts.d}${counts.b > 0 ? ` · в блоке ${counts.b}` : ''}</i>`,
+      t('telegram:backlog.title', { project: escapeHtml(project.name) }),
+      `<i>${t(counts.b > 0 ? 'telegram:backlog.countsBlocked' : 'telegram:backlog.counts', {
+        tasks: tasksCount(counts.o),
+        done: counts.d,
+        blocked: counts.b,
+      })}</i>`,
       '',
     ];
     if (slice.length === 0)
       lines.push(
-        view.filter === 'o'
-          ? 'Очередь пуста. Добавь задачу кнопкой ниже или запусти планирование.'
-          : 'Здесь пока ничего.',
+        view.filter === 'o' ? t('telegram:backlog.emptyQueue') : t('telegram:backlog.empty'),
       );
     slice.forEach((item, index) => {
       const number = page * PAGE_SIZE + index + 1;
-      const next = view.filter === 'o' && number === 1 ? ' ← <b>в работе</b>' : '';
+      const next = view.filter === 'o' && number === 1 ? t('telegram:backlog.inWork') : '';
       lines.push(
         `<b>${number}.</b> ${escapeHtml(cut(item.title, 110))}${progress(item)}${tagsLine(item)}${next}`,
       );
@@ -104,14 +102,14 @@ export class TelegramBacklog {
       ]);
     }
     buttons.push(
-      FILTERS.map(item => ({
-        text: `${item.filter === view.filter ? '• ' : ''}${item.text} ${counts[item.filter]}`,
-        data: `bl:${project.id}:${item.filter}0`,
+      FILTERS.map(filter => ({
+        text: `${filter === view.filter ? '• ' : ''}${t(`telegram:backlog.filters.${filter}`)} ${counts[filter]}`,
+        data: `bl:${project.id}:${filter}0`,
       })),
     );
     buttons.push([
-      { text: '‹ Проект', data: `card:${project.id}` },
-      { text: '➕ Задача', data: `ba:${project.id}` },
+      { text: t('telegram:buttons.project'), data: `card:${project.id}` },
+      { text: t('telegram:backlog.add'), data: `ba:${project.id}` },
       { text: '🔄', data: `bl:${project.id}:${back}` },
     ]);
     return { text: lines.join('\n'), buttons };
@@ -130,13 +128,13 @@ export class TelegramBacklog {
     const ref = `${project.id}:${index}:${print}:${back}`;
     const open = item.status === 'open';
     const lines = [
-      `🗺 <b>${escapeHtml(project.name)}</b> · ${open ? `задача ${index + 1}` : 'задача'}`,
+      `🗺 <b>${escapeHtml(project.name)}</b> · ${open ? t('telegram:backlog.taskNumber', { number: index + 1 }) : t('telegram:backlog.task')}`,
       '',
       `<b>${escapeHtml(item.title)}</b>`,
     ];
     const meta = [
-      STATUS_TEXT[item.status],
-      ...(open && index === 0 ? ['в работе'] : []),
+      statusText(item.status),
+      ...(open && index === 0 ? [t('telegram:backlog.inWorkPlain')] : []),
       ...item.tags.map(tag => `#${escapeHtml(tag)}`),
     ];
     lines.push(`<i>${meta.join(' · ')}</i>`);
@@ -156,25 +154,25 @@ export class TelegramBacklog {
 
     const buttons: InlineButton[][] = [];
     if (confirmDelete) {
-      lines.push('', 'Удалить задачу из бэклога?');
+      lines.push('', t('telegram:backlog.deleteQuestion'));
       buttons.push([
-        { text: '🗑 Да, удалить', data: `bx:${ref}:delok` },
-        { text: 'Отмена', data: `bt:${ref}` },
+        { text: t('telegram:backlog.deleteYes'), data: `bx:${ref}:delok` },
+        { text: t('telegram:buttons.cancel'), data: `bt:${ref}` },
       ]);
       return { text: lines.join('\n'), buttons };
     }
     if (open) {
       buttons.push([
-        { text: '✅ Готово', data: `bx:${ref}:done` },
-        { text: '⛔ В блок', data: `bx:${ref}:block` },
+        { text: t('telegram:backlog.markDone'), data: `bx:${ref}:done` },
+        { text: t('telegram:backlog.block'), data: `bx:${ref}:block` },
       ]);
-      if (index > 0) buttons.push([{ text: '⬆️ Сделать следующей', data: `bx:${ref}:top` }]);
+      if (index > 0) buttons.push([{ text: t('telegram:backlog.top'), data: `bx:${ref}:top` }]);
     } else {
-      buttons.push([{ text: '↩️ Вернуть в очередь', data: `bx:${ref}:open` }]);
+      buttons.push([{ text: t('telegram:backlog.reopen'), data: `bx:${ref}:open` }]);
     }
     buttons.push([
-      { text: '‹ К списку', data: `bl:${project.id}:${back}` },
-      { text: '🗑 Удалить', data: `bx:${ref}:del` },
+      { text: t('telegram:backlog.toList'), data: `bl:${project.id}:${back}` },
+      { text: t('telegram:backlog.delete'), data: `bx:${ref}:del` },
     ]);
     return { text: lines.join('\n'), buttons };
   }
@@ -193,11 +191,11 @@ export class TelegramBacklog {
     const result = await this.operate(item.id, op);
     if (!result.ok) return this.list(project, back, result.error.message);
     const done: Record<Exclude<TaskOp, 'del'>, string> = {
-      done: `${title}отмечена готовой`,
-      open: `${title}вернулась в очередь`,
-      block: `${title}в блоке: агент её пропустит`,
-      top: `${title}пойдёт следующей`,
-      delok: `${title}удалена`,
+      done: t('telegram:backlog.doneNotice', { title }),
+      open: t('telegram:backlog.openNotice', { title }),
+      block: t('telegram:backlog.blockNotice', { title }),
+      top: t('telegram:backlog.topNotice', { title }),
+      delok: t('telegram:backlog.deleteNotice', { title }),
     };
     return this.list(project, back, done[op]);
   }
@@ -206,7 +204,7 @@ export class TelegramBacklog {
   public async add(project: ProjectSummary, text: string): Promise<OutgoingMessage> {
     const [head = '', ...rest] = text.trim().split('\n');
     const draft = parseBacklog(`- [ ] ${head.trim()}`)[0];
-    if (!draft?.title) return this.list(project, 'o0', 'Пустой заголовок: задача не добавлена');
+    if (!draft?.title) return this.list(project, 'o0', t('telegram:backlog.emptyTitle'));
     const added = await this.router.invoke('backlog.add', {
       projectId: project.id,
       tasks: [{ title: draft.title, body: rest.join('\n').trim(), tags: draft.tags }],
@@ -215,20 +213,20 @@ export class TelegramBacklog {
     if (!added.ok) return this.list(project, 'o0', added.error.message);
     const counts = await this.counts(project);
     const index = typeof counts === 'string' ? -1 : counts.o - 1;
-    if (index < 0) return this.list(project, 'o0', 'Задача добавлена в конец очереди');
+    if (index < 0) return this.list(project, 'o0', t('telegram:backlog.added'));
     const message = await this.task(project, index, fingerprint(draft.title), 'o0');
-    return { ...message, text: `${message.text}\n\n✔︎ Добавлена в конец очереди` };
+    return { ...message, text: `${message.text}${t('telegram:backlog.addedNotice')}` };
   }
 
   public addPrompt(project: ProjectSummary): OutgoingMessage {
     return {
       text: [
-        `➕ <b>${escapeHtml(project.name)}</b> · новая задача`,
+        t('telegram:backlog.newTitle', { project: escapeHtml(project.name) }),
         '',
-        'Напиши её одним сообщением. Первая строка — заголовок, дальше — подробности для агента.',
-        '<i>Теги можно поставить в начале: [shard] [client] Заголовок</i>',
+        t('telegram:backlog.newHint'),
+        t('telegram:backlog.newTags'),
       ].join('\n'),
-      buttons: [[{ text: 'Отмена', data: `bl:${project.id}` }]],
+      buttons: [[{ text: t('telegram:buttons.cancel'), data: `bl:${project.id}` }]],
     };
   }
 
@@ -243,7 +241,7 @@ export class TelegramBacklog {
       case 'block':
         return this.router.invoke('backlog.block', {
           itemId,
-          reason: 'заблокировано человеком из Telegram',
+          reason: t('telegram:backlog.blockedReason'),
         });
       // Готово по кнопке: открытые подзадачи закрываются вместе с задачей
       case 'done':
@@ -299,19 +297,20 @@ export class TelegramBacklog {
     print: string,
     back: string,
   ): Promise<BacklogItemRecord | string> {
-    if (!Number.isInteger(index) || index < 0) return 'Бэклог успел измениться — вот свежий список';
+    if (!Number.isInteger(index) || index < 0) return t('telegram:backlog.changed');
     const found = await this.slice(project, parseView(back).filter, index, 1);
     if (typeof found === 'string') return found;
     const item = found[0];
-    return item && fingerprint(item.title) === print
-      ? item
-      : 'Бэклог успел измениться — вот свежий список';
+    return item && fingerprint(item.title) === print ? item : t('telegram:backlog.changed');
   }
 
   private failure(project: ProjectSummary, message: string): OutgoingMessage {
     return {
-      text: `🗺 <b>${escapeHtml(project.name)}</b>\nНе удалось прочитать бэклог: ${escapeHtml(message)}`,
-      buttons: [[{ text: '‹ Проект', data: `card:${project.id}` }]],
+      text: t('telegram:backlog.readFailed', {
+        project: escapeHtml(project.name),
+        error: escapeHtml(message),
+      }),
+      buttons: [[{ text: t('telegram:buttons.project'), data: `card:${project.id}` }]],
     };
   }
 }

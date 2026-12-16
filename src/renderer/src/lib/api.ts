@@ -1,5 +1,7 @@
 import type { ApiChannel, ApiInput, ApiOutput } from '@shared/api';
 
+import { t } from './i18n';
+
 // Ошибка главного процесса: текст уже написан для человека и показывается как есть
 export class ApiError extends Error {
   public constructor(
@@ -22,5 +24,5 @@ export async function call<C extends ApiChannel>(
 
 export function errorText(error: unknown): string {
   if (error instanceof Error) return error.message;
-  return 'Неизвестная ошибка';
+  return t('ui:unknownError');
 }

@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 
 import type { IterationRecord } from '@shared/loop';
 
+import { t } from '../../../shared/i18n';
+
 // Разбор loop.log старого цикла в историю итераций. Строки журнала несут только время; дата берётся
 // у лога итерации (его время изменения — конец сессии агента), итог — по строкам после начала итерации
 export class LegacyJournalParser {
@@ -15,8 +17,7 @@ export class LegacyJournalParser {
       if (!current) return;
       if (current.outcome === 'running') {
         current.outcome = 'interrupted';
-        current.reason =
-          'Итог в журнале старого цикла не найден: итерация шла во время переноса или скрипт был остановлен';
+        current.reason = t('journal:legacy.noOutcome');
       }
       current.finishedAt = lastTime ? this.after(current.startedAt, lastTime) : current.startedAt;
       records.push(current);
@@ -96,7 +97,7 @@ export class LegacyJournalParser {
         .trim()
         .split(/\s+/)
         .filter(Boolean)
-        .map(repo => ({ repo, sha: '', subject: 'коммиты старого цикла' }));
+        .map(repo => ({ repo, sha: '', subject: t('journal:legacy.commits') }));
     }
     if (text.startsWith('бэклог обновлён')) {
       record.outcome = 'backlog-updated';

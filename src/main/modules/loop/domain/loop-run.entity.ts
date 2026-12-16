@@ -1,6 +1,7 @@
-import type { ActiveTool, LoopPhase, LoopStatus } from '@shared/loop';
+import type { ActiveTool, IterationKind, LoopPhase, LoopStatus } from '@shared/loop';
 
 import { DomainError } from '../../../shared/domain-error';
+import { t } from '../../../shared/i18n';
 
 import type { RunSpending } from './polices/run-budget.policy';
 
@@ -18,6 +19,7 @@ export class LoopRun {
       stopRequested: false,
       iteration: null,
       task: null,
+      kind: null,
       branch: null,
       consecutiveFails: 0,
       resumeAt: null,
@@ -57,7 +59,7 @@ export class LoopRun {
 
   // Продолженный после падения запуск сохраняет время начала и расход: лимиты считаются от настоящего старта
   public begin(at: string, resumed: { startedAt: string; spending: RunSpending } | null): void {
-    if (this.isActive) throw new DomainError('loop-active', 'Цикл уже запущен');
+    if (this.isActive) throw new DomainError('loop-active', t('errors:loopAlreadyRunning'));
     this.spending = resumed ? { ...resumed.spending } : { iterations: 0, costUsd: 0 };
     this.stopCause = null;
     this.status = {
@@ -70,6 +72,7 @@ export class LoopRun {
       message: null,
       iteration: null,
       task: null,
+      kind: null,
     };
   }
 
@@ -82,9 +85,10 @@ export class LoopRun {
     this.status.resumeAt = resumeAt;
   }
 
-  public beginIteration(number: number, task: string | null): void {
+  public beginIteration(number: number, task: string | null, kind: IterationKind): void {
     this.status.iteration = number;
     this.status.task = task;
+    this.status.kind = kind;
     this.enter('working');
   }
 
@@ -119,7 +123,7 @@ export class LoopRun {
 
   public cancelStop(): void {
     if (this.status.phase === 'stopping')
-      throw new DomainError('loop-stopping', 'Цикл уже останавливается');
+      throw new DomainError('loop-stopping', t('errors:loopStopping'));
     this.status.stopRequested = false;
     this.stopCause = null;
   }
@@ -132,6 +136,7 @@ export class LoopRun {
       stopRequested: false,
       resumeAt: null,
       task: null,
+      kind: null,
       message,
       activeTool: null,
     };

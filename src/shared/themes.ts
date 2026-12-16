@@ -1,17 +1,17 @@
-// Темы оформления: id хранится в настройках, CSS переключает токены по data-theme. dark — какими рисовать
-// системные элементы окна (полосы прокрутки, меню); system — следовать системе
+// Темы оформления: id хранится в настройках, CSS переключает токены по data-theme. scheme — какими рисовать
+// системные элементы окна (полосы прокрутки, меню); system — следовать системе. Названия — в словаре settings
 export const THEMES = [
-  { id: 'system', label: 'Как в системе', about: 'Светлая днём, тёмная ночью', scheme: 'system' },
-  { id: 'emerald', label: 'Изумруд', about: 'Графит и изумруд Слизерина', scheme: 'dark' },
-  { id: 'light', label: 'Светлая', about: 'Графит и бумага самописца', scheme: 'light' },
-  { id: 'dark', label: 'Тёмная', about: 'Нейтральный графит', scheme: 'dark' },
-  { id: 'autopilot', label: 'Огонь', about: 'Тёплый графит и пламя', scheme: 'dark' },
-  { id: 'midnight', label: 'Полночь', about: 'Ночное небо и бирюза', scheme: 'dark' },
-  { id: 'amethyst', label: 'Аметист', about: 'Фиолетовые сумерки', scheme: 'dark' },
-  { id: 'terminal', label: 'Терминал', about: 'Чёрный экран и янтарь', scheme: 'dark' },
-  { id: 'parchment', label: 'Пергамент', about: 'Старая бумага и чернила', scheme: 'light' },
-  { id: 'sakura', label: 'Сакура', about: 'Утро и розовый цвет', scheme: 'light' },
-  { id: 'glacier', label: 'Ледник', about: 'Холодный свет и лёд', scheme: 'light' },
+  { id: 'system', scheme: 'system' },
+  { id: 'emerald', scheme: 'dark' },
+  { id: 'light', scheme: 'light' },
+  { id: 'dark', scheme: 'dark' },
+  { id: 'autopilot', scheme: 'dark' },
+  { id: 'midnight', scheme: 'dark' },
+  { id: 'amethyst', scheme: 'dark' },
+  { id: 'terminal', scheme: 'dark' },
+  { id: 'parchment', scheme: 'light' },
+  { id: 'sakura', scheme: 'light' },
+  { id: 'glacier', scheme: 'light' },
 ] as const;
 
 export type ThemeId = (typeof THEMES)[number]['id'];

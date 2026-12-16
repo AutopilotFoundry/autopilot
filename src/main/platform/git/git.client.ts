@@ -2,6 +2,7 @@ import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
 import { DomainError } from '../../shared/domain-error';
+import { t } from '../../shared/i18n';
 import type { ProcessRunner } from '../process/process-runner';
 
 export interface GitCommit {
@@ -34,7 +35,11 @@ export class GitClient {
     if (result.code === 1) return false;
     throw new DomainError(
       'git-failed',
-      `git check-ignore в ${dir}: ${result.output.trim().slice(-500)}`,
+      t('errors:gitFailed', {
+        command: 'check-ignore',
+        dir,
+        output: result.output.trim().slice(-500),
+      }),
     );
   }
 
@@ -311,7 +316,11 @@ export class GitClient {
     if (result.code !== 0) {
       throw new DomainError(
         'git-failed',
-        `git ${args[0] ?? ''} в ${dir}: ${result.output.trim().slice(-500)}`,
+        t('errors:gitFailed', {
+          command: args[0] ?? '',
+          dir,
+          output: result.output.trim().slice(-500),
+        }),
       );
     }
     return result.output;

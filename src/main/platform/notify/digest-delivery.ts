@@ -1,3 +1,5 @@
+import { t } from '../../shared/i18n';
+
 // Доставка ежедневной сводки наружу: Telegram бот и любой вебхук (Slack, Discord, свой сервер — JSON с полем text)
 const TELEGRAM_LIMIT = 4000;
 const TIMEOUT_MS = 15_000;
@@ -32,9 +34,10 @@ export class DigestDelivery {
     if (target.webhookUrl) {
       const response = await this.post(target.webhookUrl, { text, content: text });
       if (response.ok) sent += 1;
-      else errors.push(`вебхук: ${response.status}`);
+      else errors.push(t('errors:digestWebhook', { status: response.status }));
     }
-    if (errors.length > 0) throw new Error(`Сводка не доставлена: ${errors.join(', ')}`);
+    if (errors.length > 0)
+      throw new Error(t('errors:digestNotDelivered', { errors: errors.join(', ') }));
     return sent;
   }
 

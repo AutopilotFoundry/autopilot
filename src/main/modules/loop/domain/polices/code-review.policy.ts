@@ -13,13 +13,13 @@ import type {
 } from '@shared/project-config';
 import type { TaskDraft } from '@shared/tasks';
 
+import { t } from '../../../../shared/i18n';
+
 // Больше коммитов ревьюер за одну сессию не разберёт толком: берутся самые свежие
 const MAX_COMMITS = 60;
-export const SEVERITY_LABELS: Record<ReviewSeverity, string> = {
-  critical: 'критично',
-  major: 'важно',
-  minor: 'мелочь',
-};
+export function severityLabel(severity: ReviewSeverity): string {
+  return t(`review:severity.${severity}`);
+}
 
 const findingSchema = z.object({
   severity: z.enum(REVIEW_SEVERITIES),
@@ -89,38 +89,34 @@ export class CodeReviewPolicy {
   }): string {
     const sections = input.ranges
       .map(range => {
-        if (range.base === null)
-          return `### ${range.name} (${range.dir}) — весь репозиторий\nИзучи архитектуру, ключевые модули и самые рискованные места (данные, безопасность, конкурентность, границы между репозиториями).`;
+        if (range.base === null) return t('review:whole', { name: range.name, dir: range.dir });
         if (range.commits.length === 0)
-          return `### ${range.name} (${range.dir}) — новых коммитов нет ${range.baseLabel}, пропусти`;
+          return t('review:empty', { name: range.name, dir: range.dir, base: range.baseLabel });
         const list = range.commits
           .map(commit => `- ${commit.sha.slice(0, 10)} ${commit.subject}`)
           .join('\n');
-        return `### ${range.name} (${range.dir}) — ${range.commits.length} новых коммитов ${range.baseLabel}${range.truncated ? ` (показаны последние ${MAX_COMMITS}; весь диапазон — \`git log ${range.base.slice(0, 10)}..HEAD\`)` : ''}\n${list}\nОбщий дифф: \`git diff ${range.base.slice(0, 10)}..HEAD\`.`;
+        const from = range.base.slice(0, 10);
+        return t('review:range', {
+          name: range.name,
+          dir: range.dir,
+          count: range.commits.length,
+          base: range.baseLabel,
+          truncated: range.truncated ? t('review:truncated', { max: MAX_COMMITS, from }) : '',
+          list,
+          from,
+        });
       })
       .join('\n\n');
-    return `Ты независимый ревьюер кода проекта «${input.projectName}». Код писал автономный агент без присмотра человека;
-твоя задача — не пропустить в проект плохую работу. Никого не спрашивай.
-
-Что ревьюить:
-${sections}
-${input.focus ? `\n${input.focus}\n` : ''}
-Планка качества проекта:
-${input.goals || 'production-уровень: корректность, безопасность, без костылей'}
-
-Как ревьюить:
-1. Смотри изменения (\`git diff --stat\`, затем дифф по файлам кусками) и окружающий код, чтобы понять контекст.
-   Прочитай CLAUDE.md или AGENTS.md затронутых репозиториев: конвенции проекта — тоже критерий.
-2. Ищи настоящие дефекты: ошибки логики и граничные случаи, гонки, потерю данных, дыры безопасности, сломанные контракты
-   между репозиториями, костыли и заглушки, подавленные ошибки, нарушение архитектуры и конвенций, недоделанные задачи,
-   выданные за сделанные. Стиль и вкусовщину не пиши.
-3. Каждую находку проверь по коду: в отчёт попадает только то, что подтверждено, с файлами и строками.
-   critical — ломает работу, данные или безопасность; major — дефект или явное нарушение планки; minor — мелкое улучшение.
-${input.settings.rules.trim() ? `\nПравила человека для ревью:\n${input.settings.rules.trim()}\n` : ''}
-Код не правь, не коммить, не меняй бэклог и файлы цикла: любая правка будет откатена. Единственное, что ты пишешь, —
-файл ${input.findingsPath} с JSON такого вида (пустой список, если замечаний нет):
-{"findings":[{"severity":"major","title":"Коротко, что не так и где","details":"Почему это дефект и как исправить","files":["repo/path/file.ts:42"]}]}
-`;
+    return t('review:body', {
+      project: input.projectName,
+      sections,
+      focus: input.focus ? `\n${input.focus}\n` : '',
+      goals: input.goals || t('review:defaultGoals'),
+      rules: input.settings.rules.trim()
+        ? t('review:rules', { rules: input.settings.rules.trim() })
+        : '',
+      path: input.findingsPath,
+    });
   }
 
   // null — ревьюер не оставил разборчивого отчёта
@@ -144,17 +140,24 @@ ${input.settings.rules.trim() ? `\nПравила человека для рев
 
   // Задача бэклога, под которой встают находки ревью: метка [review], приёмка ей не нужна
   public item(title: string): TaskDraft {
-    return { title: `Исправления: ${title.toLowerCase()}`, body: '', tags: [REVIEW_TAG] };
+    return {
+      title: t('review:itemTitle', { title: title.toLowerCase() }),
+      body: '',
+      tags: [REVIEW_TAG],
+    };
   }
 
   // Подзадача из находки: важность в названии, подробности и файлы телом
   public subtask(finding: ReviewFinding): TaskDraft {
     const lines = [
       ...(finding.details ? finding.details.split('\n') : []),
-      ...(finding.files.length > 0 ? [`Файлы: ${finding.files.join(', ')}`] : []),
+      ...(finding.files.length > 0 ? [t('review:files', { files: finding.files.join(', ') })] : []),
     ];
     return {
-      title: `Исправь (${SEVERITY_LABELS[finding.severity]}): ${finding.title}`.slice(0, 500),
+      title: t('review:fix', {
+        severity: severityLabel(finding.severity),
+        title: finding.title,
+      }).slice(0, 500),
       body: lines
         .map(line => line.trim())
         .filter(Boolean)

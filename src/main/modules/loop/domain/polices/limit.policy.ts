@@ -1,3 +1,5 @@
+import { t } from '../../../../shared/i18n';
+
 // Лимит подписки обрывает сессию: его узнаём по тексту ответа CLI. Тексты разные у агентов и версий:
 // «You've hit your 5-hour limit · resets 2pm (Europe/Moscow)», «5-hour limit reached ∙ resets 2pm»,
 // «Claude AI usage limit reached|1734000000», «Weekly limit reached», у Codex — «You've hit your usage limit… try again in 1 hour 3 minutes»
@@ -61,7 +63,10 @@ export class LimitPolicy {
   ): LimitHit | null {
     if (agent === null) return null;
     if (exitCode !== null && agent.limitExitCodes.includes(exitCode))
-      return { text: `код выхода ${exitCode}`, resetsAt: this.resetsAt(text, now) };
+      return {
+        text: t('journal:limit.exitCode', { code: exitCode }),
+        resetsAt: this.resetsAt(text, now),
+      };
     if (!agent.limitPattern) return null;
     const match = new RegExp(agent.limitPattern, 'i').exec(text);
     if (!match) return null;
@@ -83,7 +88,9 @@ export class LimitPolicy {
     if (!failed) return null;
     const reason = session.errorText.trim().split('\n').pop()?.slice(0, 200);
     return {
-      text: `агент недоступен: сессия за ${Math.round(elapsedMs / 1000)} с без действий${reason ? `, ${reason}` : ''}`,
+      text: reason
+        ? t('journal:limit.unavailableReason', { seconds: Math.round(elapsedMs / 1000), reason })
+        : t('journal:limit.unavailable', { seconds: Math.round(elapsedMs / 1000) }),
       resetsAt: this.resetsAt(session.errorText, new Date()),
     };
   }
