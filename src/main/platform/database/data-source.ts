@@ -1,6 +1,10 @@
 import { DataSource } from 'typeorm';
 
-import { BacklogItemOrmEntity, SubtaskOrmEntity } from '../../modules/backlog';
+import {
+  BacklogEditOrmEntity,
+  BacklogItemOrmEntity,
+  SubtaskOrmEntity,
+} from '../../modules/backlog';
 import { IterationOrmEntity } from '../../modules/iteration';
 import { LoopRunOrmEntity } from '../../modules/loop';
 import { ProjectOrmEntity } from '../../modules/project';
@@ -16,6 +20,8 @@ import { IterationUsage1734600000000 } from './migrations/1734600000000-iteratio
 import { Backlog1734700000000 } from './migrations/1734700000000-backlog';
 import { BacklogAccepted1734800000000 } from './migrations/1734800000000-backlog-accepted';
 import { IterationWork1734900000000 } from './migrations/1734900000000-iteration-work';
+import { BacklogOrder1735000000000 } from './migrations/1735000000000-backlog-order';
+import { BacklogEdits1735100000000 } from './migrations/1735100000000-backlog-edits';
 
 // Локальная база приложения: реестр проектов, история итераций, журнал запусков и настройки.
 // Схема меняется только миграциями, они применяются при старте
@@ -32,6 +38,7 @@ export async function openDatabase(file: string): Promise<DataSource> {
       ReportSummaryOrmEntity,
       BacklogItemOrmEntity,
       SubtaskOrmEntity,
+      BacklogEditOrmEntity,
     ],
     migrations: [
       InitialSchema1734100000000,
@@ -43,6 +50,8 @@ export async function openDatabase(file: string): Promise<DataSource> {
       Backlog1734700000000,
       BacklogAccepted1734800000000,
       IterationWork1734900000000,
+      BacklogOrder1735000000000,
+      BacklogEdits1735100000000,
     ],
     migrationsTableName: 'migrations',
     synchronize: false,
