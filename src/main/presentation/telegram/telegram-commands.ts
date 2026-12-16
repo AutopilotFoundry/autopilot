@@ -492,17 +492,17 @@ export class TelegramCommands {
         );
       case 'stop':
         return after(
-          await this.router.invoke('loop.stop', { projectId, mode: 'soft' }),
+          await this.router.invoke('loop.stop', { projectId, mode: 'soft', source: 'telegram' }),
           t('telegram:done.stop'),
         );
       case 'now':
         return after(
-          await this.router.invoke('loop.stop', { projectId, mode: 'now' }),
+          await this.router.invoke('loop.stop', { projectId, mode: 'now', source: 'telegram' }),
           t('telegram:done.now'),
         );
       case 'rev':
         return after(
-          await this.router.invoke('loop.stop', { projectId, mode: 'revert' }),
+          await this.router.invoke('loop.stop', { projectId, mode: 'revert', source: 'telegram' }),
           t('telegram:done.revert'),
         );
       case 'keep':

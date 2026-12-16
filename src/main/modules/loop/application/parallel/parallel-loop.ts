@@ -185,8 +185,9 @@ export class ParallelLoop {
     for (const context of this.contexts()) {
       context.skipPause();
       if (mode === 'now') context.abort();
-      if (mode === 'revert' || (mode === 'soft' && context.waitsForLiveApp))
-        context.abortIteration();
+      if (mode === 'revert') context.abortIteration();
+      else if (mode === 'soft' && context.waitsForLiveApp)
+        context.abortIteration(t('journal:aborted.waitingBrowser'));
     }
     this.waker.wake();
   }
