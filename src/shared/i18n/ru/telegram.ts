@@ -14,6 +14,7 @@ export const telegram = {
     'waiting-limit': 'ждёт сброса лимита',
     'waiting-schedule': 'ждёт рабочего окна',
     'waiting-power': 'ждёт зарядки',
+    'waiting-check': 'ждёт твоей проверки',
     stopping: 'останавливается',
   },
   outcome: {
