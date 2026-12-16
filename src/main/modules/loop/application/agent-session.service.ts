@@ -232,6 +232,7 @@ export class AgentSessionService {
             iterationId: iteration.id,
             access: tasks,
             author: taskAuthor(config.workflow),
+            planEdits: config.workflow.planEdits,
             now: () => context.now(),
           })
         : null;
@@ -272,6 +273,7 @@ export class AgentSessionService {
           readOnly: false,
           env: {
             ...this.sessionEnv(config, setup),
+            ...project.env,
             ...(taskToken && this.agentCli
               ? {
                   AUTOPILOT_TASK_TOKEN: taskToken,
