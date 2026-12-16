@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { t } from '../lib/i18n';
+
 const REVEAL_STEP = 50;
 // Следующая порция грузится заранее, пока до конца списка ещё полэкрана: прокрутка не упирается в пустоту
 const PREFETCH_MARGIN = '600px 0px';
@@ -62,14 +64,14 @@ export function LoadMore({
       {loading ? (
         <span className="flex items-center gap-2 text-[12px] text-text-3" role="status">
           <span className="size-1.5 animate-pulse rounded-full bg-ink" aria-hidden />
-          Загружаю…
+          {t('ui:loading')}
         </span>
       ) : (
         <button
           type="button"
           onClick={onMore}
           className="rounded px-2 py-1 text-[12px] text-text-3 transition-colors hover:bg-surface hover:text-text">
-          Показать ещё
+          {t('ui:showMore')}
         </button>
       )}
     </div>

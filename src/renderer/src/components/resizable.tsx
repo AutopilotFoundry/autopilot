@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react';
 
+import { t } from '../lib/i18n';
+
 // Размер панели — удобство одного зрителя: хранится в localStorage окна, без него панели просто берут размер по умолчанию
 const STORAGE_PREFIX = 'autopilot.pane.';
 const KEY_STEP = 16;
@@ -162,7 +164,7 @@ export function ResizeHandle({
       aria-valuemax={pane.options.max}
       aria-valuenow={pane.collapsed ? 0 : pane.size}
       tabIndex={0}
-      title={`${label}: потяни, двойной клик — по умолчанию${pane.options.collapsible ? ', к краю — свернуть' : ''}`}
+      title={t(pane.options.collapsible ? 'ui:resizeCollapsible' : 'ui:resize', { label })}
       data-active={active || undefined}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}

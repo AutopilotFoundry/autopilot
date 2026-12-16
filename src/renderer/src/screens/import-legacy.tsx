@@ -5,11 +5,12 @@ import { useState } from 'react';
 import type { LegacyImportPreview } from '@shared/api';
 import { MODEL_PROFILE_KEYS } from '@shared/project-config';
 
-import { PROFILE_TEXT } from '../components/config-editors';
+import { profileText } from '../components/config-editors';
 import { ScreenHeader } from '../components/shell';
 import { Banner, Button, Field, Input } from '../components/ui';
 import { call, errorText } from '../lib/api';
 import { shortPath } from '../lib/format';
+import { t } from '../lib/i18n';
 import { useAction } from '../lib/queries';
 
 export function ImportLegacyScreen() {
@@ -22,7 +23,7 @@ export function ImportLegacyScreen() {
   const importLegacy = useAction('projects.importLegacy');
 
   const pickSource = async (): Promise<void> => {
-    const folder = await call('app.pickFolder', { title: 'Папка старого цикла (с loop.bash)' });
+    const folder = await call('app.pickFolder', { title: t('legacy:pickSource') });
     if (!folder) return;
     setSourceDir(folder);
     // По умолчанию корень — родитель рабочей папки старого цикла: там лежат все репозитории
@@ -31,7 +32,7 @@ export function ImportLegacyScreen() {
   };
 
   const pickRoot = async (): Promise<void> => {
-    const folder = await call('app.pickFolder', { title: 'Корень проекта' });
+    const folder = await call('app.pickFolder', { title: t('legacy:pickRoot') });
     if (folder) {
       setRootDir(folder);
       setPreview(null);
@@ -53,44 +54,36 @@ export function ImportLegacyScreen() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <ScreenHeader
-        title="Перенести старый цикл"
-        subtitle="Копия настроек, промптов, файлов и истории из папки с loop.bash"
-      />
+      <ScreenHeader title={t('legacy:title')} subtitle={t('legacy:subtitle')} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-[860px] flex-col gap-6 px-8 py-7">
-          <Banner tone="info" title="Старый цикл не трогается">
-            Его папка только читается. Если loop.bash сейчас работает, пусть работает: пульт
-            откажется запускать перенесённый проект, пока старый цикл жив.
+          <Banner tone="info" title={t('legacy:untouched')}>
+            {t('legacy:untouchedAbout')}
           </Banner>
           <div className="grid grid-cols-1 gap-4">
-            <Field
-              label="Папка старого цикла"
-              hint="Та, где лежат loop.bash, prompt.md и backlog.md">
+            <Field label={t('legacy:source')} hint={t('legacy:sourceHint')}>
               <div className="flex gap-2">
                 <Input
                   value={sourceDir}
                   onChange={event => setSourceDir(event.target.value)}
                   className="font-mono text-[13px]"
-                  aria-label="Папка старого цикла"
+                  aria-label={t('legacy:source')}
                 />
                 <Button icon={FolderOpen} onClick={() => void pickSource()}>
-                  Выбрать
+                  {t('legacy:choose')}
                 </Button>
               </div>
             </Field>
-            <Field
-              label="Корень проекта"
-              hint="Папка, внутри которой лежат все репозитории; файлы цикла появятся в ней в .autopilot">
+            <Field label={t('legacy:root')} hint={t('legacy:rootHint')}>
               <div className="flex gap-2">
                 <Input
                   value={rootDir}
                   onChange={event => setRootDir(event.target.value)}
                   className="font-mono text-[13px]"
-                  aria-label="Корень проекта"
+                  aria-label={t('legacy:root')}
                 />
                 <Button icon={FolderOpen} onClick={() => void pickRoot()}>
-                  Выбрать
+                  {t('legacy:choose')}
                 </Button>
               </div>
             </Field>
@@ -99,65 +92,68 @@ export function ImportLegacyScreen() {
               busy={loading}
               disabled={!sourceDir || !rootDir}
               onClick={() => void load()}>
-              Показать, что переедет
+              {t('legacy:preview')}
             </Button>
           </div>
           {previewError ? (
-            <Banner tone="fail" title="Не получилось прочитать старый цикл">
+            <Banner tone="fail" title={t('legacy:readFailed')}>
               {previewError}
             </Banner>
           ) : null}
           {preview ? (
-            <section className="flex flex-col gap-4" aria-label="Что переедет">
+            <section className="flex flex-col gap-4" aria-label={t('legacy:what')}>
               <dl className="grid grid-cols-[180px_minmax(0,1fr)] gap-x-6 gap-y-2.5 rounded-lg border border-line bg-raised p-5 text-[13.5px] shadow-card">
-                <dt className="text-text-3">Корень</dt>
+                <dt className="text-text-3">{t('legacy:rootLabel')}</dt>
                 <dd className="font-mono text-[13px]">{shortPath(preview.rootDir)}</dd>
-                <dt className="text-text-3">Рабочая папка</dt>
+                <dt className="text-text-3">{t('legacy:workDir')}</dt>
                 <dd className="font-mono text-[13px]">{preview.config.workDir}</dd>
-                <dt className="text-text-3">Репозитории</dt>
+                <dt className="text-text-3">{t('legacy:repos')}</dt>
                 <dd className="flex flex-wrap gap-1.5">
                   {preview.config.repos.map(repo => (
                     <span
                       key={repo.name}
                       className="rounded border border-line bg-sunken px-1.5 py-0.5 font-mono text-[12px]">
                       {repo.name}
-                      {repo.kind === 'lib' ? ' · lib' : ''} · {repo.checks.length} пров.
+                      {repo.kind === 'lib' ? ' · lib' : ''} ·{' '}
+                      {t('legacy:checks', { count: repo.checks.length })}
                     </span>
                   ))}
                 </dd>
-                <dt className="text-text-3">Модели</dt>
+                <dt className="text-text-3">{t('legacy:models')}</dt>
                 <dd className="flex flex-col gap-0.5">
                   {MODEL_PROFILE_KEYS.map(key => (
                     <span key={key}>
-                      {PROFILE_TEXT[key].name}:{' '}
+                      {profileText(key).name}:{' '}
                       <span className="font-mono text-[12.5px]">
                         {preview.config.models[key].model}, {preview.config.models[key].effort}
                       </span>
                     </span>
                   ))}
                 </dd>
-                <dt className="text-text-3">Цикл</dt>
+                <dt className="text-text-3">{t('legacy:loop')}</dt>
                 <dd>
-                  таймаут {preview.config.loop.iterationTimeoutMin} мин ·{' '}
-                  {preview.config.loop.maxConsecutiveFails} неудач до стопа ·{' '}
-                  {preview.config.loop.fixAttempts} починки · ветки{' '}
-                  {preview.config.loop.branchPrefix}/…
+                  {t('legacy:loopSummary', {
+                    timeout: preview.config.loop.iterationTimeoutMin,
+                    fails: preview.config.loop.maxConsecutiveFails,
+                    fixes: preview.config.loop.fixAttempts,
+                    prefix: preview.config.loop.branchPrefix,
+                  })}
                 </dd>
-                <dt className="text-text-3">Файлы</dt>
+                <dt className="text-text-3">{t('legacy:files')}</dt>
                 <dd>
                   {Object.entries(preview.files)
                     .filter(([, content]) => content)
                     .map(([key]) => key)
                     .join(', ')}
                 </dd>
-                <dt className="text-text-3">История</dt>
-                <dd>{preview.iterations} итераций из журнала, нумерация продолжится</dd>
+                <dt className="text-text-3">{t('legacy:history')}</dt>
+                <dd>{t('legacy:iterations', { count: preview.iterations })}</dd>
               </dl>
               {preview.warnings.map(warning => (
                 <Banner key={warning} tone="warn" title={warning} />
               ))}
               {importLegacy.error ? (
-                <Banner tone="fail" title="Перенос не удался">
+                <Banner tone="fail" title={t('legacy:failed')}>
                   {errorText(importLegacy.error)}
                 </Banner>
               ) : null}
@@ -177,7 +173,7 @@ export function ImportLegacyScreen() {
                     },
                   )
                 }>
-                Перенести
+                {t('legacy:run')}
               </Button>
             </section>
           ) : null}

@@ -6,7 +6,8 @@ import { useMemo, useState } from 'react';
 import type { ProjectSummary } from '@shared/api';
 
 import { call } from '../lib/api';
-import { PROJECT_SETTINGS_SECTIONS, PROJECT_SETTINGS_TABS } from '../lib/settings-index';
+import { t } from '../lib/i18n';
+import { projectSettingsSections, projectSettingsTabs } from '../lib/settings-index';
 
 interface Command {
   id: string;
@@ -44,51 +45,51 @@ export function CommandPalette({
           ? {
               id: 'start',
               group: current.name,
-              label: 'Запустить цикл',
+              label: t('ui:palette.run'),
               run: () => void call('loop.start', { projectId, allowDirty: false }),
             }
           : {
               id: 'stop',
               group: current.name,
-              label: 'Остановить после итерации',
+              label: t('ui:palette.stop'),
               run: () => void call('loop.stop', { projectId, mode: 'soft' }),
             },
         {
           id: 'report',
           group: current.name,
-          label: 'Отчёт',
+          label: t('ui:palette.report'),
           run: () => void navigate({ to: '/projects/$projectId/report', params: { projectId } }),
         },
         {
           id: 'progress',
           group: current.name,
-          label: 'Ход',
+          label: t('ui:palette.overview'),
           run: () => void navigate({ to: '/projects/$projectId', params: { projectId } }),
         },
         {
           id: 'backlog',
           group: current.name,
-          label: 'Бэклог',
+          label: t('ui:palette.backlog'),
           run: () => void navigate({ to: '/projects/$projectId/backlog', params: { projectId } }),
         },
         {
           id: 'files',
           group: current.name,
-          label: 'Файлы и промпты',
+          label: t('ui:palette.files'),
           run: () => void navigate({ to: '/projects/$projectId/files', params: { projectId } }),
         },
         {
           id: 'project-settings',
           group: current.name,
-          label: 'Настройки проекта',
+          label: t('ui:palette.settings'),
           run: () => void navigate({ to: '/projects/$projectId/settings', params: { projectId } }),
         },
       );
-      for (const section of PROJECT_SETTINGS_SECTIONS) {
-        const tab = PROJECT_SETTINGS_TABS.find(item => item.id === section.tab)?.title ?? '';
+      for (const section of projectSettingsSections()) {
+        const tab = projectSettingsTabs().find(item => item.id === section.tab)?.title ?? '';
         list.push({
           id: `setting-${section.id}`,
-          group: 'Настройки проекта',
+          group: t('ui:palette.settings'),
           label: section.title,
           hint: `${tab} · ${section.about}`,
           keywords: section.keywords,
@@ -104,22 +105,20 @@ export function CommandPalette({
         list.push({
           id: 'plan',
           group: current.name,
-          label: 'Спланировать задачи',
+          label: t('ui:palette.plan'),
           run: () => void call('loop.planOnce', { projectId, allowDirty: false }),
         });
       list.push(
         {
           id: 'review',
           group: current.name,
-          label: stopped
-            ? 'Ревью новых коммитов'
-            : 'Ревью новых коммитов перед следующей итерацией',
+          label: stopped ? t('ui:palette.review') : t('ui:palette.reviewLater'),
           run: () => void call('loop.reviewOnce', { projectId, allowDirty: false, scope: 'new' }),
         },
         {
           id: 'review-project',
           group: current.name,
-          label: stopped ? 'Ревью всего проекта' : 'Ревью всего проекта перед следующей итерацией',
+          label: stopped ? t('ui:palette.reviewProject') : t('ui:palette.reviewProjectLater'),
           run: () =>
             void call('loop.reviewOnce', { projectId, allowDirty: false, scope: 'project' }),
         },
@@ -128,7 +127,7 @@ export function CommandPalette({
     for (const project of projects) {
       list.push({
         id: `open-${project.id}`,
-        group: 'Проекты',
+        group: t('ui:palette.projects'),
         label: project.name,
         hint: project.rootDir,
         run: () => void navigate({ to: '/projects/$projectId', params: { projectId: project.id } }),
@@ -137,26 +136,26 @@ export function CommandPalette({
     list.push(
       {
         id: 'home',
-        group: 'Приложение',
-        label: 'Все проекты',
+        group: t('ui:palette.app'),
+        label: t('ui:palette.home'),
         run: () => void navigate({ to: '/' }),
       },
       {
         id: 'new',
-        group: 'Приложение',
-        label: 'Новый проект',
+        group: t('ui:palette.app'),
+        label: t('ui:palette.new'),
         run: () => void navigate({ to: '/new' }),
       },
       {
         id: 'import',
-        group: 'Приложение',
-        label: 'Перенести старый цикл',
+        group: t('ui:palette.app'),
+        label: t('ui:palette.import'),
         run: () => void navigate({ to: '/import' }),
       },
       {
         id: 'settings',
-        group: 'Приложение',
-        label: 'Настройки приложения',
+        group: t('ui:palette.app'),
+        label: t('ui:palette.appSettings'),
         run: () => void navigate({ to: '/settings' }),
       },
     );
@@ -195,7 +194,7 @@ export function CommandPalette({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/30" />
         <Dialog.Content className="fixed top-[14vh] left-1/2 z-50 w-[min(560px,calc(100vw-32px))] -translate-x-1/2 overflow-hidden rounded-xl border border-line bg-raised shadow-pop focus:outline-none">
-          <Dialog.Title className="sr-only">Команды</Dialog.Title>
+          <Dialog.Title className="sr-only">{t('ui:palette.title')}</Dialog.Title>
           <div className="flex items-center gap-2.5 border-b border-line px-4">
             <Search className="size-4 text-text-3" aria-hidden />
             <input
@@ -217,14 +216,19 @@ export function CommandPalette({
                   execute(shown[selected]);
                 }
               }}
-              placeholder="Проект, экран, действие или настройка"
-              aria-label="Команда"
+              placeholder={t('ui:palette.placeholder')}
+              aria-label={t('ui:palette.input')}
               className="h-12 flex-1 bg-transparent text-[14.5px] placeholder:text-text-3 focus:outline-none"
             />
           </div>
-          <ul className="max-h-[50vh] overflow-y-auto p-1.5" role="listbox" aria-label="Команды">
+          <ul
+            className="max-h-[50vh] overflow-y-auto p-1.5"
+            role="listbox"
+            aria-label={t('ui:palette.title')}>
             {shown.length === 0 ? (
-              <li className="px-3 py-6 text-center text-[13px] text-text-3">Ничего не найдено</li>
+              <li className="px-3 py-6 text-center text-[13px] text-text-3">
+                {t('ui:palette.nothing')}
+              </li>
             ) : null}
             {shown.map((command, index) => (
               <li key={command.id} role="option" aria-selected={index === selected}>

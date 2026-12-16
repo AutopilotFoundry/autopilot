@@ -6,6 +6,7 @@ import type { ClipboardEvent, DragEvent, ReactNode } from 'react';
 import { ATTACHMENT_FILE, attachmentRef, isImageFile, MAX_ATTACHMENT_BYTES } from '@shared/loop';
 
 import { call, errorText } from '../lib/api';
+import { t } from '../lib/i18n';
 
 export interface Attachment {
   file: string;
@@ -23,7 +24,7 @@ export function useAttachments(projectId: string, initial: Attachment[] = []) {
     setError(null);
     for (const file of files) {
       if (file.size > MAX_ATTACHMENT_BYTES) {
-        setError(`${file.name}: больше 25 МБ`);
+        setError(t('ui:attachments.tooBig', { name: file.name }));
         continue;
       }
       setUploading(count => count + 1);
@@ -31,10 +32,10 @@ export function useAttachments(projectId: string, initial: Attachment[] = []) {
         const data = await toBase64(file);
         const saved = await call('attachments.save', {
           projectId,
-          name: file.name || 'вставка.png',
+          name: file.name || t('ui:attachments.pasted'),
           data,
         });
-        setItems(list => [...list, { ...saved, name: file.name || 'вставка.png' }]);
+        setItems(list => [...list, { ...saved, name: file.name || t('ui:attachments.pasted') }]);
       } catch (failure) {
         setError(`${file.name}: ${errorText(failure)}`);
       } finally {
@@ -60,10 +61,10 @@ function toBase64(file: File): Promise<string> {
     const reader = new FileReader();
     reader.onload = () => {
       const result = reader.result;
-      if (typeof result !== 'string') return reject(new Error('Файл не прочитался'));
+      if (typeof result !== 'string') return reject(new Error(t('ui:attachments.unreadable')));
       resolve(result.slice(result.indexOf(',') + 1));
     };
-    reader.onerror = () => reject(reader.error ?? new Error('Файл не прочитался'));
+    reader.onerror = () => reject(reader.error ?? new Error(t('ui:attachments.unreadable')));
     reader.readAsDataURL(file);
   });
 }
@@ -102,7 +103,7 @@ export function AttachDropZone({
       {children}
       {over ? (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-md bg-ink-soft/80 text-[13px] font-medium text-ink">
-          Отпусти, чтобы приложить
+          {t('ui:attachments.drop')}
         </div>
       ) : null}
     </div>
@@ -125,9 +126,9 @@ export function AttachBar({
           type="button"
           onClick={() => input.current?.click()}
           className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[12.5px] text-text-2 transition-colors hover:bg-surface hover:text-text"
-          title="Приложить картинки или файлы. Можно вставить из буфера (⌘V) или перетащить">
+          title={t('ui:attachments.attachHint')}>
           <Paperclip className="size-3.5" aria-hidden />
-          Приложить
+          {t('ui:attachments.attach')}
         </button>
         <input
           ref={input}
@@ -139,7 +140,9 @@ export function AttachBar({
             event.target.value = '';
           }}
         />
-        {attachments.uploading ? <span className="text-[12px] text-text-3">Загружаю…</span> : null}
+        {attachments.uploading ? (
+          <span className="text-[12px] text-text-3">{t('ui:loading')}</span>
+        ) : null}
         {attachments.error ? (
           <span className="text-[12px] text-fail">{attachments.error}</span>
         ) : null}
@@ -207,7 +210,7 @@ export function AttachmentChip({
         <button
           type="button"
           onClick={onRemove}
-          aria-label={`Убрать ${label}`}
+          aria-label={t('ui:attachments.remove', { name: label })}
           className="rounded p-0.5 text-text-3 transition-colors hover:bg-raised hover:text-fail">
           <X className="size-3.5" aria-hidden />
         </button>
@@ -216,7 +219,7 @@ export function AttachmentChip({
         <button
           type="button"
           onClick={() => setOpen(false)}
-          aria-label="Закрыть"
+          aria-label={t('ui:attachments.close')}
           className="fixed inset-0 z-50 flex cursor-zoom-out items-center justify-center bg-black/70 p-8">
           <img
             src={preview.data.dataUrl}

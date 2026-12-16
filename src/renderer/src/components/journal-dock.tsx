@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { LoopLogLine } from '@shared/loop';
 
 import { time } from '../lib/format';
+import { t } from '../lib/i18n';
 import { useLoopLog } from '../lib/queries';
 import { MOD_LABEL } from '../lib/use-shortcuts';
 
@@ -55,10 +56,10 @@ export function JournalDock({ projectId }: { projectId: string }) {
       type="button"
       onClick={toggle}
       aria-expanded={!pane.collapsed}
-      title={`Журнал цикла (${MOD_LABEL}J)`}
+      title={t('ui:journal.title', { shortcut: `${MOD_LABEL}J` })}
       className="flex h-8 w-full shrink-0 items-center gap-2.5 px-4 text-left text-[12px] text-text-3 transition-colors hover:bg-surface hover:text-text-2">
       <ScrollText className="size-3.5 shrink-0" aria-hidden />
-      <span className="shrink-0 font-medium text-text-2">Журнал</span>
+      <span className="shrink-0 font-medium text-text-2">{t('ui:journal.label')}</span>
       {pane.collapsed && last ? (
         <span className={`min-w-0 flex-1 truncate font-mono ${LEVEL_CLASS[last.level]}`}>
           <span className="text-text-3 tabular">{time(last.at)}</span> {last.text}
@@ -80,7 +81,7 @@ export function JournalDock({ projectId }: { projectId: string }) {
     <div
       className="flex shrink-0 flex-col border-t border-line bg-housing"
       style={{ height: pane.size }}>
-      <ResizeHandle pane={pane} axis="y" grow={-1} label="Высота журнала" />
+      <ResizeHandle pane={pane} axis="y" grow={-1} label={t('ui:journal.height')} />
       {bar}
       <ol
         ref={box}
@@ -90,7 +91,7 @@ export function JournalDock({ projectId }: { projectId: string }) {
         }}
         className="min-h-0 flex-1 overflow-y-auto px-4 pb-2 font-mono text-[12px] leading-[1.7]"
         aria-live="polite">
-        {lines.length === 0 ? <li className="text-text-3">Записей пока нет</li> : null}
+        {lines.length === 0 ? <li className="text-text-3">{t('ui:journal.empty')}</li> : null}
         {lines.map((line, index) => (
           <li key={`${line.at}-${index}`} className="flex gap-3">
             <span className="shrink-0 text-text-3 tabular">{time(line.at)}</span>

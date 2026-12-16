@@ -10,14 +10,15 @@ import { MarkdownText } from '../components/markdown-text';
 import { OutcomeMark } from '../components/marks';
 import { Banner, Button, Readout, Readouts, SectionTitle } from '../components/ui';
 import { call, errorText } from '../lib/api';
-import { dateTime, duration, plural, usd } from '../lib/format';
+import { dateTime, duration, usd } from '../lib/format';
+import { t } from '../lib/i18n';
 import { keys, useProject } from '../lib/queries';
 
-const RANGES: { range: ReportRange; label: string }[] = [
-  { range: 'since-last', label: 'С прошлого отчёта' },
-  { range: 'last-run', label: 'Последний запуск' },
-  { range: '24h', label: 'Сутки' },
-  { range: '7d', label: 'Неделя' },
+const RANGES: { range: ReportRange }[] = [
+  { range: 'since-last' },
+  { range: 'last-run' },
+  { range: '24h' },
+  { range: '7d' },
 ];
 
 export function ReportScreen() {
@@ -47,7 +48,7 @@ export function ReportScreen() {
         <div
           className="flex rounded-md border border-line bg-raised p-0.5"
           role="group"
-          aria-label="Период отчёта">
+          aria-label={t('stats:rangeLabel')}>
           {RANGES.map(option => (
             <button
               key={option.range}
@@ -55,7 +56,7 @@ export function ReportScreen() {
               aria-pressed={range === option.range}
               onClick={() => void navigate({ search: { range: option.range }, replace: true })}
               className="rounded px-3 py-1.5 text-[13px] text-text-2 transition-colors hover:text-text aria-pressed:bg-sunken aria-pressed:font-medium aria-pressed:text-text">
-              {option.label}
+              {t(`stats:range.${option.range}`)}
             </button>
           ))}
         </div>
@@ -65,8 +66,8 @@ export function ReportScreen() {
               icon={Check}
               busy={markSeen.isPending}
               onClick={() => markSeen.mutate(report.data.to)}
-              title="Следующий отчёт «с прошлого» начнётся с этого момента">
-              Прочитано
+              title={t('stats:readTitle')}>
+              {t('stats:read')}
             </Button>
           ) : null}
           <Button
@@ -75,22 +76,20 @@ export function ReportScreen() {
             disabled={!report.data || report.data.iterations === 0 || report.data.summary !== null}
             onClick={() => summarize.mutate()}
             title={
-              summaryModel
-                ? `Модель ${summaryModel.model}: получит короткую выжимку, не логи. Повторный пересказ того же периода бесплатен`
-                : undefined
+              summaryModel ? t('stats:summaryTitle', { model: summaryModel.model }) : undefined
             }>
-            {report.data?.summary ? 'Пересказ готов' : 'Пересказать'}
+            {report.data?.summary ? t('stats:summaryReady') : t('stats:summarize')}
           </Button>
         </div>
       </div>
 
       {report.isError ? (
-        <Banner tone="fail" title="Отчёт не собрался">
+        <Banner tone="fail" title={t('stats:buildFailed')}>
           {errorText(report.error)}
         </Banner>
       ) : null}
       {summarize.isError ? (
-        <Banner tone="fail" title="Пересказ не получился">
+        <Banner tone="fail" title={t('stats:summaryFailed')}>
           {errorText(summarize.error)}
         </Banner>
       ) : null}
@@ -110,9 +109,9 @@ function ReportBody({ report }: { report: ProjectReport }) {
   if (report.iterations === 0) {
     return (
       <div className="rounded-lg border border-dashed border-line px-6 py-10 text-center">
-        <p className="text-[15px] font-medium">За период итераций не было</p>
+        <p className="text-[15px] font-medium">{t('stats:empty')}</p>
         <p className="mt-1 text-[13px] text-text-2">
-          {dateTime(report.from)} — {dateTime(report.to)}. Выбери период шире или запусти цикл.
+          {t('stats:emptyHint', { from: dateTime(report.from), to: dateTime(report.to) })}
         </p>
       </div>
     );
@@ -124,26 +123,28 @@ function ReportBody({ report }: { report: ProjectReport }) {
       </p>
       <Readouts>
         <Readout
-          label={plural(report.iterations, 'итерация', 'итерации', 'итераций')}
+          label={t('stats:iterations', { count: report.iterations })}
           value={String(report.iterations)}
         />
         <Readout
-          label="готово"
+          label={t('stats:done')}
           value={String(report.outcomes.committed)}
           mark={<OutcomeMark outcome="committed" size={10} />}
         />
         <Readout
-          label={plural(report.outcomes['rolled-back'], 'откат', 'отката', 'откатов')}
+          label={t('stats:rollbacks', { count: report.outcomes['rolled-back'] })}
           value={String(report.outcomes['rolled-back'])}
           mark={<OutcomeMark outcome="rolled-back" size={10} />}
         />
         <Readout
-          label="план"
+          label={t('stats:plan')}
           value={String(report.outcomes['backlog-updated'])}
           mark={<OutcomeMark outcome="backlog-updated" size={10} />}
         />
-        <Readout label="в работе" value={duration(report.workMs)} />
-        {report.costUsd > 0 ? <Readout label="расход" value={usd(report.costUsd)} /> : null}
+        <Readout label={t('stats:working')} value={duration(report.workMs)} />
+        {report.costUsd > 0 ? (
+          <Readout label={t('stats:spent')} value={usd(report.costUsd)} />
+        ) : null}
       </Readouts>
 
       {report.summary ? (
@@ -151,7 +152,7 @@ function ReportBody({ report }: { report: ProjectReport }) {
           <div className="mb-2 flex items-center gap-2 text-[12px] text-text-3">
             <Sparkles className="size-3.5 text-ink" aria-hidden />
             <h2 id="summary-title" className="font-medium text-ink">
-              Пересказ
+              {t('stats:summary')}
             </h2>
             <span>
               · {report.summary.model} · {dateTime(report.summary.createdAt)}
@@ -169,10 +170,10 @@ function ReportBody({ report }: { report: ProjectReport }) {
         <div className="flex min-w-0 flex-col gap-8">
           <section aria-labelledby="done-title">
             <SectionTitle>
-              <span id="done-title">Сделано</span>
+              <span id="done-title">{t('stats:doneTitle')}</span>
             </SectionTitle>
             {report.doneTasks.length === 0 ? (
-              <p className="text-[13px] text-text-3">Задач с коммитами нет</p>
+              <p className="text-[13px] text-text-3">{t('stats:noDone')}</p>
             ) : (
               <Collapsible
                 items={report.doneTasks}
@@ -183,14 +184,14 @@ function ReportBody({ report }: { report: ProjectReport }) {
           </section>
           <section aria-labelledby="commits-title">
             <SectionTitle>
-              <span id="commits-title">Коммиты</span>
+              <span id="commits-title">{t('stats:commits')}</span>
             </SectionTitle>
             <div className="flex flex-col gap-3">
               {report.commits.map(group => (
                 <CommitGroup key={group.repo} repo={group.repo} subjects={group.subjects} />
               ))}
               {report.commits.length === 0 ? (
-                <p className="text-[13px] text-text-3">Коммитов нет</p>
+                <p className="text-[13px] text-text-3">{t('stats:noCommits')}</p>
               ) : null}
             </div>
           </section>
@@ -199,14 +200,16 @@ function ReportBody({ report }: { report: ProjectReport }) {
           {report.rollbacks.length > 0 ? (
             <section aria-labelledby="rollbacks-title">
               <SectionTitle>
-                <span id="rollbacks-title">Откаты</span>
+                <span id="rollbacks-title">{t('stats:rollbacksTitle')}</span>
               </SectionTitle>
               <ul className="flex flex-col gap-2">
                 {report.rollbacks.map(rollback => (
                   <li key={rollback.number} className="rounded-lg bg-fail-soft/70 px-4 py-3">
                     <p className="text-[13px] font-medium">
-                      <span className="font-mono text-text-3">№{rollback.number}</span>{' '}
-                      {rollback.task ?? 'задача не записана'}
+                      <span className="font-mono text-text-3">
+                        {t('ui:number', { number: rollback.number })}
+                      </span>{' '}
+                      {rollback.task ?? t('stats:noTask')}
                     </p>
                     <pre className="mt-1 font-mono text-[12px] leading-relaxed whitespace-pre-wrap text-text-2">
                       {rollback.reason}
@@ -219,7 +222,7 @@ function ReportBody({ report }: { report: ProjectReport }) {
           {report.branches.length > 0 ? (
             <section aria-labelledby="branches-title">
               <SectionTitle>
-                <span id="branches-title">Ветки на проверку</span>
+                <span id="branches-title">{t('stats:branches')}</span>
               </SectionTitle>
               <Collapsible
                 items={[...report.branches].reverse()}
@@ -231,7 +234,7 @@ function ReportBody({ report }: { report: ProjectReport }) {
           {blockedTasks.length > 0 ? (
             <section aria-labelledby="blocked-title">
               <SectionTitle>
-                <span id="blocked-title">Заблокировано</span>
+                <span id="blocked-title">{t('stats:blocked')}</span>
               </SectionTitle>
               <Collapsible
                 items={blockedTasks}
@@ -242,15 +245,17 @@ function ReportBody({ report }: { report: ProjectReport }) {
               />
             </section>
           ) : null}
-          <MemorySection id="decisions" title="Решения агента" text={report.decisions} />
-          <MemorySection id="analysis" title="Разборы" text={report.analysis} />
+          <MemorySection id="decisions" title={t('stats:decisions')} text={report.decisions} />
+          <MemorySection id="analysis" title={t('stats:analysis')} text={report.analysis} />
           <section aria-labelledby="next-title">
             <SectionTitle>
-              <span id="next-title">Дальше</span>
+              <span id="next-title">{t('stats:next')}</span>
             </SectionTitle>
             <p className="text-[13.5px] leading-relaxed">
-              {report.nextTask ?? 'Бэклог пуст: следующий запуск начнётся с планирования'}
-              <span className="text-text-3"> · открытых задач {report.openTasks}</span>
+              {report.nextTask ?? t('stats:nextEmpty')}
+              <span className="text-text-3">
+                {t('stats:openTasks', { count: report.openTasks })}
+              </span>
             </p>
           </section>
         </div>
@@ -316,7 +321,7 @@ function Collapsible<T>({
           type="button"
           onClick={() => setOpen(!open)}
           className="mt-2 self-start text-[12.5px] text-ink hover:underline">
-          {open ? 'Свернуть' : `Ещё ${items.length - limit}`}
+          {open ? t('stats:collapse') : t('stats:more', { count: items.length - limit })}
         </button>
       ) : null}
     </>
@@ -349,7 +354,7 @@ function CommitGroup({ repo, subjects }: { repo: string; subjects: string[] }) {
           type="button"
           onClick={() => setOpen(true)}
           className="mt-1 text-[12.5px] text-ink hover:underline">
-          Ещё {subjects.length - 8}
+          {t('stats:more', { count: subjects.length - 8 })}
         </button>
       ) : null}
     </div>
@@ -364,7 +369,7 @@ function BranchRow({ branch }: { branch: string }) {
       <span className={branch.includes('-failed-') ? 'text-fail' : ''}>{branch}</span>
       <button
         type="button"
-        aria-label={`Скопировать ${branch}`}
+        aria-label={t('stats:copy', { branch })}
         onClick={() => {
           void navigator.clipboard.writeText(branch).then(() => {
             setCopied(true);

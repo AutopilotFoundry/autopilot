@@ -14,6 +14,7 @@ import {
 import { useState } from 'react';
 
 import type { ProjectDetails } from '@shared/api';
+import { kindLabel } from '@shared/iteration-labels';
 import type { LoopStatus, SteerMode } from '@shared/loop';
 import { reviewerQueue, taskAuthor } from '@shared/project-config';
 import type { ReviewScopeKind } from '@shared/project-config';
@@ -26,18 +27,19 @@ import { OutcomeMark, PhaseDot } from '../components/marks';
 import { Banner, Button, IconButton, Textarea } from '../components/ui';
 import { ApiError, call, errorText } from '../lib/api';
 import { duration, shortPath, time } from '../lib/format';
+import { t } from '../lib/i18n';
 import { keys, useAction, useProject, useWorkingTree } from '../lib/queries';
 import { useNow } from '../lib/use-now';
-import { isBusy, OUTCOME, PHASE, TONE_TEXT } from '../lib/vocabulary';
+import { isBusy, outcomeMeta, phaseMeta, TONE_TEXT } from '../lib/vocabulary';
 
 const TABS = [
-  { to: '/projects/$projectId', label: 'Ход', exact: true },
-  { to: '/projects/$projectId/report', label: 'Отчёт', exact: false },
-  { to: '/projects/$projectId/analytics', label: 'Аналитика', exact: false },
-  { to: '/projects/$projectId/backlog', label: 'Бэклог', exact: false },
-  { to: '/projects/$projectId/chat', label: 'Обсуждение', exact: false },
-  { to: '/projects/$projectId/files', label: 'Файлы и промпты', exact: false },
-  { to: '/projects/$projectId/settings', label: 'Настройки', exact: false },
+  { to: '/projects/$projectId', key: 'overview', exact: true },
+  { to: '/projects/$projectId/report', key: 'report', exact: false },
+  { to: '/projects/$projectId/analytics', key: 'analytics', exact: false },
+  { to: '/projects/$projectId/backlog', key: 'backlog', exact: false },
+  { to: '/projects/$projectId/chat', key: 'chat', exact: false },
+  { to: '/projects/$projectId/files', key: 'files', exact: false },
+  { to: '/projects/$projectId/settings', key: 'settings', exact: false },
 ] as const;
 
 export function ProjectLayout() {
@@ -48,7 +50,7 @@ export function ProjectLayout() {
   if (project.isError) {
     return (
       <div className="p-8">
-        <Banner tone="fail" title="Проект не открылся">
+        <Banner tone="fail" title={t('layout:notOpened')}>
           {errorText(project.error)}
         </Banner>
       </div>
@@ -78,7 +80,7 @@ export function ProjectLayout() {
           />
         </div>
         <Instrument details={details} />
-        <nav className="no-drag -mb-px flex gap-1" aria-label="Разделы проекта">
+        <nav className="no-drag -mb-px flex gap-1" aria-label={t('layout:sections')}>
           {TABS.map(tab => (
             <Link
               key={tab.to}
@@ -86,15 +88,15 @@ export function ProjectLayout() {
               params={{ projectId }}
               activeOptions={{ exact: tab.exact, includeSearch: false }}
               className="border-b-2 border-transparent px-3 pt-1 pb-2.5 text-[13.5px] font-medium text-text-3 transition-colors hover:text-text data-[status=active]:border-ink data-[status=active]:text-text">
-              {tab.label}
+              {t(`layout:tabs.${tab.key}`)}
             </Link>
           ))}
         </nav>
       </header>
       {details.configError ? (
         <div className="px-8 pt-5">
-          <Banner tone="fail" title="Конфигурация проекта не читается">
-            {details.configError}. Исправь .autopilot/config.json или пересохрани настройки.
+          <Banner tone="fail" title={t('layout:configBroken')}>
+            {t('layout:configFix', { error: details.configError })}
           </Banner>
         </div>
       ) : null}
@@ -111,12 +113,12 @@ function Instrument({ details }: { details: ProjectDetails }) {
   const now = useNow(1000);
   const { status, lastIteration: last } = details;
   const maxFails = details.config?.loop.maxConsecutiveFails ?? null;
-  const meta = PHASE[status.phase];
+  const meta = phaseMeta(status.phase);
   const resumeIn = status.resumeAt ? new Date(status.resumeAt).getTime() - now : null;
   const stopped = status.phase === 'stopped';
   const task = stopped
     ? details.nextTask
-    : (status.task ?? (isBusy(status.phase) ? 'Планирование задач' : null));
+    : (status.task ?? (isBusy(status.phase) ? t('layout:planning') : null));
   return (
     <div className="no-drag mt-4 mb-3 flex min-h-[42px] items-center gap-5 border-y border-line py-2 text-[13px]">
       <div className="flex w-[168px] shrink-0 items-center gap-2.5">
@@ -126,8 +128,8 @@ function Instrument({ details }: { details: ProjectDetails }) {
       {stopped && last ? (
         <span className="flex shrink-0 items-center gap-2 border-l border-line pl-5 text-text-2">
           <OutcomeMark outcome={last.outcome} size={10} />
-          <span className="font-mono tabular">№{last.number}</span>
-          <span>{OUTCOME[last.outcome].label}</span>
+          <span className="font-mono tabular">{t('ui:number', { number: last.number })}</span>
+          <span>{outcomeMeta(last.outcome).label}</span>
           <span className="font-mono text-text-3 tabular">
             {time(last.finishedAt ?? last.startedAt)}
           </span>
@@ -135,18 +137,21 @@ function Instrument({ details }: { details: ProjectDetails }) {
       ) : null}
       {!stopped && status.iteration ? (
         <span className="shrink-0 border-l border-line pl-5 font-mono text-text-2 tabular">
-          №{status.iteration}
+          {t('ui:number', { number: status.iteration })}
         </span>
       ) : null}
       <p className="min-w-0 flex-1 truncate border-l border-line pl-5" title={task ?? undefined}>
         {task ? (
           <>
-            {stopped ? <span className="text-text-3">следующая: </span> : null}
+            {stopped ? <span className="text-text-3">{t('layout:next')}</span> : null}
+            {!stopped && status.kind ? (
+              <span className="text-text-3">{kindLabel(status.kind)} · </span>
+            ) : null}
             {task}
           </>
         ) : (
           <span className="text-text-3">
-            {stopped ? (status.message ?? 'бэклог пуст — цикл начнёт с планирования') : ''}
+            {stopped ? (status.message ?? t('layout:emptyBacklog')) : ''}
           </span>
         )}
       </p>
@@ -178,17 +183,17 @@ function Instrument({ details }: { details: ProjectDetails }) {
       {!stopped ? (
         <dl className="flex shrink-0 items-center gap-4 text-[12px] text-text-3">
           {status.stopRequested ? (
-            <dd className="font-medium text-warn">остановится после итерации</dd>
+            <dd className="font-medium text-warn">{t('layout:stopping')}</dd>
           ) : null}
           {resumeIn !== null && resumeIn > 0 ? (
             <div className="flex gap-1">
-              <dt>продолжит через</dt>
+              <dt>{t('layout:resumeIn')}</dt>
               <dd className="font-mono text-text-2 tabular">{duration(resumeIn)}</dd>
             </div>
           ) : null}
           {status.consecutiveFails > 0 && maxFails !== null ? (
             <div className="flex gap-1">
-              <dt>неудач подряд</dt>
+              <dt>{t('layout:fails')}</dt>
               <dd className="font-mono text-warn tabular">
                 {status.consecutiveFails}/{maxFails}
               </dd>
@@ -209,19 +214,7 @@ function Instrument({ details }: { details: ProjectDetails }) {
 }
 
 // Что сделает решающая кнопка: по настройкам проекта, чтобы человек видел последствия до нажатия
-const REVIEW_SCOPE_OPTIONS: { scope: ReviewScopeKind; title: string; about: string }[] = [
-  {
-    scope: 'new',
-    title: 'Новые коммиты',
-    about:
-      'Всё, чего ещё не видел ревьюер: после прошлого ревью, а в первый раз — от ответвления от main (в самой main — весь репозиторий)',
-  },
-  {
-    scope: 'project',
-    title: 'Весь проект',
-    about: 'Аудит целиком: архитектура, ключевые модули и рискованные места. Дольше и дороже',
-  },
-];
+const REVIEW_SCOPE_OPTIONS: ReviewScopeKind[] = ['new', 'project'];
 
 function ActionDescription({
   kind,
@@ -242,10 +235,12 @@ function ActionDescription({
       <div className="flex flex-col gap-2">
         <p>
           {status.iteration !== null
-            ? `Итерация №${status.iteration}${status.task ? ` «${status.task}»` : ''} доработает до конца и пройдёт проверки, затем цикл остановится.`
-            : 'Цикл остановится, не начиная следующую итерацию.'}
+            ? status.task
+              ? t('layout:stopIterationTask', { number: status.iteration, task: status.task })
+              : t('layout:stopIteration', { number: status.iteration })
+            : t('layout:stopNow')}
         </p>
-        <p className="text-text-3">Передумаешь — нажми «Не останавливать», пока итерация идёт.</p>
+        <p className="text-text-3">{t('layout:stopUndo')}</p>
       </div>
     );
   }
@@ -254,41 +249,49 @@ function ActionDescription({
     const first = queue[0];
     return (
       <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-2" role="radiogroup" aria-label="Что ревьюить">
+        <div className="flex flex-col gap-2" role="radiogroup" aria-label={t('layout:reviewWhat')}>
           {REVIEW_SCOPE_OPTIONS.map(option => (
             <label
-              key={option.scope}
+              key={option}
               className="flex cursor-pointer gap-2.5 rounded-lg border border-line p-3 has-checked:border-ink has-checked:bg-ink-soft">
               <input
                 type="radio"
                 name="review-scope"
                 className="mt-1"
-                checked={reviewScope === option.scope}
-                onChange={() => onReviewScope(option.scope)}
+                checked={reviewScope === option}
+                onChange={() => onReviewScope(option)}
               />
               <span className="flex flex-col gap-0.5">
-                <span className="font-medium text-text">{option.title}</span>
-                <span className="text-[12.5px] text-text-3">{option.about}</span>
+                <span className="font-medium text-text">
+                  {t(`layout:reviewScope.${option}.title`)}
+                </span>
+                <span className="text-[12.5px] text-text-3">
+                  {t(`layout:reviewScope.${option}.about`)}
+                </span>
               </span>
             </label>
           ))}
         </div>
         <p>
-          {status.phase === 'stopped'
-            ? 'Пройдёт одна итерация ревью, затем цикл остановится.'
-            : 'Текущая итерация доработает, ревью пройдёт перед следующей.'}{' '}
-          Код ревьюер не меняет; находки не ниже порога встанут задачами [review] в начало бэклога.
+          {status.phase === 'stopped' ? t('layout:reviewStopped') : t('layout:reviewRunning')}{' '}
+          {t('layout:reviewNote')}
         </p>
         {first ? (
           <p className="text-text-3">
-            Ревьюит {agentTitle(first.setup)} ({first.model}, усилие {first.effort})
+            {t('layout:reviewer', {
+              agent: agentTitle(first.setup),
+              model: first.model,
+              effort: first.effort,
+            })}
             {queue.length > 1
-              ? `; при лимите — ${queue
-                  .slice(1)
-                  .map(entry => `${agentTitle(entry.setup)} (${entry.model})`)
-                  .join(', затем ')}`
+              ? t('layout:reviewerFallbacks', {
+                  queue: queue
+                    .slice(1)
+                    .map(entry => `${agentTitle(entry.setup)} (${entry.model})`)
+                    .join(t('layout:then')),
+                })
               : ''}
-            . Меняется в настройках проекта, раздел «Ревью кода».
+            {t('layout:reviewerSettings')}
           </p>
         ) : null}
       </div>
@@ -298,14 +301,11 @@ function ActionDescription({
     const byPm = config !== null && taskAuthor(config.workflow) === 'pm';
     return (
       <div className="flex flex-col gap-2">
-        <p>
-          Одна сессия планирования: {byPm ? 'продакт-менеджер' : 'агент'} изучит проект, сверит его
-          с целями и допишет задачи в бэклог. Код он не меняет, после сессии цикл остановится.
-        </p>
+        <p>{t('layout:planAbout', { who: byPm ? t('layout:pm') : t('layout:agent') })}</p>
         <p className="text-text-3">
-          Удобно перед запуском: посмотреть и поправить план, а потом запустить цикл.
-          {config && !byPm ? ` Модель — ${config.models.plan.model}.` : ''}
-          {byPm ? ' Модель — как у продакт-менеджера в приёмке.' : ''}
+          {t('layout:planHint')}
+          {config && !byPm ? t('layout:planModel', { model: config.models.plan.model }) : ''}
+          {byPm ? t('layout:planPmModel') : ''}
         </p>
       </div>
     );
@@ -313,54 +313,35 @@ function ActionDescription({
   const limits: string[] = [];
   if (config) {
     if (config.loop.maxIterationsPerRun > 0)
-      limits.push(`${config.loop.maxIterationsPerRun} итераций`);
-    if (config.loop.maxCostPerRunUsd > 0) limits.push(`расход $${config.loop.maxCostPerRunUsd}`);
-    limits.push(`${config.loop.maxConsecutiveFails} неудач подряд`);
+      limits.push(t('layout:limitIterations', { count: config.loop.maxIterationsPerRun }));
+    if (config.loop.maxCostPerRunUsd > 0)
+      limits.push(t('layout:limitCost', { cost: config.loop.maxCostPerRunUsd }));
+    limits.push(t('layout:limitFails', { count: config.loop.maxConsecutiveFails }));
   }
   return (
     <div className="flex flex-col gap-2">
-      <p>
-        Агент будет брать задачи из бэклога одну за другой: правки и коммиты, затем проверки —
-        итерация принимается или откатывается. Пустой бэклог он допишет сам.
-      </p>
+      <p>{t('layout:startAbout')}</p>
       <ul className="flex list-disc flex-col gap-1 pl-5 text-text-2">
-        {project ? <li>В бэклоге задач: {project.openTasks}</li> : null}
+        {project ? <li>{t('layout:openTasks', { count: project.openTasks })}</li> : null}
         {config ? (
           <li>
             {config.loop.branchMode === 'task'
-              ? `Каждая задача — в своей ветке ${config.loop.git.taskBranchPattern}`
+              ? t('layout:taskBranch', { pattern: config.loop.git.taskBranchPattern })
               : config.loop.branchMode === 'run'
-                ? `Коммиты пойдут в новую ветку ${config.loop.branchPrefix}/… — основные ветки не тронуты`
-                : 'Коммиты пойдут в текущие ветки репозиториев'}
+                ? t('layout:runBranch', { prefix: config.loop.branchPrefix })
+                : t('layout:currentBranch')}
           </li>
         ) : null}
-        {limits.length > 0 ? <li>Остановится сам: {limits.join(', ')}</li> : null}
+        {limits.length > 0 ? <li>{t('layout:autoStop', { limits: limits.join(', ') })}</li> : null}
         {config ? (
-          <li>
-            {config.loop.stopOnLimit
-              ? 'На лимите подписки всей очереди агентов — остановится'
-              : 'На лимите подписки всей очереди агентов — дождётся сброса'}
-          </li>
+          <li>{config.loop.stopOnLimit ? t('layout:limitStop') : t('layout:limitWait')}</li>
         ) : null}
       </ul>
     </div>
   );
 }
 
-const STEER_OPTIONS: { mode: SteerMode; title: string; about: string }[] = [
-  {
-    mode: 'continue',
-    title: 'Продолжить с текущими правками',
-    about:
-      'Claude продолжит ту же сессию и помнит сделанное; другие агенты начнут заново поверх правок',
-  },
-  {
-    mode: 'revert',
-    title: 'Откатить правки и начать заново',
-    about:
-      'Коммиты попытки уйдут в отдельную ветку, правки — в git stash; задача начнётся с чистого дерева',
-  },
-];
+const STEER_OPTIONS: SteerMode[] = ['continue', 'revert'];
 
 function LoopControls({
   projectId,
@@ -430,8 +411,8 @@ function LoopControls({
           busy={review.isPending}
           disabled={disabled || status.phase === 'stopping'}
           onClick={() => setConfirm('review')}
-          title="Независимый ревьюер проверит новые коммиты или весь проект; находки станут задачами">
-          Ревью
+          title={t('layout:reviewTitle')}>
+          {t('layout:review')}
         </Button>
         {!active ? (
           <>
@@ -440,8 +421,8 @@ function LoopControls({
               busy={plan.isPending}
               disabled={disabled}
               onClick={() => setConfirm('plan')}
-              title="Одна сессия планирования: агент допишет задачи в бэклог, код не меняет">
-              Спланировать
+              title={t('layout:planTitle')}>
+              {t('layout:plan')}
             </Button>
             <Button
               variant="primary"
@@ -449,8 +430,8 @@ function LoopControls({
               busy={start.isPending}
               disabled={disabled}
               onClick={() => setConfirm('start')}
-              title="Агент берёт задачи из бэклога одну за другой, пока цикл не остановят">
-              Запустить цикл
+              title={t('layout:startTitle')}>
+              {t('layout:start')}
             </Button>
           </>
         ) : (
@@ -460,7 +441,7 @@ function LoopControls({
                 icon={FastForward}
                 busy={skip.isPending}
                 onClick={() => skip.mutate({ projectId })}>
-                {status.phase === 'waiting-limit' ? 'Проверить лимит' : 'Пропустить паузу'}
+                {status.phase === 'waiting-limit' ? t('layout:checkLimit') : t('layout:skipPause')}
               </Button>
             ) : null}
             {status.stopRequested ? (
@@ -469,7 +450,7 @@ function LoopControls({
                   icon={Undo2}
                   busy={cancel.isPending}
                   onClick={() => cancel.mutate({ projectId })}>
-                  Не останавливать
+                  {t('layout:keep')}
                 </Button>
               ) : null
             ) : (
@@ -477,29 +458,29 @@ function LoopControls({
                 icon={CircleStop}
                 busy={stop.isPending}
                 onClick={() => setConfirm('stop')}
-                title="Текущая итерация доработает до конца">
-                Остановить после итерации
+                title={t('layout:stopAfterTitle')}>
+                {t('layout:stopAfter')}
               </Button>
             )}
             {(status.phase === 'working' || status.phase === 'fixing') && !status.stopRequested ? (
               <Button
                 icon={MessageSquareReply}
                 onClick={() => setSteerOpen(true)}
-                title="Остановить агента на ходу и продолжить его сессию с твоим указанием">
-                Поправить агента
+                title={t('layout:steerTitle')}>
+                {t('layout:steer')}
               </Button>
             ) : null}
             {iterating && status.phase !== 'stopping' ? (
               <Button
                 icon={SkipForward}
                 onClick={() => setAbortConfirm(true)}
-                title="Оборвать текущую итерацию и откатить её правки, цикл возьмёт следующую">
-                Прервать итерацию
+                title={t('layout:abortTitle')}>
+                {t('layout:abort')}
               </Button>
             ) : null}
             <IconButton
               icon={CircleStop}
-              label="Остановить немедленно"
+              label={t('layout:hardStop')}
               disabled={status.phase === 'stopping'}
               className="text-fail hover:text-fail"
               onClick={() => setHardStop(true)}
@@ -514,26 +495,26 @@ function LoopControls({
       ) : null}
       {dirtyPrompt !== null && !active ? (
         <div className="w-[460px] rounded-lg border border-warn/40 bg-warn-soft p-3.5 text-[13px]">
-          <p className="font-semibold text-warn">В рабочих папках есть незакоммиченные правки</p>
+          <p className="font-semibold text-warn">{t('layout:dirty')}</p>
           <ul className="mt-1.5 space-y-0.5 text-text-2">
             {dirtyRepos.map(repo => (
               <li key={repo.repo}>
-                <span className="font-medium text-text">{repo.repo}</span>: {repo.dirty.length}{' '}
-                файл(ов)
+                <span className="font-medium text-text">{repo.repo}</span>:{' '}
+                {t('layout:dirtyFiles', { count: repo.dirty.length })}
               </li>
             ))}
           </ul>
           <p className="mt-2 leading-relaxed text-text-2">
             {dirtyPrompt === 'plan' || dirtyPrompt === 'review'
-              ? 'Ревью и планирование код не меняют, но ревьюер отличает свои правки от чужих по чистому дереву: убери правки в git stash.'
-              : 'Агент может довести их как прерванную задачу, или правки уйдут в git stash и цикл начнёт с чистого дерева.'}
+              ? t('layout:dirtyReview')
+              : t('layout:dirtyStart')}
           </p>
           <div className="mt-3 flex justify-end gap-2">
             <Button size="sm" variant="ghost" onClick={() => setDirtyPrompt(null)}>
-              Отмена
+              {t('layout:cancel')}
             </Button>
             <Button size="sm" onClick={() => setStashConfirm(true)}>
-              Убрать в stash
+              {t('layout:stash')}
             </Button>
             <Button
               size="sm"
@@ -541,7 +522,7 @@ function LoopControls({
               busy={start.isPending || plan.isPending}
               disabled={dirtyPrompt === 'review'}
               onClick={() => launch(dirtyPrompt, true)}>
-              {dirtyPrompt === 'plan' ? 'Спланировать с правками' : 'Запустить с правками'}
+              {dirtyPrompt === 'plan' ? t('layout:planDirty') : t('layout:startDirty')}
             </Button>
           </div>
         </div>
@@ -552,24 +533,8 @@ function LoopControls({
           if (!open) setConfirm(null);
         }}
         tone="primary"
-        title={
-          confirm === 'plan'
-            ? 'Спланировать бэклог?'
-            : confirm === 'review'
-              ? 'Провести ревью кода?'
-              : confirm === 'stop'
-                ? 'Остановить после итерации?'
-                : 'Запустить цикл?'
-        }
-        confirmLabel={
-          confirm === 'plan'
-            ? 'Спланировать'
-            : confirm === 'review'
-              ? 'Провести ревью'
-              : confirm === 'stop'
-                ? 'Остановить после итерации'
-                : 'Запустить'
-        }
+        title={t(`layout:confirm.${confirm ?? 'start'}`)}
+        confirmLabel={t(`layout:confirmLabel.${confirm ?? 'start'}`)}
         busy={start.isPending || plan.isPending || review.isPending || stop.isPending}
         onConfirm={() => {
           const kind = confirm;
@@ -590,8 +555,8 @@ function LoopControls({
       <ConfirmDialog
         open={hardStop}
         onOpenChange={setHardStop}
-        title="Остановить цикл немедленно?"
-        confirmLabel="Оставить правки"
+        title={t('layout:hardTitle')}
+        confirmLabel={t('layout:keepChanges')}
         busy={stop.isPending && stop.variables.mode === 'now'}
         onConfirm={() =>
           stop.mutate({ projectId, mode: 'now' }, { onSettled: () => setHardStop(false) })
@@ -599,7 +564,7 @@ function LoopControls({
         secondary={
           iterating
             ? {
-                label: 'Откатить итерацию',
+                label: t('layout:revertIteration'),
                 busy: stop.isPending && stop.variables.mode === 'revert',
                 onClick: () =>
                   stop.mutate(
@@ -609,17 +574,14 @@ function LoopControls({
               }
             : undefined
         }>
-        Сессия агента и проверки прервутся. «Оставить правки» — незакоммиченное останется в рабочих
-        папках: при следующем запуске его можно довести или убрать в stash.
-        {iterating
-          ? ' «Откатить итерацию» — коммиты итерации уйдут в ветку …-failed-N, правки в git stash, бэклог вернётся как был.'
-          : ''}
+        {t('layout:hardAbout')}
+        {iterating ? t('layout:hardRevert') : ''}
       </ConfirmDialog>
       <ConfirmDialog
         open={stashConfirm}
         onOpenChange={setStashConfirm}
-        title="Убрать правки в git stash?"
-        confirmLabel="Убрать в stash"
+        title={t('layout:stashTitle')}
+        confirmLabel={t('layout:stash')}
         busy={stash.isPending}
         onConfirm={() =>
           stash.mutate(
@@ -630,14 +592,13 @@ function LoopControls({
             },
           )
         }>
-        Правки в {dirtyRepos.map(repo => repo.repo).join(', ')} сохранятся в stash каждого
-        репозитория, а цикл стартует с чистого дерева.
+        {t('layout:stashAbout', { repos: dirtyRepos.map(repo => repo.repo).join(', ') })}
       </ConfirmDialog>
       <ConfirmDialog
         open={steerOpen}
         onOpenChange={setSteerOpen}
-        title="Поправить агента"
-        confirmLabel="Передать"
+        title={t('layout:steerDialog')}
+        confirmLabel={t('layout:send')}
         tone="primary"
         busy={steer.isPending}
         confirmDisabled={
@@ -647,7 +608,7 @@ function LoopControls({
           steer.mutate(
             {
               projectId,
-              text: steerText.trim() || 'Смотри вложения',
+              text: steerText.trim() || t('layout:seeAttachments'),
               mode: steerMode,
               attachments: steerAttachments.items.map(item => item.file),
             },
@@ -661,14 +622,14 @@ function LoopControls({
             },
           )
         }>
-        <p>Агент остановится вместе с текущей командой и получит твоё указание.</p>
+        <p>{t('layout:steerAbout')}</p>
         <AttachDropZone attachments={steerAttachments}>
           <Textarea
-            aria-label="Указание агенту"
+            aria-label={t('layout:instruction')}
             className="mt-3"
             rows={4}
             autoFocus
-            placeholder="Например: 200 ботов не надо, хватит 100"
+            placeholder={t('layout:steerPlaceholder')}
             value={steerText}
             onChange={event => setSteerText(event.target.value)}
           />
@@ -679,21 +640,23 @@ function LoopControls({
         <div
           className="mt-3 flex flex-col gap-2"
           role="radiogroup"
-          aria-label="Что делать с правками итерации">
+          aria-label={t('layout:steerModeLabel')}>
           {STEER_OPTIONS.map(option => (
             <button
-              key={option.mode}
+              key={option}
               type="button"
               role="radio"
-              aria-checked={steerMode === option.mode}
-              disabled={option.mode === 'revert' && status.phase !== 'working'}
-              onClick={() => setSteerMode(option.mode)}
+              aria-checked={steerMode === option}
+              disabled={option === 'revert' && status.phase !== 'working'}
+              onClick={() => setSteerMode(option)}
               className="flex flex-col gap-0.5 rounded-lg border border-line bg-raised px-3 py-2 text-left transition-colors hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-50 aria-checked:border-ink aria-checked:bg-ink-soft">
-              <span className="text-[13px] font-medium">{option.title}</span>
+              <span className="text-[13px] font-medium">
+                {t(`layout:steerMode.${option}.title`)}
+              </span>
               <span className="text-[12px] text-text-3">
-                {option.mode === 'revert' && status.phase !== 'working'
-                  ? 'Только пока агент работает над задачей, а не чинит проверку'
-                  : option.about}
+                {option === 'revert' && status.phase !== 'working'
+                  ? t('layout:revertOnlyWorking')
+                  : t(`layout:steerMode.${option}.about`)}
               </span>
             </button>
           ))}
@@ -702,15 +665,13 @@ function LoopControls({
       <ConfirmDialog
         open={abortConfirm}
         onOpenChange={setAbortConfirm}
-        title="Прервать текущую итерацию?"
-        confirmLabel="Прервать итерацию"
+        title={t('layout:abortDialog')}
+        confirmLabel={t('layout:abort')}
         busy={abortIteration.isPending}
         onConfirm={() =>
           abortIteration.mutate({ projectId }, { onSettled: () => setAbortConfirm(false) })
         }>
-        Сессия агента и проверки оборвутся. Коммиты итерации уйдут в ветку …-failed-N, правки в git
-        stash, бэклог вернётся как был. Неудачей это не считается: цикл сразу возьмёт задачу из
-        бэклога. Чтобы агент не взялся за ту же задачу снова, поправь её в бэклоге.
+        {t('layout:abortAbout')}
       </ConfirmDialog>
     </div>
   );

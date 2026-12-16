@@ -2,20 +2,22 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, MessageSquareWarning, RotateCcw, Undo2, X } from 'lucide-react';
 import { useState } from 'react';
+import { Trans } from 'react-i18next';
 
 import type { IterationRecord, ReviewDecision } from '@shared/loop';
 
 import { call, errorText } from '../lib/api';
 import { dateTime } from '../lib/format';
+import { t } from '../lib/i18n';
 import { keys, upsertIterationPages } from '../lib/queries';
 
 import { ConfirmDialog } from './confirm';
 import { Button, Textarea } from './ui';
 
-const REVIEW_TEXT: Record<ReviewDecision, { label: string; tone: string }> = {
-  accepted: { label: 'принято', tone: 'bg-ok-soft text-ok' },
-  changes: { label: 'на доработке', tone: 'bg-warn-soft text-warn' },
-  reverted: { label: 'отменено', tone: 'bg-fail-soft text-fail' },
+const REVIEW_TONE: Record<ReviewDecision, string> = {
+  accepted: 'bg-ok-soft text-ok',
+  changes: 'bg-warn-soft text-warn',
+  reverted: 'bg-fail-soft text-fail',
 };
 
 type Action = 'accepted' | 'changes' | 'reverted' | 'resume-failed';
@@ -56,29 +58,27 @@ export function IterationReviewBar({ record }: { record: IterationRecord }) {
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-line bg-raised px-4 py-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="mr-1 text-[12.5px] font-medium text-text-3">Ревью</span>
+        <span className="mr-1 text-[12.5px] font-medium text-text-3">{t('iteration:review')}</span>
         {record.review ? (
           <span
-            className={`rounded-full px-2 py-0.5 text-[12px] font-medium ${REVIEW_TEXT[record.review.decision].tone}`}
+            className={`rounded-full px-2 py-0.5 text-[12px] font-medium ${REVIEW_TONE[record.review.decision]}`}
             title={record.review.comment ?? undefined}>
-            {REVIEW_TEXT[record.review.decision].label} · {dateTime(record.review.at)}
+            {t(`iteration:decision.${record.review.decision}`)} · {dateTime(record.review.at)}
           </span>
         ) : (
-          <span className="text-[12.5px] text-text-3">
-            необязательно: цикл не ждёт решения, без него ничего не произойдёт
-          </span>
+          <span className="text-[12.5px] text-text-3">{t('iteration:optional')}</span>
         )}
         <button
           type="button"
           aria-expanded={help}
           onClick={() => setHelp(!help)}
           className="text-[12.5px] text-ink hover:underline">
-          {help ? 'скрыть' : 'что делают кнопки?'}
+          {help ? t('iteration:hideHelp') : t('iteration:showHelp')}
         </button>
         <span className="ml-auto flex gap-1.5">
           {record.review && !reopened ? (
             <Button size="sm" variant="ghost" onClick={() => setReopened(true)}>
-              Изменить решение
+              {t('iteration:change')}
             </Button>
           ) : null}
           {(!record.review || reopened) && hasCommits ? (
@@ -87,31 +87,31 @@ export function IterationReviewBar({ record }: { record: IterationRecord }) {
                 size="sm"
                 icon={Check}
                 busy={review.isPending && review.variables === 'accepted'}
-                title="Отметить, что ты посмотрел и согласен. Только отметка: код, бэклог и цикл не меняются"
+                title={t('iteration:acceptTitle')}
                 onClick={() => review.mutate('accepted')}>
-                Принять
+                {t('iteration:accept')}
               </Button>
               <Button
                 size="sm"
                 icon={MessageSquareWarning}
-                title="Твой комментарий станет задачей первой в бэклоге: агент доработает эту итерацию следующей"
+                title={t('iteration:reworkTitle')}
                 onClick={() => setMode('changes')}>
-                На доработку
+                {t('iteration:rework')}
               </Button>
               <Button
                 size="sm"
                 variant="ghost"
                 icon={Undo2}
                 className="text-fail"
-                title="Отменить коммиты итерации через git revert: сразу, если цикл стоит, или задачей агенту, если идёт"
+                title={t('iteration:revertTitle')}
                 onClick={() => setConfirmRevert(true)}>
-                Отменить
+                {t('iteration:revert')}
               </Button>
             </>
           ) : null}
           {(!record.review || reopened) && canResume ? (
             <Button size="sm" icon={RotateCcw} onClick={() => setMode('resume-failed')}>
-              Довести из ветки
+              {t('iteration:resume')}
             </Button>
           ) : null}
         </span>
@@ -119,25 +119,36 @@ export function IterationReviewBar({ record }: { record: IterationRecord }) {
       {help ? (
         <ul className="flex flex-col gap-1 text-[12.5px] leading-relaxed text-text-2">
           <li>
-            <span className="font-medium text-text">Принять</span> — только отметка «посмотрел, всё
-            хорошо». Убирает итерацию из счётчика непросмотренных; код и цикл не трогает.
+            <Trans
+              t={t}
+              i18nKey="iteration:helpAccept"
+              components={{ b: <span className="font-medium text-text" /> }}
+            />
           </li>
           <li>
-            <span className="font-medium text-text">На доработку</span> — напишешь, что не так, и
-            это встанет первой задачей в бэклог: агент возьмёт её следующей.
+            <Trans
+              t={t}
+              i18nKey="iteration:helpRework"
+              components={{ b: <span className="font-medium text-text" /> }}
+            />
           </li>
           <li>
-            <span className="font-medium text-text">Отменить</span> — коммиты итерации отменяются
-            новыми коммитами (git revert), история не переписывается. Цикл стоит — сразу; идёт —
-            отмена встаёт агенту первой задачей.
+            <Trans
+              t={t}
+              i18nKey="iteration:helpRevert"
+              components={{ b: <span className="font-medium text-text" /> }}
+            />
           </li>
           {canResume ? (
             <li>
-              <span className="font-medium text-text">Довести из ветки</span> — откатенная работа
-              лежит в отдельной ветке; агент перенесёт нужное и исправит причину отката.
+              <Trans
+                t={t}
+                i18nKey="iteration:helpResume"
+                components={{ b: <span className="font-medium text-text" /> }}
+              />
             </li>
           ) : null}
-          <li>Ничего не нажимать — тоже нормально: цикл работает дальше.</li>
+          <li>{t('iteration:helpNothing')}</li>
         </ul>
       ) : null}
       {mode ? (
@@ -148,15 +159,13 @@ export function IterationReviewBar({ record }: { record: IterationRecord }) {
             value={comment}
             onChange={event => setComment(event.target.value)}
             placeholder={
-              mode === 'changes'
-                ? 'Что поправить — уйдёт агенту первой задачей'
-                : 'Уточнение для агента (необязательно)'
+              mode === 'changes' ? t('iteration:reworkPlaceholder') : t('iteration:notePlaceholder')
             }
-            aria-label="Комментарий"
+            aria-label={t('iteration:comment')}
           />
           <div className="flex justify-end gap-2">
             <Button size="sm" variant="ghost" onClick={() => setMode(null)}>
-              Отмена
+              {t('iteration:cancel')}
             </Button>
             <Button
               size="sm"
@@ -164,7 +173,7 @@ export function IterationReviewBar({ record }: { record: IterationRecord }) {
               disabled={mode === 'changes' && !comment.trim()}
               busy={review.isPending}
               onClick={() => review.mutate(mode)}>
-              Поставить задачу
+              {t('iteration:queue')}
             </Button>
           </div>
         </div>
@@ -174,12 +183,11 @@ export function IterationReviewBar({ record }: { record: IterationRecord }) {
       <ConfirmDialog
         open={confirmRevert}
         onOpenChange={setConfirmRevert}
-        title={`Отменить итерацию №${record.number}?`}
-        confirmLabel="Отменить коммиты"
+        title={t('iteration:confirmTitle', { number: record.number })}
+        confirmLabel={t('iteration:confirm')}
         busy={review.isPending}
         onConfirm={() => review.mutate('reverted')}>
-        Если цикл остановлен, коммиты отменятся сразу через git revert — новыми коммитами, история
-        не переписывается. Если цикл идёт, отмена встанет агенту первой задачей.
+        {t('iteration:confirmAbout')}
       </ConfirmDialog>
     </div>
   );
@@ -210,13 +218,15 @@ export function CommitPatchDialog({
             <Dialog.Title className="font-mono text-[13px]">{sha?.slice(0, 12)}</Dialog.Title>
             <Dialog.Close
               className="inline-flex size-7 items-center justify-center rounded-md text-text-2 hover:bg-surface"
-              aria-label="Закрыть">
+              aria-label={t('iteration:close')}>
               <X className="size-4" aria-hidden />
             </Dialog.Close>
           </div>
-          <Dialog.Description className="sr-only">Изменения коммита</Dialog.Description>
+          <Dialog.Description className="sr-only">
+            {t('iteration:commitChanges')}
+          </Dialog.Description>
           <div className="min-h-0 flex-1 overflow-auto bg-sunken px-4 py-3 font-mono text-[12px] leading-[1.55]">
-            {patch.isPending ? <p className="text-text-3">Читаю коммит…</p> : null}
+            {patch.isPending ? <p className="text-text-3">{t('iteration:readingCommit')}</p> : null}
             {patch.error ? <p className="text-fail">{errorText(patch.error)}</p> : null}
             {patch.data?.patch.split('\n').map((line, index) => (
               <div
@@ -236,9 +246,7 @@ export function CommitPatchDialog({
               </div>
             ))}
             {patch.data?.truncated ? (
-              <p className="mt-3 text-warn">
-                Коммит большой: показана только часть, целиком — в git
-              </p>
+              <p className="mt-3 text-warn">{t('iteration:commitTruncated')}</p>
             ) : null}
           </div>
         </Dialog.Content>

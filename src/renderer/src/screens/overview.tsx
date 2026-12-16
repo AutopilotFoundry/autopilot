@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { ChevronDown, GitBranch, GitCommitHorizontal, X } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 
 import { NOTE_SCOPES, noteScopeSchema } from '@shared/loop';
 import type {
@@ -23,14 +24,15 @@ import {
 } from '../components/attachments';
 import { useConfirm } from '../components/confirm';
 import { CommitPatchDialog, IterationReviewBar } from '../components/iteration-review';
-import { OutcomeBadge, OutcomeMark } from '../components/marks';
+import { KindMark, OutcomeBadge, OutcomeMark } from '../components/marks';
 import { Pagination } from '../components/pagination';
 import { SplitView, usePane } from '../components/resizable';
 import type { PaneOptions } from '../components/resizable';
 import { CHART_WINDOWS, fittingWindow, StripChart } from '../components/strip-chart';
 import { Button, IconButton, SectionTitle, Select, Textarea } from '../components/ui';
 import { call, errorText } from '../lib/api';
-import { between, dateTime, plural, time, usd } from '../lib/format';
+import { between, dateTime, time, usd } from '../lib/format';
+import { intlTag, t } from '../lib/i18n';
 import { useLiveAgentEvents } from '../lib/live';
 import {
   keys,
@@ -45,7 +47,7 @@ import {
 } from '../lib/queries';
 import { useDebounced } from '../lib/use-debounced';
 import { useNow } from '../lib/use-now';
-import { iterationRole, iterationTitle, OUTCOME, TASK_ORIGIN_LABELS } from '../lib/vocabulary';
+import { iterationRole, iterationTitle, originLabel, outcomeMeta } from '../lib/vocabulary';
 
 const HISTORY_PANE: PaneOptions = { initial: 380, min: 260, max: 720, collapsible: true };
 
@@ -99,7 +101,7 @@ export function OverviewScreen() {
       {/* Полоска ленты и указания сжаты над историей: главное на экране — итерации, большая лента в «Аналитике» */}
       <div className="flex flex-col gap-3">
         <section
-          aria-label="Лента итераций"
+          aria-label={t('progress:strip')}
           className="chart-paper overflow-visible rounded-lg border border-line shadow-card">
           <div className="px-1 pt-1.5">
             <StripChart
@@ -118,7 +120,7 @@ export function OverviewScreen() {
               <div
                 className="flex rounded-md border border-line bg-raised p-0.5"
                 role="group"
-                aria-label="Окно ленты">
+                aria-label={t('progress:window')}>
                 {CHART_WINDOWS.map(option => (
                   <button
                     key={option.hours}
@@ -126,7 +128,7 @@ export function OverviewScreen() {
                     aria-pressed={hours === option.hours}
                     onClick={() => setHours(option.hours)}
                     className="rounded px-2 py-0.5 text-[12px] text-text-2 transition-colors hover:text-text aria-pressed:bg-sunken aria-pressed:font-medium aria-pressed:text-text">
-                    {option.label}
+                    {t(option.key)}
                   </button>
                 ))}
               </div>
@@ -138,12 +140,12 @@ export function OverviewScreen() {
 
       <SplitView
         pane={historyPane}
-        label="Ширина списка итераций"
-        restoreLabel="Итерации"
+        label={t('progress:listWidth')}
+        restoreLabel={t('progress:iterations')}
         side={
           <section aria-labelledby="history-title" className="min-w-0">
             <SectionTitle>
-              <span id="history-title">Итерации</span>
+              <span id="history-title">{t('progress:iterations')}</span>
             </SectionTitle>
             <IterationList
               projectId={projectId}
@@ -169,19 +171,13 @@ export function OverviewScreen() {
           </section>
         }>
         {/* Колонка тянется на высоту списка итераций: в ней лента агента прилипает к верху при прокрутке */}
-        <section aria-label="Итерация" className="h-full min-w-0">
+        <section aria-label={t('progress:iteration')} className="h-full min-w-0">
           {selected ? <IterationDetail record={selected} now={now} /> : null}
         </section>
       </SplitView>
     </div>
   );
 }
-
-const NOTE_SCOPE_LABELS: Record<NoteScope, { label: string; about: string }> = {
-  next: { label: 'Следующей итерации', about: 'один раз' },
-  always: { label: 'Пока не отменю', about: 'каждой итерации' },
-  plan: { label: 'При планировании', about: 'одной сессии планирования' },
-};
 
 // Указания агенту: строка ввода раскрывается при фокусе, очередь — под счётчиком.
 // Цикл дописывает указания в промпт, разовые убирает после использования
@@ -209,7 +205,7 @@ function NotesBox({ projectId }: { projectId: string }) {
     add.mutate(
       {
         projectId,
-        text: text.trim() || 'Смотри вложения',
+        text: text.trim() || t('progress:seeAttachments'),
         scope,
         attachments: attachments.items.map(item => item.file),
       },
@@ -223,7 +219,7 @@ function NotesBox({ projectId }: { projectId: string }) {
   };
   return (
     <section
-      aria-label="Указания агенту"
+      aria-label={t('progress:notes')}
       className="flex flex-col gap-2 rounded-lg border border-line bg-raised p-2"
       onFocus={() => setFocused(true)}
       onBlur={event => {
@@ -233,9 +229,9 @@ function NotesBox({ projectId }: { projectId: string }) {
         <div className="min-w-0 flex-1">
           <AttachDropZone attachments={attachments}>
             <Textarea
-              aria-label="Новое указание"
+              aria-label={t('progress:newNote')}
               rows={active ? 3 : 1}
-              placeholder="Указание агенту: например, нагрузку не трогай, доделай окно гильдии. Скриншот — ⌘V или перетащи"
+              placeholder={t('progress:notePlaceholder')}
               className="resize-none"
               value={text}
               onChange={event => setText(event.target.value)}
@@ -253,7 +249,7 @@ function NotesBox({ projectId }: { projectId: string }) {
             aria-controls={`${id}-queue`}
             className="flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface hover:text-text">
             <span className="font-mono text-text tabular">{list.length}</span>
-            в очереди
+            {t('progress:queued')}
             <ChevronDown
               className={`size-3.5 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
               aria-hidden
@@ -270,13 +266,13 @@ function NotesBox({ projectId }: { projectId: string }) {
             <span className="text-[12.5px] text-fail">{errorText(add.error)}</span>
           ) : null}
           <Select
-            aria-label="Когда действует"
+            aria-label={t('progress:when')}
             className="w-[260px]"
             value={scope}
             onChange={event => setScope(noteScopeSchema.parse(event.target.value))}>
             {NOTE_SCOPES.map(option => (
               <option key={option} value={option}>
-                {NOTE_SCOPE_LABELS[option].label} — {NOTE_SCOPE_LABELS[option].about}
+                {t(`progress:scope.${option}.label`)} — {t(`progress:scope.${option}.about`)}
               </option>
             ))}
           </Select>
@@ -286,7 +282,7 @@ function NotesBox({ projectId }: { projectId: string }) {
             disabled={!ready}
             busy={add.isPending}
             onClick={submit}>
-            Добавить
+            {t('progress:add')}
           </Button>
         </div>
       ) : null}
@@ -298,7 +294,7 @@ function NotesBox({ projectId }: { projectId: string }) {
           {list.map(note => (
             <li key={note.id} className="flex items-start gap-3 text-[13px]">
               <span className="mt-0.5 w-[150px] shrink-0 text-[12px] text-text-3">
-                {NOTE_SCOPE_LABELS[note.scope].label}
+                {t(`progress:scope.${note.scope}.label`)}
               </span>
               <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                 {/* Длинное указание свёрнуто в две строки, щелчок разворачивает и сворачивает */}
@@ -306,7 +302,7 @@ function NotesBox({ projectId }: { projectId: string }) {
                   type="button"
                   onClick={() => setExpanded(expanded === note.id ? null : note.id)}
                   aria-expanded={expanded === note.id}
-                  title={expanded === note.id ? 'Свернуть' : 'Показать целиком'}
+                  title={expanded === note.id ? t('progress:collapse') : t('progress:expand')}
                   className={`text-left whitespace-pre-wrap ${expanded === note.id ? '' : 'line-clamp-2'}`}>
                   {note.text}
                 </button>
@@ -320,13 +316,13 @@ function NotesBox({ projectId }: { projectId: string }) {
               </div>
               <IconButton
                 icon={X}
-                label="Убрать указание"
+                label={t('progress:remove')}
                 className="hover:text-fail"
                 onClick={() =>
                   confirm.ask({
-                    title: 'Убрать указание?',
-                    body: 'Агент его больше не получит. Текст указания не сохранится.',
-                    confirmLabel: 'Убрать',
+                    title: t('progress:removeTitle'),
+                    body: t('progress:removeBody'),
+                    confirmLabel: t('progress:removeConfirm'),
                     onConfirm: () => remove.mutate({ projectId, noteId: note.id }),
                   })
                 }
@@ -361,25 +357,28 @@ function StatsRow({
   if (!stats) return <div className="h-10 border-t border-line" />;
   const items: { label: string; value: string; mark?: 'committed' | 'rolled-back' | 'empty' }[] = [
     {
-      label: plural(stats.iterations, 'итерация', 'итерации', 'итераций'),
+      label: t('progress:statIterations', { count: stats.iterations }),
       value: String(stats.iterations),
     },
-    { label: 'готово', value: String(stats.committed), mark: 'committed' },
+    { label: t('progress:statDone'), value: String(stats.committed), mark: 'committed' },
     {
-      label: plural(stats.rolledBack, 'откат', 'отката', 'откатов'),
+      label: t('progress:statRollbacks', { count: stats.rolledBack }),
       value: String(stats.rolledBack),
       mark: 'rolled-back',
     },
     {
-      label: plural(stats.empty, 'пустая', 'пустых', 'пустых'),
+      label: t('progress:statEmpty', { count: stats.empty }),
       value: String(stats.empty),
       mark: 'empty',
     },
-    { label: plural(stats.commits, 'коммит', 'коммита', 'коммитов'), value: String(stats.commits) },
+    {
+      label: t('progress:statCommits', { count: stats.commits }),
+      value: String(stats.commits),
+    },
   ];
   return (
     <dl className="flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-line bg-raised/70 px-4 py-1.5 text-[12.5px]">
-      <dt className="sr-only">За {hours} ч</dt>
+      <dt className="sr-only">{t('progress:forHours', { hours })}</dt>
       {items.map(item => (
         <div key={item.label} className="flex items-center gap-1.5">
           {item.mark ? <OutcomeMark outcome={item.mark} size={10} /> : null}
@@ -389,7 +388,7 @@ function StatsRow({
       ))}
       {stats.costUsd > 0 ? (
         <div className="ml-auto flex items-center gap-1.5 text-text-3">
-          <span>расход</span>
+          <span>{t('progress:spent')}</span>
           <dd className="font-mono text-text-2 tabular">{usd(stats.costUsd)}</dd>
         </div>
       ) : null}
@@ -398,13 +397,13 @@ function StatsRow({
   );
 }
 
-const FILTERS: { outcome: IterationOutcome | null; label: string }[] = [
-  { outcome: null, label: 'Все' },
-  { outcome: 'committed', label: 'готово' },
-  { outcome: 'rolled-back', label: 'откаты' },
-  { outcome: 'backlog-updated', label: 'план' },
-  { outcome: 'empty', label: 'пустые' },
-  { outcome: 'interrupted', label: 'оборваны' },
+const FILTERS: { outcome: IterationOutcome | null }[] = [
+  { outcome: null },
+  { outcome: 'committed' },
+  { outcome: 'rolled-back' },
+  { outcome: 'backlog-updated' },
+  { outcome: 'empty' },
+  { outcome: 'interrupted' },
 ];
 
 function IterationList({
@@ -451,15 +450,15 @@ function IterationList({
           type="search"
           value={query}
           onChange={event => onQuery(event.target.value)}
-          placeholder="Поиск: задача, коммит или №"
-          aria-label="Поиск итераций"
+          placeholder={t('progress:search')}
+          aria-label={t('progress:searchLabel')}
           className="h-8 w-full rounded-md border border-line bg-sunken px-2.5 text-[13px] placeholder:text-text-3 focus:border-ink focus:outline-none"
         />
       </div>
       <div
         className="scrollbar-none flex gap-1 overflow-x-auto border-b border-line px-2.5 py-2 whitespace-nowrap"
         role="group"
-        aria-label="Фильтр по итогу">
+        aria-label={t('progress:filterLabel')}>
         {FILTERS.map(option => {
           const count = counts.data
             ? option.outcome === null
@@ -469,13 +468,13 @@ function IterationList({
           if (option.outcome !== null && count === 0) return null;
           return (
             <button
-              key={option.label}
+              key={option.outcome ?? 'all'}
               type="button"
               aria-pressed={filter === option.outcome}
               onClick={() => onFilter(option.outcome)}
               className="flex items-center gap-1.5 rounded px-2 py-1 text-[12px] text-text-2 transition-colors hover:bg-surface hover:text-text aria-pressed:bg-sunken aria-pressed:font-medium aria-pressed:text-text">
               {option.outcome ? <OutcomeMark outcome={option.outcome} size={9} /> : null}
-              {option.label}
+              {t(`progress:filter.${option.outcome ?? 'all'}`)}
               {count !== null ? (
                 <span className="font-mono text-[11px] text-text-3 tabular">{count}</span>
               ) : null}
@@ -484,7 +483,7 @@ function IterationList({
         })}
       </div>
       {loaded && records.length === 0 ? (
-        <p className="px-4 py-6 text-center text-[13px] text-text-3">Таких итераций нет</p>
+        <p className="px-4 py-6 text-center text-[13px] text-text-3">{t('progress:none')}</p>
       ) : null}
       <ol className="divide-y divide-line">
         {records.map(record => {
@@ -497,7 +496,7 @@ function IterationList({
             <li
               key={`${record.id}-${record.outcome}`}
               className={fresh ? 'arrive' : undefined}
-              data-tone={OUTCOME[record.outcome].tone}>
+              data-tone={outcomeMeta(record.outcome).tone}>
               <button
                 type="button"
                 onClick={() => onSelect(record.id)}
@@ -505,12 +504,12 @@ function IterationList({
                 className={`flex w-full items-start gap-3 px-3.5 py-2.5 text-left transition-colors ${active ? 'bg-ink-soft' : 'hover:bg-surface'}`}>
                 <span
                   className={`mt-1 ${active || record.outcome === 'running' ? '' : 'opacity-45'}`}>
-                  <OutcomeMark outcome={record.outcome} />
+                  <KindMark kind={record.kind} outcome={record.outcome} />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline gap-2">
                     <span className="font-mono text-[12px] text-text-3 tabular">
-                      №{record.number}
+                      {t('ui:number', { number: record.number })}
                     </span>
                     <span
                       className={`min-w-0 truncate text-[13px] ${iterationTitle(record).known ? 'font-medium' : 'text-text-2'}`}>
@@ -533,13 +532,12 @@ function IterationList({
                       {between(record.startedAt, record.finishedAt, now)}
                     </span>
                     {record.commits.length > 0 ? (
-                      <span>
-                        {record.commits.length}{' '}
-                        {plural(record.commits.length, 'коммит', 'коммита', 'коммитов')}
-                      </span>
+                      <span>{t('progress:commits', { count: record.commits.length })}</span>
                     ) : null}
                     {record.fixAttempts > 0 ? (
-                      <span className="text-warn">починок {record.fixAttempts}</span>
+                      <span className="text-warn">
+                        {t('progress:fixes', { count: record.fixAttempts })}
+                      </span>
                     ) : null}
                   </span>
                   {record.outcome === 'running' && typicalMs !== null ? (
@@ -591,7 +589,9 @@ function IterationDetail({ record, now }: { record: IterationRecord; now: number
     <article className="flex h-full flex-col gap-4">
       <header className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-3">
-          <h2 className="font-mono text-[15px] font-semibold tabular">№{record.number}</h2>
+          <h2 className="font-mono text-[15px] font-semibold tabular">
+            {t('ui:number', { number: record.number })}
+          </h2>
           <OutcomeBadge outcome={record.outcome} />
           <span className="text-[12.5px] text-text-3">
             {dateTime(record.startedAt)} · {between(record.startedAt, record.finishedAt, now)}
@@ -603,32 +603,32 @@ function IterationDetail({ record, now }: { record: IterationRecord; now: number
         </p>
         <dl className="flex flex-wrap gap-x-5 gap-y-1 text-[12.5px] text-text-3">
           <div className="flex gap-1">
-            <dt>модель</dt>
+            <dt>{t('progress:model')}</dt>
             <dd className="font-mono text-text-2">
               {record.model}, {record.effort}
             </dd>
           </div>
           {record.fixAttempts > 0 ? (
             <div className="flex gap-1">
-              <dt>починок</dt>
+              <dt>{t('progress:fixesLabel')}</dt>
               <dd className="font-mono text-warn">{record.fixAttempts}</dd>
             </div>
           ) : null}
           {record.agent ? (
             <div className="flex gap-1">
-              <dt>агент</dt>
+              <dt>{t('progress:agent')}</dt>
               <dd className="text-text-2">{record.agent}</dd>
             </div>
           ) : null}
           {record.turns !== null ? (
             <div className="flex gap-1">
-              <dt>шагов</dt>
+              <dt>{t('progress:turns')}</dt>
               <dd className="font-mono text-text-2 tabular">{record.turns}</dd>
             </div>
           ) : null}
           {record.costUsd !== null ? (
             <div className="flex gap-1">
-              <dt>расход</dt>
+              <dt>{t('progress:cost')}</dt>
               <dd className="font-mono text-text-2 tabular">{usd(record.costUsd)}</dd>
             </div>
           ) : null}
@@ -650,7 +650,7 @@ function IterationDetail({ record, now }: { record: IterationRecord; now: number
           className={`rounded-lg border p-3 ${record.outcome === 'rolled-back' ? 'border-fail/35 bg-fail-soft' : 'border-line bg-sunken'}`}>
           <p
             className={`mb-1.5 text-[12.5px] font-semibold ${record.outcome === 'rolled-back' ? 'text-fail' : 'text-text-2'}`}>
-            {record.outcome === 'rolled-back' ? 'Почему откат' : 'Причина'}
+            {record.outcome === 'rolled-back' ? t('progress:whyRollback') : t('progress:reason')}
           </p>
           {record.outcome === 'rolled-back' ? (
             <pre className="max-h-64 overflow-auto font-mono text-[12px] leading-relaxed whitespace-pre-wrap text-text-2">
@@ -661,8 +661,12 @@ function IterationDetail({ record, now }: { record: IterationRecord; now: number
           )}
           {record.failedBranch ? (
             <p className="mt-2 text-[12.5px] text-text-2">
-              Коммиты сохранены в ветке{' '}
-              <span className="font-mono text-text">{record.failedBranch}</span>
+              <Trans
+                t={t}
+                i18nKey="progress:savedIn"
+                values={{ branch: record.failedBranch }}
+                components={{ b: <span className="font-mono text-text" /> }}
+              />
             </p>
           ) : null}
         </div>
@@ -702,19 +706,14 @@ function IterationDetail({ record, now }: { record: IterationRecord; now: number
         live={record.outcome === 'running'}
         emptyText={
           saved.isPending && record.outcome !== 'running'
-            ? 'Читаю лог…'
-            : 'Подробного лога нет: итерация из старого цикла или сессия не начиналась'
+            ? t('progress:readingLog')
+            : t('progress:noLog')
         }
       />
     </article>
   );
 }
 
-const ITEM_STATUS: Record<TaskStatus, string> = {
-  open: 'в работе',
-  done: 'сделана',
-  blocked: 'заблокирована',
-};
 const SUBTASK_MARK: Record<TaskStatus, string> = { open: '·', done: '✓', blocked: '✗' };
 
 // Задача итерации: её состояние сейчас и подзадачи — какая из них шла в этой итерации и кто её поставил.
@@ -725,7 +724,7 @@ function IterationTask({ projectId, work }: { projectId: string; work: Iteration
   return (
     <section className="flex flex-col gap-2 rounded-lg border border-line bg-raised p-3 shadow-card">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-        <span className="text-[12px] text-text-3">Задача</span>
+        <span className="text-[12px] text-text-3">{t('progress:task')}</span>
         <Link
           to="/projects/$projectId/backlog"
           params={{ projectId }}
@@ -735,14 +734,16 @@ function IterationTask({ projectId, work }: { projectId: string; work: Iteration
         </Link>
         {current ? (
           <span className="text-[12px] text-text-3">
-            {ITEM_STATUS[current.status]}
-            {current.requirements.length > 0 ? ` · требований ${current.requirements.length}` : ''}
+            {t(`progress:status.${current.status}`)}
+            {current.requirements.length > 0
+              ? t('progress:requirements', { count: current.requirements.length })
+              : ''}
             {current.pmReturns + current.reviewReturns > 0
-              ? ` · возвратов: ПМ ${current.pmReturns}, техревью ${current.reviewReturns}`
+              ? t('progress:returns', { pm: current.pmReturns, review: current.reviewReturns })
               : ''}
           </span>
         ) : item.isSuccess ? (
-          <span className="text-[12px] text-text-3">удалена из бэклога</span>
+          <span className="text-[12px] text-text-3">{t('progress:deleted')}</span>
         ) : null}
       </div>
       {current && current.subtasks.length > 0 ? (
@@ -759,7 +760,7 @@ function IterationTask({ projectId, work }: { projectId: string; work: Iteration
                 </span>
                 <span className="min-w-0 flex-1">{subtask.title}</span>
                 <span className="shrink-0 text-[11.5px] text-text-3">
-                  {TASK_ORIGIN_LABELS[subtask.origin]}
+                  {originLabel(subtask.origin)}
                 </span>
               </li>
             );
@@ -788,7 +789,7 @@ function IterationFiles({ iterationId }: { iterationId: string }) {
             <button
               type="button"
               onClick={() => setOpenSha(commit.sha)}
-              title="Показать изменения"
+              title={t('progress:showChanges')}
               className="flex w-full min-w-0 items-baseline gap-2.5 rounded text-left text-[13px] hover:text-ink">
               <GitCommitHorizontal
                 className="size-3.5 shrink-0 translate-y-0.5 text-ok"
@@ -816,7 +817,9 @@ function IterationFiles({ iterationId }: { iterationId: string }) {
                   </li>
                 ))}
                 {commit.files.length > 30 ? (
-                  <li className="text-[12px] text-text-3">и ещё {commit.files.length - 30}</li>
+                  <li className="text-[12px] text-text-3">
+                    {t('progress:moreFiles', { count: commit.files.length - 30 })}
+                  </li>
                 ) : null}
               </ul>
             ) : null}
@@ -836,13 +839,13 @@ function FirstRun({ hasConfig, openTasks }: { hasConfig: boolean; openTasks: num
           <circle cx="24" cy="70" r="4.5" fill="var(--ink)" />
         </svg>
       </div>
-      <h2 className="text-[17px] font-semibold">Лента пока пустая</h2>
+      <h2 className="text-[17px] font-semibold">{t('progress:emptyTitle')}</h2>
       <p className="text-[14px] leading-relaxed text-text-2">
         {hasConfig
           ? openTasks > 0
-            ? `В бэклоге ${openTasks} ${plural(openTasks, 'задача', 'задачи', 'задач')}. Запусти цикл: агент возьмёт первую, проверит репозитории и закоммитит, а каждая итерация появится на ленте.`
-            : 'Бэклог пуст. Нажми «Спланировать», и агент сам допишет задачи по идее и целям проекта, или добавь их на вкладке «Бэклог».'
-          : 'Сначала исправь конфигурацию на вкладке «Настройки».'}
+            ? t('progress:emptyTasks', { count: openTasks })
+            : t('progress:emptyBacklog')
+          : t('progress:fixConfig')}
       </p>
     </div>
   );
@@ -870,9 +873,7 @@ function RunProgress({ elapsedMs, typicalMs }: { elapsedMs: number; typicalMs: n
   const late = ratio > 1;
   const minutes = Math.max(1, Math.round(typicalMs / 60_000));
   return (
-    <span
-      className="mt-1.5 flex items-center gap-2"
-      title={`Обычно итерация идёт около ${minutes} мин`}>
+    <span className="mt-1.5 flex items-center gap-2" title={t('progress:typical', { minutes })}>
       <span className="relative h-1 flex-1 overflow-hidden rounded-full bg-sunken">
         <span
           className={`absolute inset-y-0 left-0 rounded-full transition-[width] duration-700 ${late ? 'bg-warn' : 'bg-ink'}`}
@@ -884,7 +885,7 @@ function RunProgress({ elapsedMs, typicalMs }: { elapsedMs: number; typicalMs: n
         />
       </span>
       <span className={`font-mono text-[11px] tabular ${late ? 'text-warn' : 'text-text-3'}`}>
-        {late ? `дольше обычного ×${ratio.toFixed(1)}` : `~${minutes} мин`}
+        {late ? t('progress:late', { ratio: ratio.toFixed(1) }) : t('progress:approx', { minutes })}
       </span>
     </span>
   );
@@ -932,32 +933,37 @@ function UsageReport({ usage, costUsd }: { usage: IterationUsage; costUsd: numbe
       : null;
   return (
     <section
-      aria-label="Расход"
+      aria-label={t('progress:usage')}
       className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-3">
       <div className="grid grid-cols-[repeat(auto-fit,minmax(120px,1fr))] gap-3">
-        <UsageFigure label="Стоимость" value={costUsd !== null ? usd(costUsd) : '—'} />
-        <UsageFigure label="Ответ модели" value={tokens(total.output)} />
         <UsageFigure
-          label="Прочитано"
+          label={t('progress:costLabel')}
+          value={costUsd !== null ? usd(costUsd) : '—'}
+        />
+        <UsageFigure label={t('progress:output')} value={tokens(total.output)} />
+        <UsageFigure
+          label={t('progress:read')}
           value={tokens(all)}
-          hint={`из кэша ${Math.round(cached * 100)}%`}
+          hint={t('progress:fromCache', { percent: Math.round(cached * 100) })}
         />
         <UsageFigure
-          label="Пик контекста"
+          label={t('progress:peak')}
           value={usage.peakContext !== null ? tokens(usage.peakContext) : '—'}
-          hint={fill !== null ? `${Math.round(fill * 100)}% окна` : undefined}
+          hint={
+            fill !== null ? t('progress:ofWindow', { percent: Math.round(fill * 100) }) : undefined
+          }
           tone={fill !== null && fill > 0.85 ? 'warn' : undefined}
         />
         <UsageFigure
-          label="Запросов"
+          label={t('progress:requests')}
           value={String(usage.requests)}
-          hint={`${usage.sessions} ${plural(usage.sessions, 'сессия', 'сессии', 'сессий')}`}
+          hint={t('progress:sessions', { count: usage.sessions })}
         />
       </div>
       {fill !== null ? (
         <span
           className="relative h-1 overflow-hidden rounded-full bg-sunken"
-          title="Пик контекста от окна модели">
+          title={t('progress:peakTitle')}>
           <span
             className={`absolute inset-y-0 left-0 rounded-full ${fill > 0.85 ? 'bg-warn' : 'bg-ink'}`}
             style={{ width: `${Math.min(fill, 1) * 100}%` }}
@@ -968,12 +974,12 @@ function UsageReport({ usage, costUsd }: { usage: IterationUsage; costUsd: numbe
         <table className="w-full text-[12px]">
           <thead className="text-left text-text-3">
             <tr>
-              <th className="py-1 font-normal">Модель</th>
-              <th className="py-1 text-right font-normal">Вход</th>
-              <th className="py-1 text-right font-normal">Из кэша</th>
-              <th className="py-1 text-right font-normal">В кэш</th>
-              <th className="py-1 text-right font-normal">Ответ</th>
-              <th className="py-1 text-right font-normal">Стоимость</th>
+              <th className="py-1 font-normal">{t('progress:colModel')}</th>
+              <th className="py-1 text-right font-normal">{t('progress:colInput')}</th>
+              <th className="py-1 text-right font-normal">{t('progress:colCached')}</th>
+              <th className="py-1 text-right font-normal">{t('progress:colCacheWrite')}</th>
+              <th className="py-1 text-right font-normal">{t('progress:colOutput')}</th>
+              <th className="py-1 text-right font-normal">{t('progress:colCost')}</th>
             </tr>
           </thead>
           <tbody className="font-mono text-text-2 tabular">
@@ -1018,10 +1024,10 @@ function UsageFigure({
   );
 }
 
-// Токены коротко: 950, 48,4 тыс., 7,8 млн
+// Токены коротко по языку интерфейса: 950, 48,4 тыс. или 48.4K
 function tokens(count: number): string {
-  if (count < 1000) return String(count);
-  if (count < 1_000_000)
-    return `${(count / 1000).toFixed(count < 10_000 ? 1 : 0).replace('.', ',')} тыс.`;
-  return `${(count / 1_000_000).toFixed(1).replace('.', ',')} млн`;
+  return new Intl.NumberFormat(intlTag(), {
+    notation: 'compact',
+    maximumFractionDigits: count < 10_000 ? 1 : 0,
+  }).format(count);
 }

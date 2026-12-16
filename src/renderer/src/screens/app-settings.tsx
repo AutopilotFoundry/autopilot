@@ -2,14 +2,17 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { ArrowLeft, ArrowRight, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { Trans } from 'react-i18next';
 
 import type { AppSettings, CustomAgentPreset } from '@shared/api';
+import { LANGUAGE_SETTINGS, LOCALE_NAMES, resolveLocale } from '@shared/i18n';
+import type { LanguageSetting } from '@shared/i18n';
 import { THEMES } from '@shared/themes';
 import type { ThemeId } from '@shared/themes';
 import { isNewerVersion } from '@shared/version';
 
 import {
-  AGENT_TEXT,
+  agentText,
   CustomLimitFields,
   probeText,
   useCommandProbe,
@@ -18,6 +21,7 @@ import { ScreenHeader } from '../components/shell';
 import { TelegramSection } from '../components/telegram-settings';
 import { Banner, Button, Field, IconButton, Input, Kbd, Switch } from '../components/ui';
 import { call, errorText } from '../lib/api';
+import { t } from '../lib/i18n';
 import { keys, useAction, useEnvironment, useSettings, useUpdate } from '../lib/queries';
 
 export function AppSettingsScreen() {
@@ -29,18 +33,18 @@ export function AppSettingsScreen() {
   const save = useAction('app.updateSettings', () => [keys.settings, keys.environment]);
   const [draft, setDraft] = useState<AppSettings | null>(null);
   const client = useQueryClient();
-  // Тема применяется и сохраняется сразу по клику: берутся сохранённые настройки, а не черновик,
-  // чтобы несохранённые правки других полей не ушли вместе с ней
-  const saveTheme = useMutation({
-    mutationFn: (theme: AppSettings['theme']) => {
-      if (!settings.data) throw new Error('Настройки ещё не загружены');
-      return call('app.updateSettings', { ...settings.data, theme });
+  // Тема и язык применяются и сохраняются сразу по клику: берутся сохранённые настройки, а не черновик,
+  // чтобы несохранённые правки других полей не ушли вместе с ними
+  const saveAppearance = useMutation({
+    mutationFn: (change: Partial<Pick<AppSettings, 'theme' | 'language'>>) => {
+      if (!settings.data) throw new Error(t('settings:notLoaded'));
+      return call('app.updateSettings', { ...settings.data, ...change });
     },
-    onMutate: theme => {
+    onMutate: change => {
       client.setQueryData<AppSettings>(keys.settings, current =>
-        current ? { ...current, theme } : current,
+        current ? { ...current, ...change } : current,
       );
-      setDraft(current => (current ? { ...current, theme } : current));
+      setDraft(current => (current ? { ...current, ...change } : current));
     },
     onSettled: () => client.invalidateQueries({ queryKey: keys.settings }),
   });
@@ -51,7 +55,7 @@ export function AppSettingsScreen() {
   const dirty = JSON.stringify(draft) !== JSON.stringify(settings.data);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <ScreenHeader title={advanced ? 'Расширенные настройки' : 'Настройки приложения'} />
+      <ScreenHeader title={advanced ? t('settings:advanced') : t('settings:title')} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-[720px] flex-col gap-8 px-8 py-7">
           {advanced ? (
@@ -61,25 +65,26 @@ export function AppSettingsScreen() {
                 onClick={() => void navigate({ search: {} })}
                 className="flex items-center gap-1.5 self-start text-[13px] text-text-2 hover:text-text">
                 <ArrowLeft className="size-4" aria-hidden />
-                Основные настройки
+                {t('settings:back')}
               </button>
               <section className="flex flex-col gap-3" aria-labelledby="envinfo-title">
                 <h2 id="envinfo-title" className="text-[15px] font-semibold">
-                  Окружение
+                  {t('settings:env')}
                 </h2>
-                <p className="text-[13px] text-text-2">
-                  Что видит приложение: git и PATH логин-оболочки, по которому ищутся агенты и
-                  команды проверок.
-                </p>
+                <p className="text-[13px] text-text-2">{t('settings:envAbout')}</p>
                 {environment.data ? (
                   <dl className="grid grid-cols-[140px_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-lg border border-line bg-raised p-4 text-[13px]">
                     <dt className="text-text-3">Git</dt>
-                    <dd className="font-mono">{environment.data.gitVersion ?? 'не найден'}</dd>
+                    <dd className="font-mono">
+                      {environment.data.gitVersion ?? t('settings:gitMissing')}
+                    </dd>
                     <dt className="text-text-3">PATH</dt>
                     <dd>
                       <details>
                         <summary className="cursor-pointer text-[12.5px] text-text-2 hover:text-text">
-                          {environment.data.shellPath.split(/[:;]/).length} путей — показать
+                          {t('settings:paths', {
+                            count: environment.data.shellPath.split(/[:;]/).length,
+                          })}
                         </summary>
                         <p className="mt-1.5 font-mono text-[11.5px] break-all text-text-2">
                           {environment.data.shellPath}
@@ -93,14 +98,14 @@ export function AppSettingsScreen() {
                 className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-5"
                 aria-labelledby="tray-title">
                 <h2 id="tray-title" className="text-[15px] font-semibold">
-                  Строка меню
+                  {t('settings:tray')}
                 </h2>
                 <Switch
                   id="tray"
                   checked={draft.keepRunningInTray}
                   onChange={value => setDraft({ ...draft, keepRunningInTray: value })}
-                  label="Оставаться в строке меню"
-                  description="Закрытое окно не завершает приложение; работающие циклы не останавливаются в любом случае"
+                  label={t('settings:trayKeep')}
+                  description={t('settings:trayKeepAbout')}
                 />
               </section>
               <section
@@ -108,10 +113,10 @@ export function AppSettingsScreen() {
                 aria-labelledby="mini-title">
                 <div className="flex items-center justify-between">
                   <h2 id="mini-title" className="text-[15px] font-semibold">
-                    Мини-окно
+                    {t('settings:mini')}
                   </h2>
                   <Button size="sm" onClick={() => void call('app.toggleMini', null)}>
-                    Открыть или закрыть
+                    {t('settings:miniToggle')}
                   </Button>
                 </div>
                 <Switch
@@ -120,8 +125,8 @@ export function AppSettingsScreen() {
                   onChange={value =>
                     setDraft({ ...draft, miniWindow: { ...draft.miniWindow, enabled: value } })
                   }
-                  label="Открывать при запуске"
-                  description="Маленькое окно со статусом циклов; ещё оно открывается из меню значка"
+                  label={t('settings:miniStart')}
+                  description={t('settings:miniStartAbout')}
                 />
                 <Switch
                   id="mini-top"
@@ -129,37 +134,40 @@ export function AppSettingsScreen() {
                   onChange={value =>
                     setDraft({ ...draft, miniWindow: { ...draft.miniWindow, alwaysOnTop: value } })
                   }
-                  label="Поверх других окон"
+                  label={t('settings:miniTop')}
                 />
               </section>
               <section className="flex flex-col gap-3" aria-labelledby="data-title">
                 <h2 id="data-title" className="text-[15px] font-semibold">
-                  Данные приложения
+                  {t('settings:data')}
                 </h2>
-                <p className="text-[13px] text-text-2">
-                  База истории, сокет командной строки и настройки лежат в папке данных. Файлы
-                  проектов — в их папках .autopilot.
-                </p>
+                <p className="text-[13px] text-text-2">{t('settings:dataAbout')}</p>
                 <div className="flex flex-wrap gap-2">
                   <Button onClick={() => void call('app.openDataFolder', null)}>
-                    Открыть папку данных
+                    {t('settings:openData')}
                   </Button>
                   <Button
                     variant="ghost"
                     disabled={!draft.onboarded && draft.dismissedHints.length === 0}
                     onClick={() => save.mutate({ ...draft, onboarded: false, dismissedHints: [] })}>
-                    Показать чек-лист и подсказки снова
+                    {t('settings:resetHints')}
                   </Button>
                 </div>
               </section>
               <section className="flex flex-col gap-2" aria-labelledby="cli-title">
                 <h2 id="cli-title" className="text-[15px] font-semibold">
-                  Командная строка
+                  {t('settings:cli')}
                 </h2>
                 <p className="text-[13.5px] leading-relaxed text-text-2">
-                  Пока приложение запущено, циклом можно управлять из терминала:{' '}
-                  <Kbd>autopilot status</Kbd> <Kbd>autopilot start royalis</Kbd>{' '}
-                  <Kbd>autopilot stop royalis</Kbd>. Проект называется именем или путём к папке.
+                  <Trans
+                    t={t}
+                    i18nKey="settings:cliAbout"
+                    components={{
+                      k1: <Kbd>{null}</Kbd>,
+                      k2: <Kbd>{null}</Kbd>,
+                      k3: <Kbd>{null}</Kbd>,
+                    }}
+                  />
                 </p>
               </section>
             </>
@@ -167,21 +175,21 @@ export function AppSettingsScreen() {
             <>
               <section className="flex flex-col gap-4" aria-labelledby="env-title">
                 <h2 id="env-title" className="text-[15px] font-semibold">
-                  Агенты
+                  {t('settings:agents')}
                 </h2>
                 {(['claude', 'codex', 'opencode'] as const).map(provider => {
                   const found = environment.data?.agents.find(agent => agent.provider === provider);
                   return (
                     <Field
                       key={provider}
-                      label={AGENT_TEXT[provider].name}
+                      label={agentText(provider).name}
                       htmlFor={`agent-${provider}`}
                       hint={
                         found === undefined
-                          ? 'Проверяю…'
+                          ? t('settings:checking')
                           : found.version
-                            ? `Найден: ${found.version}`
-                            : 'Не найден: имя в PATH или полный путь к CLI'
+                            ? t('settings:found', { version: found.version })
+                            : t('settings:notFound')
                       }>
                       <Input
                         id={`agent-${provider}`}
@@ -204,43 +212,58 @@ export function AppSettingsScreen() {
               </section>
               <section className="flex flex-col gap-3" aria-labelledby="theme-title">
                 <h2 id="theme-title" className="text-[15px] font-semibold">
-                  Оформление
+                  {t('settings:appearance')}
                 </h2>
-                <ThemePicker value={draft.theme} onChange={theme => saveTheme.mutate(theme)} />
+                <ThemePicker
+                  value={draft.theme}
+                  onChange={theme => saveAppearance.mutate({ theme })}
+                />
+              </section>
+              <section className="flex flex-col gap-3" aria-labelledby="language-title">
+                <div>
+                  <h2 id="language-title" className="text-[15px] font-semibold">
+                    {t('settings:language')}
+                  </h2>
+                  <p className="mt-0.5 text-[13px] text-text-2">{t('settings:languageAbout')}</p>
+                </div>
+                <LanguagePicker
+                  value={draft.language}
+                  onChange={language => saveAppearance.mutate({ language })}
+                />
               </section>
               <section
                 className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-5"
                 aria-labelledby="notify-title">
                 <h2 id="notify-title" className="text-[15px] font-semibold">
-                  Уведомления
+                  {t('settings:notify')}
                 </h2>
                 <Switch
                   id="notify-failure"
                   checked={draft.notifyOnFailure}
                   onChange={value => setDraft({ ...draft, notifyOnFailure: value })}
-                  label="Уведомлять об откатах"
-                  description="Системное уведомление, когда итерация откатилась"
+                  label={t('settings:notifyFailure')}
+                  description={t('settings:notifyFailureAbout')}
                 />
                 <Switch
                   id="notify-stop"
                   checked={draft.notifyOnStop}
                   onChange={value => setDraft({ ...draft, notifyOnStop: value })}
-                  label="Уведомлять об остановке цикла"
-                  description="В том числе после неудач подряд и падения"
+                  label={t('settings:notifyStop')}
+                  description={t('settings:notifyStopAbout')}
                 />
                 <Switch
                   id="notify-report"
                   checked={draft.notifyRunReport}
                   onChange={value => setDraft({ ...draft, notifyRunReport: value })}
-                  label="Отчёт в конце запуска"
-                  description="Короткая сводка в уведомлении: итерации, откаты, расход. Без модели и без токенов"
+                  label={t('settings:notifyReport')}
+                  description={t('settings:notifyReportAbout')}
                 />
                 <Switch
                   id="check-updates"
                   checked={draft.checkUpdates}
                   onChange={value => setDraft({ ...draft, checkUpdates: value })}
-                  label="Сообщать о новой версии"
-                  description="При запуске и раз в 30 минут приложение смотрит, не собран ли новый релиз; новая версия — уведомление и ссылка на релиз в боковой панели"
+                  label={t('settings:updates')}
+                  description={t('settings:updatesAbout')}
                 />
                 <UpdateCheck />
               </section>
@@ -251,9 +274,9 @@ export function AppSettingsScreen() {
                 onClick={() => void navigate({ search: { mode: 'advanced' } })}
                 className="flex items-center justify-between rounded-lg border border-line bg-raised px-5 py-4 text-left transition-colors hover:border-line-strong">
                 <span>
-                  <span className="block text-[14px] font-semibold">Расширенные настройки</span>
+                  <span className="block text-[14px] font-semibold">{t('settings:advanced')}</span>
                   <span className="block text-[12.5px] text-text-3">
-                    Окружение и PATH, строка меню, мини-окно, данные приложения, командная строка
+                    {t('settings:advancedAbout')}
                   </span>
                 </span>
                 <ArrowRight className="size-4 text-text-3" aria-hidden />
@@ -261,19 +284,19 @@ export function AppSettingsScreen() {
             </>
           )}
           {save.error ? (
-            <Banner tone="fail" title="Не сохранилось">
+            <Banner tone="fail" title={t('settings:saveFailed')}>
               {errorText(save.error)}
             </Banner>
           ) : null}
           {dirty ? (
             <div className="sticky bottom-4 flex items-center justify-between gap-4 rounded-xl border border-line bg-raised px-5 py-3 shadow-pop">
-              <p className="text-[13px] text-text-2">Есть несохранённые изменения</p>
+              <p className="text-[13px] text-text-2">{t('settings:unsaved')}</p>
               <div className="flex gap-2">
                 <Button variant="ghost" onClick={() => setDraft(settings.data ?? null)}>
-                  Отменить
+                  {t('settings:discard')}
                 </Button>
                 <Button variant="primary" busy={save.isPending} onClick={() => save.mutate(draft)}>
-                  Сохранить
+                  {t('settings:save')}
                 </Button>
               </div>
             </div>
@@ -293,23 +316,23 @@ function UpdateCheck() {
   return (
     <div className="flex items-center justify-between gap-4 rounded-lg border border-line bg-raised px-4 py-3">
       <p className="text-[13px] text-text-2">
-        Версия {state.current}
+        {t('settings:version', { version: state.current })}
         {state.error ? (
           <span className="text-fail"> · {state.error}</span>
         ) : newer ? (
-          <span className="text-ink"> · вышла {state.latest}</span>
+          <span className="text-ink">{t('settings:released', { version: state.latest })}</span>
         ) : state.checkedAt ? (
-          ' · последняя'
+          t('settings:latest')
         ) : null}
       </p>
       <div className="flex gap-2">
         {newer ? (
           <Button size="sm" onClick={() => void call('app.openRelease', null)}>
-            Открыть релиз
+            {t('settings:openRelease')}
           </Button>
         ) : null}
         <Button size="sm" busy={check.isPending} onClick={() => check.mutate()}>
-          Проверить сейчас
+          {t('settings:checkNow')}
         </Button>
       </div>
     </div>
@@ -332,18 +355,18 @@ function DigestSection({
       className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-5"
       aria-labelledby="digest-title">
       <h2 id="digest-title" className="text-[15px] font-semibold">
-        Ежедневная сводка
+        {t('settings:digest')}
       </h2>
       <Switch
         id="digest-enabled"
         checked={digest.enabled}
         onChange={value => set({ enabled: value })}
-        label="Присылать сводку за сутки"
-        description="По всем проектам, где были итерации: в подключённый чат Telegram и на вебхук. Если компьютер спал, уйдёт при первой возможности после времени"
+        label={t('settings:digestOn')}
+        description={t('settings:digestOnAbout')}
       />
       <div className="flex flex-wrap items-center gap-4">
         <label className="flex items-center gap-2 text-[13px] text-text-2">
-          в
+          {t('settings:at')}
           <Input
             type="time"
             className="w-28 font-mono"
@@ -358,13 +381,13 @@ function DigestSection({
             checked={digest.withSummary}
             onChange={event => set({ withSummary: event.target.checked })}
           />
-          с пересказом модели (центы за проект)
+          {t('settings:withSummary')}
         </label>
       </div>
       <Field
-        label="Вебхук"
+        label={t('settings:webhook')}
         htmlFor="digest-webhook"
-        hint="https адрес: сводка уйдёт JSON-ом с полями text и content (Slack, Discord, свой сервер)">
+        hint={t('settings:webhookHint')}>
         <Input
           id="digest-webhook"
           className="font-mono text-[13px]"
@@ -375,18 +398,18 @@ function DigestSection({
       </Field>
       <div className="flex items-center gap-3">
         <Button busy={sendNow.isPending} onClick={() => sendNow.mutate()}>
-          Отправить сейчас
+          {t('settings:sendNow')}
         </Button>
         {sendNow.isSuccess ? (
-          <span className="text-[13px] text-ok">Отправлено в каналов: {sendNow.data.sent}</span>
+          <span className="text-[13px] text-ok">
+            {t('settings:sent', { count: sendNow.data.sent })}
+          </span>
         ) : null}
         {sendNow.error ? (
           <span className="text-[13px] text-fail">{errorText(sendNow.error)}</span>
         ) : null}
       </div>
-      <p className="text-[12.5px] text-text-3">
-        Отправка сейчас берёт сохранённые настройки: сначала сохрани изменения.
-      </p>
+      <p className="text-[12.5px] text-text-3">{t('settings:sendNowNote')}</p>
     </section>
   );
 }
@@ -404,11 +427,8 @@ function CustomAgentsLibrary({
   return (
     <div className="flex flex-col gap-3">
       <div>
-        <p className="text-[13.5px] font-medium">Свои агенты</p>
-        <p className="text-[12.5px] text-text-3">
-          Любой CLI, который принимает промпт на stdin и пишет ответ в stdout. Сохранённый здесь
-          агент выбирается в проекте основным или запасным.
-        </p>
+        <p className="text-[13.5px] font-medium">{t('settings:custom')}</p>
+        <p className="text-[12.5px] text-text-3">{t('settings:customAbout')}</p>
       </div>
       {agents.map(agent => (
         <CustomAgentRow
@@ -429,7 +449,7 @@ function CustomAgentsLibrary({
             ...agents,
             {
               id: crypto.randomUUID(),
-              name: `Агент ${agents.length + 1}`,
+              name: t('settings:agentName', { number: agents.length + 1 }),
               command: '',
               args: ['{model}'],
               limitPattern: '',
@@ -437,7 +457,7 @@ function CustomAgentsLibrary({
             },
           ])
         }>
-        Добавить агента
+        {t('settings:addAgent')}
       </Button>
     </div>
   );
@@ -456,7 +476,7 @@ function CustomAgentRow({
   const failed = found === false && agent.command.trim().length > 0;
   return (
     <div className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1.4fr)_auto] items-start gap-3 rounded-lg border border-line bg-raised p-4">
-      <Field label="Имя" htmlFor={`preset-${agent.id}-name`}>
+      <Field label={t('settings:name')} htmlFor={`preset-${agent.id}-name`}>
         <Input
           id={`preset-${agent.id}-name`}
           value={agent.name}
@@ -464,7 +484,7 @@ function CustomAgentRow({
         />
       </Field>
       <Field
-        label="Команда"
+        label={t('settings:command')}
         htmlFor={`preset-${agent.id}-command`}
         hint={failed ? undefined : probeText(found)}
         error={failed ? probeText(false) : null}>
@@ -477,9 +497,9 @@ function CustomAgentRow({
         />
       </Field>
       <Field
-        label="Аргументы"
+        label={t('settings:args')}
         htmlFor={`preset-${agent.id}-args`}
-        hint="Подстановки {model}, {effort}, {cwd}">
+        hint={t('settings:argsHint')}>
         <Input
           id={`preset-${agent.id}-args`}
           className="font-mono text-[13px]"
@@ -493,7 +513,7 @@ function CustomAgentRow({
       </div>
       <IconButton
         icon={Trash2}
-        label={`Убрать агента ${agent.name}`}
+        label={t('settings:removeAgent', { name: agent.name })}
         className="mt-7 hover:text-fail"
         onClick={onRemove}
       />
@@ -508,7 +528,7 @@ function ThemePicker({ value, onChange }: { value: ThemeId; onChange: (theme: Th
     <div
       className="grid grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-2.5"
       role="radiogroup"
-      aria-label="Тема">
+      aria-label={t('settings:theme')}>
       {THEMES.map(theme => (
         <button
           key={theme.id}
@@ -528,9 +548,42 @@ function ThemePicker({ value, onChange }: { value: ThemeId; onChange: (theme: Th
             </span>
           )}
           <span className="flex flex-col px-1 pb-0.5">
-            <span className="text-[13px] font-semibold">{theme.label}</span>
-            <span className="text-[11.5px] leading-snug text-text-3">{theme.about}</span>
+            <span className="text-[13px] font-semibold">
+              {t(`settings:themes.${theme.id}.label`)}
+            </span>
+            <span className="text-[11.5px] leading-snug text-text-3">
+              {t(`settings:themes.${theme.id}.about`)}
+            </span>
           </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// Выбор языка: «как в системе» и языки, каждый подписан на себе самом
+function LanguagePicker({
+  value,
+  onChange,
+}: {
+  value: LanguageSetting;
+  onChange: (language: LanguageSetting) => void;
+}) {
+  // Язык, в который раскрывается «как в системе», — тем же правилом, что в главном процессе
+  const systemLocale = resolveLocale('system', navigator.languages);
+  return (
+    <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('settings:language')}>
+      {LANGUAGE_SETTINGS.map(language => (
+        <button
+          key={language}
+          type="button"
+          role="radio"
+          aria-checked={value === language}
+          onClick={() => onChange(language)}
+          className="rounded-lg border border-line bg-raised px-4 py-2 text-[13px] font-medium transition-colors hover:border-line-strong aria-checked:border-ink aria-checked:ring-1 aria-checked:ring-ink">
+          {language === 'system'
+            ? t('settings:languageSystemIs', { language: LOCALE_NAMES[systemLocale] })
+            : LOCALE_NAMES[language]}
         </button>
       ))}
     </div>

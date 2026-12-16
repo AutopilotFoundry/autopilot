@@ -5,16 +5,11 @@ import type { AssistChoice, AssistSetup } from '@shared/assist';
 import type { ProjectConfig } from '@shared/project-config';
 
 import { call, errorText } from '../lib/api';
+import { t } from '../lib/i18n';
 
 import { AssistChoiceFields, AssistCostNote, defaultAssistChoice } from './ai-assist';
 import { withPreset } from './settings-extras';
 import { Button, Field, Textarea } from './ui';
-
-const MODE_TEXT: Record<AssistSetup['mode'], string> = {
-  economy: 'Экономный',
-  balanced: 'Сбалансированный',
-  quality: 'Максимум качества',
-};
 
 // Настройка, которую предложил агент, поверх черновика мастера: название, идея, цели, режим, фокус и проверки
 // найденных репозиториев. Остальное (агент, ветки, лимиты) остаётся по умолчанию
@@ -69,17 +64,11 @@ export function QuickSetupCard({
       <div>
         <h3 className="flex items-center gap-2 text-[15px] font-semibold">
           <Sparkles className="size-4 text-ink" aria-hidden />
-          Быстрая настройка с ИИ
+          {t('ui:quickSetup.title')}
         </h3>
-        <p className="mt-1 text-[13px] leading-relaxed text-text-2">
-          Расскажи в паре фраз, что это за проект и чего ты от него хочешь. Агент изучит папку и сам
-          заполнит идею, цели, режим работы, проверки и первые задачи. Ты увидишь, что настроилось и
-          почему, и всё можно поправить. Можно пропустить и настроить вручную по шагам.
-        </p>
+        <p className="mt-1 text-[13px] leading-relaxed text-text-2">{t('ui:quickSetup.about')}</p>
       </div>
-      <Field
-        label="Что за проект и чего хочешь"
-        hint="Например: «Телеграм-бот для записи к врачу. Нужен стабильный MVP за неделю, без лишних фич, бюджет небольшой»">
+      <Field label={t('ui:quickSetup.wish')} hint={t('ui:quickSetup.wishHint')}>
         <Textarea rows={3} value={wish} onChange={event => setWish(event.target.value)} />
       </Field>
       <AssistChoiceFields config={config} choice={choice} onChange={setChoice} />
@@ -92,13 +81,13 @@ export function QuickSetupCard({
           busy={running !== null}
           disabled={!choice.model.trim()}
           onClick={run}>
-          {running ? 'Агент изучает проект…' : 'Настроить с ИИ'}
+          {running ? t('ui:quickSetup.running') : t('ui:quickSetup.run')}
         </Button>
         {running ? (
           <Button
             variant="ghost"
             onClick={() => void call('assist.cancel', { requestId: running })}>
-            Остановить
+            {t('ui:quickSetup.stop')}
           </Button>
         ) : null}
       </div>
@@ -117,16 +106,19 @@ export function SetupSummary({
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-ok/40 bg-raised p-5">
       <div className="flex items-baseline justify-between gap-3">
-        <h3 className="text-[15px] font-semibold">Что настроилось</h3>
+        <h3 className="text-[15px] font-semibold">{t('ui:quickSetup.result')}</h3>
         <span className="text-[12px] text-text-3">
           {meta.agent}
           {meta.costUsd !== null ? ` · $${meta.costUsd.toFixed(2)}` : ''}
         </span>
       </div>
       <p className="text-[13px] text-text-2">
-        Режим: <span className="font-medium text-text">{MODE_TEXT[setup.mode]}</span>
+        {t('ui:quickSetup.modeLabel')}{' '}
+        <span className="font-medium text-text">{t(`ui:quickSetup.mode.${setup.mode}`)}</span>
         {setup.backlog.trim()
-          ? ` · первых задач: ${setup.backlog.split('\n').filter(line => line.startsWith('- [ ]')).length}`
+          ? t('ui:quickSetup.firstTasks', {
+              count: setup.backlog.split('\n').filter(line => line.startsWith('- [ ]')).length,
+            })
           : ''}
       </p>
       <ul className="flex flex-col gap-2">
@@ -137,9 +129,7 @@ export function SetupSummary({
           </li>
         ))}
       </ul>
-      <p className="text-[12.5px] text-text-3">
-        Всё это можно поменять на шагах ниже и потом в настройках проекта.
-      </p>
+      <p className="text-[12.5px] text-text-3">{t('ui:quickSetup.adjust')}</p>
     </div>
   );
 }

@@ -45,6 +45,7 @@ import { SplitView, usePane } from '../components/resizable';
 import type { PaneOptions } from '../components/resizable';
 import { Banner, Button, IconButton, Input, Textarea } from '../components/ui';
 import { errorText } from '../lib/api';
+import { intlTag, t } from '../lib/i18n';
 import {
   keys,
   useAction,
@@ -54,15 +55,11 @@ import {
   useProject,
 } from '../lib/queries';
 import { useDebounced } from '../lib/use-debounced';
-import { TASK_ORIGIN_LABELS } from '../lib/vocabulary';
+import { originLabel } from '../lib/vocabulary';
 
 type Tab = 'open' | 'done' | 'blocked';
 
-const TABS: { value: Tab; label: string }[] = [
-  { value: 'open', label: 'Открытые' },
-  { value: 'done', label: 'Сделанные' },
-  { value: 'blocked', label: 'Заблокированные' },
-];
+const TABS: Tab[] = ['open', 'done', 'blocked'];
 
 // Перетаскивание задачи: в данных — только её id
 const DRAG_TYPE = 'application/x-backlog-item';
@@ -96,10 +93,7 @@ export function BacklogScreen() {
     });
   return (
     <div className="mx-auto flex max-w-[980px] flex-col gap-5 px-8 py-6">
-      <p className="max-w-[72ch] text-[13.5px] leading-relaxed text-text-2">
-        Порядок — это приоритет: цикл берёт первую открытую задачу и делает её подзадачи по одной за
-        итерацию. Когда все подзадачи закрыты, задачу принимает приёмка или она считается сделанной.
-      </p>
+      <p className="max-w-[72ch] text-[13.5px] leading-relaxed text-text-2">{t('backlog:about')}</p>
       <div className="flex items-center gap-3">
         <div className="relative min-w-0 flex-1">
           <Search
@@ -110,24 +104,24 @@ export function BacklogScreen() {
             type="search"
             value={query}
             onChange={event => setQuery(event.target.value)}
-            placeholder="Поиск: название, описание, метка, подзадача"
-            aria-label="Поиск задач"
+            placeholder={t('backlog:search')}
+            aria-label={t('backlog:searchLabel')}
             className="pl-8"
           />
         </div>
         <div
           className="flex shrink-0 rounded-md border border-line bg-raised p-0.5"
           role="tablist"
-          aria-label="Задачи">
+          aria-label={t('backlog:list')}>
           {TABS.map(entry => (
             <button
-              key={entry.value}
+              key={entry}
               type="button"
               role="tab"
-              aria-selected={tab === entry.value}
-              onClick={() => setTab(entry.value)}
+              aria-selected={tab === entry}
+              onClick={() => setTab(entry)}
               className="cursor-pointer rounded px-2.5 py-1 text-[12.5px] text-text-2 aria-selected:bg-sunken aria-selected:font-medium aria-selected:text-text">
-              {entry.label}
+              {t(`backlog:tabs.${entry}`)}
             </button>
           ))}
         </div>
@@ -195,7 +189,7 @@ function OpenTasks({
   return (
     <div className="flex flex-col gap-3">
       {error ? (
-        <Banner tone="fail" title="Бэклог не изменён">
+        <Banner tone="fail" title={t('backlog:notChanged')}>
           {errorText(error)}
         </Banner>
       ) : null}
@@ -218,21 +212,20 @@ function OpenTasks({
             onClick={() => setAdding(true)}
             className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-line-strong py-3 text-[13.5px] text-text-2 transition-colors hover:border-ink hover:bg-ink-soft hover:text-ink">
             <Plus className="size-4" aria-hidden />
-            Добавить задачу
+            {t('backlog:addTask')}
           </button>
           <Button icon={ClipboardList} className="h-auto" onClick={() => setPasting(true)}>
-            Вставить списком
+            {t('backlog:paste')}
           </Button>
         </div>
       )}
       {backlog.isSuccess && items.length === 0 ? (
         <p className="rounded-lg border border-line bg-raised px-5 py-8 text-center text-[13.5px] leading-relaxed text-text-2">
-          Задач нет. Когда цикл найдёт пустой бэклог, он сам проанализирует проект и заведёт задачи
-          — если задачи в этом проекте ставит не только человек.
+          {t('backlog:empty')}
         </p>
       ) : null}
       {query && backlog.isSuccess && items.length > 0 && shown.length === 0 ? (
-        <p className="px-1 text-[13px] text-text-3">Ничего не нашлось среди открытых задач</p>
+        <p className="px-1 text-[13px] text-text-3">{t('backlog:noOpen')}</p>
       ) : null}
       <ol className="flex flex-col gap-2">
         {revealed.visible.map(item => {
@@ -341,13 +334,13 @@ function ItemRow({
           onClick={event => event.stopPropagation()}>
           <IconButton
             icon={ArrowUp}
-            label="Выше"
+            label={t('backlog:up')}
             disabled={index === 0 || busy}
             onClick={() => onMove(index - 1)}
           />
           <IconButton
             icon={ArrowDown}
-            label="Ниже"
+            label={t('backlog:down')}
             disabled={last || busy}
             onClick={() => onMove(index + 1)}
           />
@@ -361,18 +354,20 @@ function ItemBadges({ item, current }: { item: BacklogItemRecord; current: boole
   const done = item.subtasks.filter(subtask => subtask.status === 'done').length;
   return (
     <span className="flex flex-wrap items-center gap-1.5">
-      {current ? <Badge tone="ink">в работе</Badge> : null}
+      {current ? <Badge tone="ink">{t('backlog:inWork')}</Badge> : null}
       {item.subtasks.length > 0 ? (
         <Badge tone="plain">
-          подзадач {done}/{item.subtasks.length}
+          {t('backlog:subtasksProgress', { done, total: item.subtasks.length })}
         </Badge>
       ) : null}
       {item.requirements.length > 0 ? (
-        <Badge tone="plain">требований {item.requirements.length}</Badge>
+        <Badge tone="plain">
+          {t('backlog:requirementsCount', { count: item.requirements.length })}
+        </Badge>
       ) : null}
       {item.reviewReturns + item.pmReturns > 0 ? (
         <Badge tone="warn">
-          возвратов: техревью {item.reviewReturns}, ПМ {item.pmReturns}
+          {t('backlog:returnsBadge', { review: item.reviewReturns, pm: item.pmReturns })}
         </Badge>
       ) : null}
       {item.branch ? <Badge tone="plain">{item.branch}</Badge> : null}
@@ -447,13 +442,13 @@ function TaskDialog({
                 {item.title}
               </Dialog.Title>
             </div>
-            <IconButton icon={X} label="Закрыть" onClick={requestClose} />
+            <IconButton icon={X} label={t('backlog:close')} onClick={requestClose} />
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto bg-sunken px-6 py-5">
             <SplitView
               pane={columns}
-              label="Ширина колонки подзадач"
-              restoreLabel="Подзадачи"
+              label={t('backlog:subtasksWidth')}
+              restoreLabel={t('backlog:subtasks')}
               side={
                 <div className="flex min-w-0 flex-col gap-4">
                   <SubtasksSection
@@ -467,13 +462,13 @@ function TaskDialog({
               }>
               <div className="flex min-w-0 flex-col gap-4">
                 <Section
-                  title="Описание и метки"
+                  title={t('backlog:details')}
                   summary={item.tags.length > 0 ? item.tags.join(' ') : undefined}
                   defaultOpen={!item.specced || finished}
                   keepOpen={formDirty}>
                   {finished ? (
                     <p className="text-[13px] leading-relaxed whitespace-pre-wrap text-text-2">
-                      {stripAttachments(item.body).trim() || 'Без описания'}
+                      {stripAttachments(item.body).trim() || t('backlog:noDescription')}
                     </p>
                   ) : (
                     <TaskForm
@@ -507,33 +502,33 @@ function TaskDialog({
                     size="sm"
                     icon={RotateCcw}
                     disabled={pending}
-                    title="Сделанные подзадачи остаются, заблокированные открываются заново"
+                    title={t('backlog:reopenTitle')}
                     onClick={() =>
                       confirm.ask({
-                        title: 'Вернуть задачу в работу?',
-                        body: 'Задача встанет в конец бэклога. Сделанные подзадачи останутся сделанными, заблокированные откроются заново. Если открытых подзадач не будет, цикл сразу отдаст задачу на приёмку.',
-                        confirmLabel: 'Вернуть в работу',
+                        title: t('backlog:reopenQuestion'),
+                        body: t('backlog:reopenBody'),
+                        confirmLabel: t('backlog:reopen'),
                         tone: 'primary',
                         onConfirm: () => reopen.mutate({ itemId: item.id }),
                       })
                     }>
-                    Вернуть в работу
+                    {t('backlog:reopen')}
                   </Button>
                   <Button
                     size="sm"
                     variant="ghost"
                     icon={Undo2}
                     disabled={pending}
-                    title="Все подзадачи, и сделанные тоже, открываются заново; возвраты приёмки обнуляются"
+                    title={t('backlog:restartTitle')}
                     onClick={() =>
                       confirm.ask({
-                        title: 'Начать задачу заново?',
-                        body: 'Все подзадачи, и сделанные тоже, откроются заново, счётчики возвратов приёмки обнулятся. Агент пройдёт задачу с начала.',
-                        confirmLabel: 'Начать заново',
+                        title: t('backlog:restartQuestion'),
+                        body: t('backlog:restartBody'),
+                        confirmLabel: t('backlog:restartConfirm'),
                         onConfirm: () => restart.mutate({ itemId: item.id }),
                       })
                     }>
-                    Начать заново: все подзадачи
+                    {t('backlog:restart')}
                   </Button>
                 </>
               ) : (
@@ -546,13 +541,13 @@ function TaskDialog({
                       disabled={pending}
                       onClick={() =>
                         confirm.ask({
-                          title: 'Сбросить требования?',
-                          body: 'Цель, требования и «не входит» удалятся, счётчики возвратов обнулятся. Перед следующей подзадачей продакт-менеджер напишет требования заново.',
-                          confirmLabel: 'Сбросить',
+                          title: t('backlog:resetSpecQuestion'),
+                          body: t('backlog:resetSpecBody'),
+                          confirmLabel: t('backlog:resetSpecConfirm'),
                           onConfirm: () => resetSpec.mutate({ itemId: item.id }),
                         })
                       }>
-                      Сбросить требования
+                      {t('backlog:resetSpec')}
                     </Button>
                   ) : null}
                   <Button
@@ -562,14 +557,14 @@ function TaskDialog({
                     disabled={pending}
                     onClick={() =>
                       confirm.ask({
-                        title: 'Заблокировать задачу?',
-                        body: 'Задача уйдёт в заблокированные, цикл возьмётся за следующую. Вернуть её можно из вкладки «Заблокированные».',
-                        confirmLabel: 'Заблокировать',
+                        title: t('backlog:blockQuestion'),
+                        body: t('backlog:blockBody'),
+                        confirmLabel: t('backlog:block'),
                         onConfirm: () =>
-                          block.mutate({ itemId: item.id, reason: 'заблокировано человеком' }),
+                          block.mutate({ itemId: item.id, reason: t('backlog:blockedByHuman') }),
                       })
                     }>
-                    Заблокировать
+                    {t('backlog:block')}
                   </Button>
                 </>
               )}
@@ -581,13 +576,13 @@ function TaskDialog({
               disabled={pending}
               onClick={() =>
                 confirm.ask({
-                  title: 'Удалить задачу?',
-                  body: `«${item.title}» и все её подзадачи удалятся без возврата.`,
-                  confirmLabel: 'Удалить',
+                  title: t('backlog:deleteTaskQuestion'),
+                  body: t('backlog:deleteTaskBody', { title: item.title }),
+                  confirmLabel: t('backlog:delete'),
                   onConfirm: () => remove.mutate({ itemId: item.id }, { onSuccess: onClose }),
                 })
               }>
-              Удалить задачу
+              {t('backlog:deleteTask')}
             </Button>
           </div>
         </Dialog.Content>
@@ -595,13 +590,13 @@ function TaskDialog({
       <ConfirmDialog
         open={confirmClose}
         onOpenChange={setConfirmClose}
-        title="Закрыть без сохранения?"
-        confirmLabel="Закрыть"
+        title={t('backlog:closeQuestion')}
+        confirmLabel={t('backlog:close')}
         onConfirm={() => {
           setConfirmClose(false);
           onClose();
         }}>
-        Изменения в задаче не сохранены и пропадут.
+        {t('backlog:unsaved')}
       </ConfirmDialog>
       {confirm.dialog}
     </Dialog.Root>
@@ -688,8 +683,8 @@ function SubtasksSection({
   };
   return (
     <Section
-      title="Подзадачи"
-      summary={total > 0 ? `${done} из ${total}` : 'нет'}
+      title={t('backlog:subtasks')}
+      summary={total > 0 ? t('backlog:ofTotal', { done, total }) : t('backlog:none')}
       action={
         readOnly ? undefined : (
           <Button
@@ -697,7 +692,7 @@ function SubtasksSection({
             variant="ghost"
             icon={Plus}
             onClick={() => document.getElementById(inputId)?.focus()}>
-            Подзадача
+            {t('backlog:subtask')}
           </Button>
         )
       }>
@@ -710,10 +705,7 @@ function SubtasksSection({
             />
           </div>
         ) : (
-          <p className="text-text-3">
-            Пока нет: их напишет продакт-менеджер, если он включён, или агент сделает задачу целиком
-            и при необходимости разделит её сам.
-          </p>
+          <p className="text-text-3">{t('backlog:noSubtasks')}</p>
         )}
         {total > 0 ? (
           <ol className="flex flex-col gap-0.5">
@@ -751,11 +743,11 @@ function SubtasksSection({
                   setDraft('');
                 }
               }}
-              placeholder="Новая подзадача — одно изменение на одну сессию агента. Enter — добавить"
-              aria-label="Новая подзадача"
+              placeholder={t('backlog:newSubtask')}
+              aria-label={t('backlog:newSubtaskLabel')}
             />
             <Button icon={Plus} busy={add.isPending} disabled={!draft.trim()} onClick={submit}>
-              Добавить
+              {t('backlog:add')}
             </Button>
           </div>
         )}
@@ -770,12 +762,12 @@ function RequirementsSection({ item }: { item: BacklogItemRecord }) {
   if (!item.goal && item.requirements.length === 0) return null;
   return (
     <Section
-      title="Требования продакт-менеджера"
+      title={t('backlog:pmRequirements')}
       summary={item.requirements.length > 0 ? String(item.requirements.length) : undefined}>
       <div className="flex flex-col gap-3 text-[13px] leading-relaxed text-text-2">
         {item.goal ? (
           <p className="rounded-md bg-sunken px-3 py-2">
-            <span className="font-medium text-text">Зачем: </span>
+            <span className="font-medium text-text">{t('backlog:why')}</span>
             {item.goal}
           </p>
         ) : null}
@@ -793,7 +785,7 @@ function RequirementsSection({ item }: { item: BacklogItemRecord }) {
         ) : null}
         {item.outOfScope.length > 0 ? (
           <div>
-            <p className="text-[12px] font-medium text-text-3">Не входит</p>
+            <p className="text-[12px] font-medium text-text-3">{t('backlog:outOfScope')}</p>
             <ul className="mt-0.5 flex flex-col gap-0.5 text-text-3">
               {item.outOfScope.map(entry => (
                 <li key={entry}>— {entry}</li>
@@ -810,26 +802,36 @@ function RequirementsSection({ item }: { item: BacklogItemRecord }) {
 function FactsSection({ item, current }: { item: BacklogItemRecord; current: boolean }) {
   const facts: { label: string; value: ReactNode }[] = [
     {
-      label: 'Статус',
+      label: t('backlog:facts.status'),
       value:
         item.status === 'done'
-          ? `сделана${item.finishedAt ? ` ${new Date(item.finishedAt).toLocaleString()}` : ''}`
+          ? item.finishedAt
+            ? t('backlog:facts.doneAt', { at: new Date(item.finishedAt).toLocaleString(intlTag()) })
+            : t('backlog:facts.done')
           : item.status === 'blocked'
-            ? `заблокирована${item.note ? `: ${item.note}` : ''}`
+            ? item.note
+              ? t('backlog:facts.blockedWhy', { note: item.note })
+              : t('backlog:facts.blocked')
             : current
-              ? 'в работе — цикл делает её сейчас'
-              : 'ждёт очереди',
+              ? t('backlog:facts.current')
+              : t('backlog:facts.waiting'),
     },
-    { label: 'Требования', value: item.specced ? 'написаны' : 'ещё нет' },
     {
-      label: 'Возвраты',
-      value: `техревью ${item.reviewReturns}, продакт-менеджер ${item.pmReturns}`,
+      label: t('backlog:facts.requirements'),
+      value: item.specced ? t('backlog:facts.written') : t('backlog:facts.notYet'),
+    },
+    {
+      label: t('backlog:facts.returns'),
+      value: t('backlog:facts.returnsValue', { review: item.reviewReturns, pm: item.pmReturns }),
     },
   ];
   if (item.branch)
-    facts.push({ label: 'Ветка', value: <span className="font-mono">{item.branch}</span> });
+    facts.push({
+      label: t('backlog:facts.branch'),
+      value: <span className="font-mono">{item.branch}</span>,
+    });
   return (
-    <Section title="Сведения">
+    <Section title={t('backlog:facts.title')}>
       <div className="flex flex-col gap-3 text-[13px]">
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
           {facts.map(fact => (
@@ -841,7 +843,7 @@ function FactsSection({ item, current }: { item: BacklogItemRecord; current: boo
         </dl>
         {item.lastReturned.length > 0 ? (
           <div className="rounded-md border border-warn/30 bg-warn-soft px-3 py-2">
-            <p className="text-[12px] font-medium text-warn">Вернули в последний раз</p>
+            <p className="text-[12px] font-medium text-warn">{t('backlog:lastReturned')}</p>
             <ul className="mt-1 flex flex-col gap-0.5 text-[12.5px] text-text-2">
               {item.lastReturned.map(title => (
                 <li key={title}>— {title}</li>
@@ -913,7 +915,7 @@ function SubtaskRow({
         <Input
           autoFocus
           value={title}
-          aria-label="Название подзадачи"
+          aria-label={t('backlog:subtaskTitle')}
           onChange={event => setTitle(event.target.value)}
           onKeyDown={event => {
             if (event.key === 'Enter') {
@@ -925,14 +927,14 @@ function SubtaskRow({
         <Textarea
           rows={3}
           value={body}
-          aria-label="Подробности подзадачи"
-          placeholder="Подробности: что сделать, где, как проверить"
+          aria-label={t('backlog:subtaskDetails')}
+          placeholder={t('backlog:subtaskDetailsPlaceholder')}
           onChange={event => setBody(event.target.value)}
         />
         {update.error ? <p className="text-[12.5px] text-fail">{errorText(update.error)}</p> : null}
         <div className="flex justify-end gap-2">
           <Button size="sm" variant="ghost" onClick={cancel}>
-            Отмена
+            {t('backlog:cancel')}
           </Button>
           <Button
             size="sm"
@@ -940,7 +942,7 @@ function SubtaskRow({
             busy={update.isPending}
             disabled={!title.trim() || !dirty}
             onClick={save}>
-            Сохранить
+            {t('backlog:save')}
           </Button>
         </div>
       </li>
@@ -967,7 +969,7 @@ function SubtaskRow({
           </span>
           <span
             className={`ml-2 inline-block rounded px-1.5 py-px text-[11px] whitespace-nowrap ${ORIGIN_TONE[subtask.origin]}`}>
-            {TASK_ORIGIN_LABELS[subtask.origin]}
+            {originLabel(subtask.origin)}
           </span>
         </button>
         {readOnly ? (
@@ -979,45 +981,45 @@ function SubtaskRow({
               disabled={redo.isPending}
               onClick={() =>
                 confirm.ask({
-                  title: 'Переделать подзадачу?',
-                  body: `«${subtask.title}» откроется заново, задача вернётся в конец бэклога. Остальные подзадачи останутся как есть.`,
-                  confirmLabel: 'Переделать',
+                  title: t('backlog:redoQuestion'),
+                  body: t('backlog:redoSubtaskBody', { title: subtask.title }),
+                  confirmLabel: t('backlog:redo'),
                   tone: 'primary',
                   onConfirm: () => redo.mutate({ subtaskId: subtask.id }),
                 })
               }>
-              Переделать
+              {t('backlog:redo')}
             </Button>
           </div>
         ) : null}
         {readOnly ? null : (
           <div className="flex shrink-0 opacity-0 transition-opacity group-focus-within/sub:opacity-100 group-hover/sub:opacity-100">
-            <IconButton icon={Pencil} label="Изменить" disabled={busy} onClick={onEdit} />
+            <IconButton icon={Pencil} label={t('backlog:edit')} disabled={busy} onClick={onEdit} />
             {subtask.status === 'open' ? (
               <IconButton
                 icon={Check}
-                label="Отметить сделанной"
+                label={t('backlog:markDone')}
                 disabled={busy}
                 onClick={() => status.mutate({ subtaskId: subtask.id, status: 'done' })}
               />
             ) : (
               <IconButton
                 icon={RotateCcw}
-                label="Вернуть в работу"
+                label={t('backlog:reopen')}
                 disabled={busy}
                 onClick={() => status.mutate({ subtaskId: subtask.id, status: 'open' })}
               />
             )}
             <IconButton
               icon={Trash2}
-              label="Удалить подзадачу"
+              label={t('backlog:deleteSubtask')}
               disabled={busy}
               className="hover:text-fail"
               onClick={() =>
                 confirm.ask({
-                  title: 'Удалить подзадачу?',
-                  body: `«${subtask.title}» удалится без возврата.`,
-                  confirmLabel: 'Удалить',
+                  title: t('backlog:deleteSubtaskQuestion'),
+                  body: t('backlog:deleteSubtaskBody', { title: subtask.title }),
+                  confirmLabel: t('backlog:delete'),
                   onConfirm: () => remove.mutate({ subtaskId: subtask.id }),
                 })
               }
@@ -1030,7 +1032,7 @@ function SubtaskRow({
           {subtask.body ? <p className="whitespace-pre-wrap text-text-2">{subtask.body}</p> : null}
           {subtask.note ? (
             <p className="rounded bg-sunken px-2 py-1 text-text-3">
-              <span className="font-medium text-text-2">Агент: </span>
+              <span className="font-medium text-text-2">{t('backlog:agentNote')}</span>
               {subtask.note}
             </p>
           ) : null}
@@ -1080,17 +1082,17 @@ function History({
   return (
     <div className="flex flex-col gap-2">
       {error ? (
-        <Banner tone="fail" title="Не изменено">
+        <Banner tone="fail" title={t('backlog:notChangedShort')}>
           {errorText(error)}
         </Banner>
       ) : null}
       {history.isSuccess && items.length === 0 ? (
         <p className="rounded-lg border border-line bg-raised px-5 py-8 text-center text-[13.5px] text-text-2">
           {query
-            ? 'Ничего не нашлось.'
+            ? t('backlog:history.nothing')
             : status === 'done'
-              ? 'Сделанных задач пока нет.'
-              : 'Заблокированных задач нет.'}
+              ? t('backlog:history.noDone')
+              : t('backlog:history.noBlocked')}
         </p>
       ) : null}
       <ol className="flex flex-col gap-1.5">
@@ -1117,7 +1119,10 @@ function History({
               {item.note ? <p className="text-[12.5px] text-text-3">{item.note}</p> : null}
               <p className="text-[12px] text-text-3">
                 {item.subtasks.length > 0
-                  ? `подзадач ${item.subtasks.filter(entry => entry.status === 'done').length}/${item.subtasks.length}`
+                  ? t('backlog:subtasksProgress', {
+                      done: item.subtasks.filter(entry => entry.status === 'done').length,
+                      total: item.subtasks.length,
+                    })
                   : ''}
                 {item.subtasks.length > 0 && item.finishedAt ? ' · ' : ''}
                 {item.finishedAt ? new Date(item.finishedAt).toLocaleString() : ''}
@@ -1128,13 +1133,13 @@ function History({
               onClick={event => event.stopPropagation()}>
               <IconButton
                 icon={RotateCcw}
-                label="Вернуть в работу: в конец бэклога, нерешённые подзадачи открываются заново"
+                label={t('backlog:reopenHistory')}
                 disabled={reopen.isPending}
                 onClick={() =>
                   confirm.ask({
-                    title: 'Вернуть задачу в работу?',
-                    body: `«${item.title}» встанет в конец бэклога, заблокированные подзадачи откроются заново.`,
-                    confirmLabel: 'Вернуть в работу',
+                    title: t('backlog:reopenQuestion'),
+                    body: t('backlog:reopenHistoryBody', { title: item.title }),
+                    confirmLabel: t('backlog:reopen'),
                     tone: 'primary',
                     onConfirm: () => reopen.mutate({ itemId: item.id }),
                   })
@@ -1142,14 +1147,14 @@ function History({
               />
               <IconButton
                 icon={Trash2}
-                label="Удалить из истории"
+                label={t('backlog:deleteHistory')}
                 disabled={remove.isPending}
                 className="hover:text-fail"
                 onClick={() =>
                   confirm.ask({
-                    title: 'Удалить задачу из истории?',
-                    body: `«${item.title}» и её подзадачи удалятся без возврата.`,
-                    confirmLabel: 'Удалить',
+                    title: t('backlog:deleteHistoryQuestion'),
+                    body: t('backlog:deleteHistoryBody', { title: item.title }),
+                    confirmLabel: t('backlog:delete'),
                     onConfirm: () => remove.mutate({ itemId: item.id }),
                   })
                 }
@@ -1186,10 +1191,8 @@ function PasteForm({ projectId, onDone }: { projectId: string; onDone: () => voi
         rows={8}
         value={text}
         onChange={event => setText(event.target.value)}
-        aria-label="Задачи списком"
-        placeholder={
-          '- [ ] [ui] Название задачи\n  Подробности строками с отступом\n- [ ] Следующая задача'
-        }
+        aria-label={t('backlog:pasteLabel')}
+        placeholder={t('backlog:pastePlaceholder')}
         className="font-mono text-[12.5px]"
       />
       {importTasks.error ? (
@@ -1197,17 +1200,17 @@ function PasteForm({ projectId, onDone }: { projectId: string; onDone: () => voi
       ) : null}
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={onDone}>
-          Отмена
+          {t('backlog:cancel')}
         </Button>
         <Button busy={importTasks.isPending} disabled={!text.trim()} onClick={() => submit('top')}>
-          В начало
+          {t('backlog:top')}
         </Button>
         <Button
           variant="primary"
           busy={importTasks.isPending}
           disabled={!text.trim()}
           onClick={() => submit('bottom')}>
-          В конец
+          {t('backlog:bottom')}
         </Button>
       </div>
     </div>
@@ -1283,25 +1286,26 @@ function TaskForm({
         value={title}
         onChange={event => setTitle(event.target.value)}
         placeholder={
-          subtask
-            ? 'Подзадача: одно изменение на одну сессию агента'
-            : 'Задача: возможность с проверяемым итогом'
+          subtask ? t('backlog:form.subtaskPlaceholder') : t('backlog:form.taskPlaceholder')
         }
-        aria-label={subtask ? 'Подзадача' : 'Задача'}
+        aria-label={subtask ? t('backlog:form.subtask') : t('backlog:form.task')}
       />
       <AttachDropZone attachments={attachments}>
         <Textarea
           value={body}
           onChange={event => setBody(event.target.value)}
           rows={embedded ? 12 : 3}
-          placeholder="Подробности, DoD, репозитории и файлы (необязательно). Скриншот — ⌘V или перетащи"
-          aria-label="Подробности"
+          placeholder={t('backlog:form.detailsPlaceholder')}
+          aria-label={t('backlog:form.details')}
         />
       </AttachDropZone>
       <AttachBar projectId={projectId} attachments={attachments} />
       {allTags.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Метки">
-          <span className="mr-1 text-[12.5px] text-text-3">Метки</span>
+        <div
+          className="flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label={t('backlog:form.tags')}>
+          <span className="mr-1 text-[12.5px] text-text-3">{t('backlog:form.tags')}</span>
           {allTags.map(tag => {
             const on = selected.includes(tag);
             return (
@@ -1322,20 +1326,20 @@ function TaskForm({
       <div className="flex justify-end gap-2">
         {embedded && !dirty ? null : (
           <Button variant="ghost" onClick={onCancel}>
-            Отмена
+            {t('backlog:cancel')}
           </Button>
         )}
         {embedded && !dirty ? null : initial || subtask ? (
           <Button variant="primary" type="submit" busy={busy} disabled={!valid}>
-            {initial ? 'Сохранить' : 'Добавить'}
+            {initial ? t('backlog:save') : t('backlog:add')}
           </Button>
         ) : (
           <>
             <Button busy={busy} disabled={!valid} onClick={() => submit('top')}>
-              В начало
+              {t('backlog:top')}
             </Button>
             <Button variant="primary" type="submit" busy={busy} disabled={!valid}>
-              В конец
+              {t('backlog:bottom')}
             </Button>
           </>
         )}

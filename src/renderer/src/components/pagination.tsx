@@ -1,5 +1,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
+import { t } from '../lib/i18n';
+
 // Страницы списка: стрелки, номера с пропусками и размер страницы. Список не растёт бесконечно,
 // поэтому всё, что ниже него на экране, остаётся досягаемым
 export function Pagination({
@@ -25,12 +27,12 @@ export function Pagination({
     'inline-flex h-7 min-w-7 items-center justify-center rounded px-1.5 text-[12px] tabular transition-colors';
   return (
     <nav
-      aria-label="Страницы"
+      aria-label={t('ui:pagination.pages')}
       className={`flex items-center justify-between gap-2 px-2.5 py-2 ${className}`}>
       <div className="flex items-center gap-0.5">
         <button
           type="button"
-          aria-label="Предыдущая страница"
+          aria-label={t('ui:pagination.prev')}
           disabled={page === 0}
           onClick={() => onPage(page - 1)}
           className={`${item} text-text-2 hover:bg-surface hover:text-text disabled:opacity-30`}>
@@ -54,7 +56,7 @@ export function Pagination({
         )}
         <button
           type="button"
-          aria-label="Следующая страница"
+          aria-label={t('ui:pagination.next')}
           disabled={page >= pages - 1}
           onClick={() => onPage(page + 1)}
           className={`${item} text-text-2 hover:bg-surface hover:text-text disabled:opacity-30`}>
@@ -63,7 +65,7 @@ export function Pagination({
       </div>
       {onSize ? (
         <label className="flex items-center gap-1.5 text-[12px] text-text-3">
-          по
+          {t('ui:pagination.per')}
           <select
             value={size}
             onChange={event => onSize(Number(event.target.value))}

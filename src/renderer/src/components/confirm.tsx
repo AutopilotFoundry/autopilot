@@ -2,6 +2,8 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 
+import { t } from '../lib/i18n';
+
 import { Button } from './ui';
 
 // Подтверждение решающих действий: немедленный стоп, отключение проекта, уборка правок в stash, удаление и
@@ -42,7 +44,7 @@ export function ConfirmDialog({
           </Dialog.Description>
           <div className="mt-5 flex justify-end gap-2">
             <Dialog.Close asChild>
-              <Button variant="ghost">Отмена</Button>
+              <Button variant="ghost">{t('ui:cancel')}</Button>
             </Dialog.Close>
             {secondary ? (
               <Button variant="danger" busy={secondary.busy ?? false} onClick={secondary.onClick}>
