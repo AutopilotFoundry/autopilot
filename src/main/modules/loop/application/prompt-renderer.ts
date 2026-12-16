@@ -211,6 +211,11 @@ export function protectedPathsAddendum(paths: ProtectedPath[]): string {
   return t('prompts:protected.body', { lines: lines.join('\n') });
 }
 
+// Браузер сессии: выданный Chrome — единственный, свой агент не поднимает, иначе обходит очередь к браузеру
+export function browserAddendum(given: boolean): string {
+  return t(given ? 'prompts:browser.given' : 'prompts:browser.none');
+}
+
 // Старшие записи журналов памяти лежат в архиве: агент ищет по нему, а не читает целиком
 export function memoryArchiveAddendum(archiveDir: string): string {
   return t('prompts:archive', { dir: archiveDir });

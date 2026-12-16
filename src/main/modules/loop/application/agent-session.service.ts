@@ -27,6 +27,7 @@ import type {
   AgentSessionResult,
 } from './ports/agent-runner.port';
 import {
+  browserAddendum,
   steerRestartAddendum,
   steerResumePrompt,
   steerRevertAddendum,
@@ -251,8 +252,10 @@ export class AgentSessionService {
     const stopAccepting = this.acceptHumanEdits(context, snapshot);
     const silence = this.watchSilence(context);
     const subagents = sessionSubagents(setup, config.subagents);
-    // Агент без своих субагентов получает их роли в промпте и выполняет их сам
-    const base = runner.nativeSubagents ? prompt : prompt + subagentRolesAddendum(subagents);
+    // Агент без своих субагентов получает их роли в промпте и выполняет их сам. Правила браузера — каждой сессии
+    const base =
+      (runner.nativeSubagents ? prompt : prompt + subagentRolesAddendum(subagents)) +
+      browserAddendum(profile.chrome);
     let input = base;
     let resumeSessionId: string | null = null;
     let steerReverts = 0;
