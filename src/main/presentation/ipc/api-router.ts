@@ -20,6 +20,7 @@ import {
   noteScopeSchema,
   STEER_MODES,
   STOP_MODES,
+  STOP_SOURCES,
 } from '@shared/loop';
 import { MAX_SLOTS, projectConfigSchema, REVIEW_SCOPES } from '@shared/project-config';
 import { reportRangeSchema } from '@shared/report';
@@ -349,8 +350,10 @@ export class ApiRouter {
         return loops.start(parsed.projectId, parsed.allowDirty);
       },
       'loop.stop': (input: unknown) => {
-        const parsed = projectRef.extend({ mode: z.enum(STOP_MODES) }).parse(input);
-        return loops.stop(parsed.projectId, parsed.mode);
+        const parsed = projectRef
+          .extend({ mode: z.enum(STOP_MODES), source: z.enum(STOP_SOURCES).default('window') })
+          .parse(input);
+        return loops.stop(parsed.projectId, parsed.mode, parsed.source);
       },
       'loop.cancelStop': (input: unknown) => loops.cancelStop(projectRef.parse(input).projectId),
       'loop.skipPause': (input: unknown) => loops.skipPause(projectRef.parse(input).projectId),

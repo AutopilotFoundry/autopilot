@@ -1,4 +1,11 @@
-import type { LoopStatus, MergeAction, MergeEntryView, SteerMode, StopMode } from '@shared/loop';
+import type {
+  LoopStatus,
+  MergeAction,
+  MergeEntryView,
+  SteerMode,
+  StopMode,
+  StopSource,
+} from '@shared/loop';
 import { agentChain, taskAuthor } from '@shared/project-config';
 import type { ReviewScopeKind } from '@shared/project-config';
 import type { BacklogItemRecord } from '@shared/tasks';
@@ -116,9 +123,14 @@ export class LoopEngine {
     return this.status;
   }
 
-  public requestStop(mode: StopMode): LoopStatus {
+  // Стоп человека пишется в журнал с источником: иначе мягкий стоп не виден, и его последствия выглядят беспричинными
+  public requestStop(mode: StopMode, source: StopSource): LoopStatus {
     if (!this.run.isActive || !this.context) return this.status;
     this.run.requestStop();
+    void this.context.log(
+      'warn',
+      t(`journal:engine.stopBy.${mode}`, { source: t(`journal:engine.stopSource.${source}`) }),
+    );
     if (this.parallel) {
       this.context.skipPause();
       if (mode === 'now') this.context.abort();

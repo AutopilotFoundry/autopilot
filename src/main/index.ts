@@ -140,7 +140,7 @@ async function bootstrap(): Promise<void> {
     );
   const tray = new LoopTray(resourcesDir(), {
     open: showWindow,
-    softStop: projectId => autopilot.loop.supervisor.stop(projectId, 'soft'),
+    softStop: projectId => autopilot.loop.supervisor.stop(projectId, 'soft', 'tray'),
     toggleMini,
     quit: () => void quit(),
   });

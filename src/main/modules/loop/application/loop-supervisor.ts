@@ -1,5 +1,12 @@
 import type { RepoTreeState } from '@shared/api';
-import type { LoopStatus, MergeAction, MergeEntryView, SteerMode, StopMode } from '@shared/loop';
+import type {
+  LoopStatus,
+  MergeAction,
+  MergeEntryView,
+  SteerMode,
+  StopMode,
+  StopSource,
+} from '@shared/loop';
 import type { ReviewScopeKind } from '@shared/project-config';
 import type { HumanCheckAction } from '@shared/tasks';
 
@@ -120,8 +127,8 @@ export class LoopSupervisor {
     return this.deps.engine.parallel.pool.removeAll(await this.deps.projects.get(projectId));
   }
 
-  public stop(projectId: string, mode: StopMode): LoopStatus {
-    return this.engine(projectId).requestStop(mode);
+  public stop(projectId: string, mode: StopMode, source: StopSource = 'window'): LoopStatus {
+    return this.engine(projectId).requestStop(mode, source);
   }
 
   public cancelStop(projectId: string): LoopStatus {
@@ -133,7 +140,7 @@ export class LoopSupervisor {
   }
 
   public stopAll(mode: StopMode): void {
-    for (const engine of this.engines.values()) engine.requestStop(mode);
+    for (const engine of this.engines.values()) engine.requestStop(mode, 'quit');
   }
 
   // Восстановление после падения приложения: процессы агентов оборванных итераций добиваются,

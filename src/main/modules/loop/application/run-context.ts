@@ -47,8 +47,8 @@ export class RunAborted extends Error {
 
 // Человек прервал одну итерацию: её правки откатываются, цикл идёт дальше
 export class IterationAborted extends Error {
-  public constructor() {
-    super(t('journal:aborted.iteration'));
+  public constructor(message: string = t('journal:aborted.iteration')) {
+    super(message);
     this.name = 'IterationAborted';
   }
 }
@@ -173,6 +173,8 @@ export class RunContext {
   // Стоп текущей итерации и общий сигнал «итерация или весь цикл», которым обрываются сессии и проверки
   private iterationStop: AbortController | null = null;
   private waitingLive = false;
+  // Почему прервана итерация, если не человеком: мягкий стоп отменил итерацию, которая ещё ждала браузер
+  private abortReason: string | null = null;
   private iterationSignal: AbortSignal | null = null;
   // Текущая сессия агента и поправка человека, ради которой её остановили
   private sessionStop: AbortController | null = null;
@@ -248,6 +250,7 @@ export class RunContext {
 
   public beginIterationScope(): void {
     this.verdict = null;
+    this.abortReason = null;
     this.iterationStop = new AbortController();
     this.iterationSignal = AbortSignal.any([this.hardStop.signal, this.iterationStop.signal]);
   }
@@ -308,8 +311,10 @@ export class RunContext {
   }
 
   // false — итерации сейчас нет: идёт пауза, замер планки или ожидание
-  public abortIteration(): boolean {
+  // reason — причина для итога итерации; без неё — прервал человек
+  public abortIteration(reason: string | null = null): boolean {
     if (!this.iterationStop) return false;
+    this.abortReason = reason;
     this.iterationStop.abort();
     // Ожидание лимита внутри итерации тоже прерывается
     this.pause?.abort();
@@ -332,7 +337,8 @@ export class RunContext {
   // Жёсткий стоп важнее прерывания итерации: если нажаты оба, останавливается весь цикл
   public throwIfAborted(): void {
     if (this.hardStop.signal.aborted) throw new RunAborted();
-    if (this.iterationStop?.signal.aborted) throw new IterationAborted();
+    if (this.iterationStop?.signal.aborted)
+      throw new IterationAborted(this.abortReason ?? t('journal:aborted.iteration'));
   }
 
   // Пауза прерывается мягким стопом, жёстким стопом и кнопкой «Пропустить паузу»

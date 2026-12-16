@@ -3,6 +3,17 @@ import type { Translation } from '../translation';
 
 export const journal = {
   engine: {
+    stopBy: {
+      soft: 'Мягкий стоп ({{source}}): идущие итерации доработают, ждущие браузер отменяются, новых задач не будет',
+      now: 'Немедленный стоп ({{source}})',
+      revert: 'Стоп с откатом ({{source}})',
+    },
+    stopSource: {
+      window: 'кнопка в окне',
+      tray: 'меню в трее',
+      telegram: 'Telegram',
+      quit: 'выход из приложения',
+    },
     stoppingRevert: 'Цикл останавливается, правки текущей итерации откатываются',
     iterationInterrupt: 'Итерация прерывается по просьбе человека',
     steer: 'Человек поправляет агента: {{text}}',
@@ -218,6 +229,7 @@ export const journal = {
   },
   aborted: {
     run: 'Цикл остановлен немедленно',
+    waitingBrowser: 'Не начиналась: мягкий стоп отменил её, пока она ждала браузер',
     iteration: 'Итерация прервана человеком',
   },
   budget: {

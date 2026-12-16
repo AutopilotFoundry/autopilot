@@ -287,6 +287,9 @@ export type SteerMode = (typeof STEER_MODES)[number];
 
 export const STOP_MODES = ['soft', 'now', 'revert'] as const;
 export type StopMode = (typeof STOP_MODES)[number];
+// Откуда пришёл стоп: журнал называет источник, чтобы стоп не выглядел беспричинным
+export const STOP_SOURCES = ['window', 'tray', 'telegram', 'quit'] as const;
+export type StopSource = (typeof STOP_SOURCES)[number];
 
 export type LoopEvent =
   | { type: 'status'; status: LoopStatus }

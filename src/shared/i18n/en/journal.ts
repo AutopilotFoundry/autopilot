@@ -1,6 +1,17 @@
 // Журнал цикла, причины итогов итераций и системные уведомления о ходе цикла
 export const journal = {
   engine: {
+    stopBy: {
+      soft: 'Soft stop ({{source}}): running iterations finish, ones waiting for the browser are cancelled, no new tasks',
+      now: 'Immediate stop ({{source}})',
+      revert: 'Stop with revert ({{source}})',
+    },
+    stopSource: {
+      window: 'button in the window',
+      tray: 'tray menu',
+      telegram: 'Telegram',
+      quit: 'quitting the app',
+    },
     stoppingRevert: 'The loop is stopping, changes of the current iteration are being reverted',
     iterationInterrupt: 'The iteration is being interrupted at your request',
     steer: 'You are steering the agent: {{text}}',
@@ -224,6 +235,7 @@ export const journal = {
   },
   aborted: {
     run: 'The loop was stopped immediately',
+    waitingBrowser: 'Never started: the soft stop cancelled it while it waited for the browser',
     iteration: 'The iteration was interrupted by you',
   },
   budget: {

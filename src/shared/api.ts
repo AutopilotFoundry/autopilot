@@ -22,6 +22,7 @@ import type {
   NoteScope,
   SteerMode,
   StopMode,
+  StopSource,
 } from './loop';
 import type { Check, ProjectConfig, ReviewScopeKind } from './project-config';
 import type { ProjectReport, ReportRange } from './report';
@@ -206,7 +207,10 @@ export interface ApiContract {
     output: { prompt: string; fixPrompt: string; backlog: string };
   };
   'loop.start': { input: { projectId: string; allowDirty: boolean }; output: LoopStatus };
-  'loop.stop': { input: { projectId: string; mode: StopMode }; output: LoopStatus };
+  'loop.stop': {
+    input: { projectId: string; mode: StopMode; source?: StopSource };
+    output: LoopStatus;
+  };
   'loop.cancelStop': { input: { projectId: string }; output: LoopStatus };
   'loop.skipPause': { input: { projectId: string }; output: LoopStatus };
   'loop.planOnce': { input: { projectId: string; allowDirty: boolean }; output: LoopStatus };
