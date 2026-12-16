@@ -161,6 +161,13 @@ export const editors = {
       about: 'Remove the project from the app or delete its loop data.',
       keywords: 'delete detach trash',
     },
+    parallel: {
+      title: 'Parallel work',
+      about:
+        'Several agents work on different tasks at once, each in its own copy of the repositories; finished branches merge one at a time',
+      keywords:
+        'parallel slots worktree copies merge queue rebase ports concurrent agents at once exclusive',
+    },
   },
   screen: {
     nothing: 'Nothing to configure',
@@ -207,6 +214,20 @@ export const editors = {
       title: 'Finish to the end',
       about:
         'A feature counts as done only when all the layers below are done. Unfinished work becomes the next tasks, the agent does not jump to other features',
+    },
+  },
+  planEdits: {
+    none: {
+      title: 'Hands off',
+      about: 'Only adds new tasks. You or the chat change the order of existing ones',
+    },
+    order: {
+      title: 'Order',
+      about: 'Sets “after” and “runs alone” and reorders tasks. Does not change texts or tags',
+    },
+    all: {
+      title: 'Order and texts',
+      about: 'Also edits the title, description and tags of existing tasks',
     },
   },
   newTasks: {
@@ -294,6 +315,9 @@ export const editors = {
     full: 'Everything users need, within reason',
   },
   wf: {
+    planEdits: 'Planning edits of existing tasks',
+    planEditsHint:
+      'What the agent or product manager may change in tasks already in the backlog while planning. Only you delete tasks; rolling back a planning iteration undoes its edits.',
     remove: 'Remove “{{item}}”',
     addTo: '{{label}}: add',
     inherit: 'As in “Code review” — {{severity}}',
@@ -763,5 +787,51 @@ export const editors = {
       'The rule applies to all agents in the queue: an edit of a forbidden file — by a tool, a shell command or a commit — is undone by the loop after the session and reported in the journal. Claude Code also gets the ban in advance. The read ban works in advance only with Claude, other agents get it in the prompt.',
     protectedHint:
       'A path from the root of each repository, patterns * and **. Without a slash — in any folder: .env* covers all .env files.',
+  },
+  parallel: {
+    slots: 'Slots',
+    slotsHint:
+      '1 — the loop works in the project folders themselves, as before. 2 and more — each slot takes its own task in its own copy of the repositories (git worktree). Takes effect at the next start.',
+    single:
+      'With one slot there are no copies and no merge queue. Choose 2 or more slots to work on several tasks at once.',
+    merge: 'Merging into the main branch',
+    gate: {
+      auto: 'Automatically',
+      autoAbout: 'After green checks on the rebased branch',
+      manual: 'After my approval',
+      manualAbout: 'The branch is checked and waits for the Merge button in the app or Telegram',
+    },
+    mergeSafety:
+      'Always, whatever the choice: branches merge one at a time, each is rebased onto the fresh main branch and checked again on the result, and the main branch only moves forward, without merge commits. A conflict or a red check gets a short agent session; if that fails, the branch stays untouched and waits for you.',
+    setup: 'Preparing a copy',
+    setupHint:
+      'Runs in a new copy before its first task: installing dependencies and the like. Ports of the slot are in its environment and in {port:name}. Copies are kept between runs, so this runs rarely.',
+    setupEveryTask: 'Prepare before every task',
+    setupEveryTaskAbout:
+      'For projects where dependencies change often. Slower: the command runs before each task of the slot.',
+    ports: 'Ports',
+    addPort: 'Add a port',
+    portsHint:
+      'A dev server or an API must not clash between slots. Each slot gets its own port: the base port + step × slot number, a busy one is skipped. The agent, checks and preparation get it in the variable and in {port:name}.',
+    portName: 'Name',
+    portEnv: 'Variable',
+    portBase: 'Base port',
+    portSlots: 'In slots',
+    removePort: 'Remove the port',
+    portUse:
+      'In check commands: {port:{{name}}}. The project must read the port from the variable (process.env.PORT), not hard code it.',
+    portStep: 'Port step between slots',
+    exclusive: 'Tasks that run alone',
+    exclusiveHint:
+      'Tasks with these tags never run alongside others: migrations, a shared database, global changes. While such a task waits or works, other slots take no new tasks.',
+    copies: 'Copies of the repositories',
+    copiesAbout:
+      'Copies live in the app data and keep installed dependencies between runs. Deleting frees disk space; branches and commits stay.',
+    copiesConfirm: 'Delete the copies?',
+    copiesConfirmBody:
+      'The copies of the repositories for parallel work will be deleted; the next run creates them again and prepares them. Branches and commits stay in the repositories.',
+    copiesRemove: 'Delete copies',
+    copiesRemoved_one: 'Deleted {{count}} copy',
+    copiesRemoved_other: 'Deleted {{count}} copies',
   },
 };

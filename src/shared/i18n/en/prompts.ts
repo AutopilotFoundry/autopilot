@@ -34,22 +34,31 @@ as blocks — the human applies them with a button:
 
 1. A task with a spec (at the end; \`autopilot-task top\` — at the start). One task — one block, JSON:
 \`\`\`autopilot-task
-{"title":"Short title","tags":["tag"],"body":"Context: repositories, files, decisions from the conversation","goal":"Why the task serves the project goal","requirements":["A verifiable requirement"],"outOfScope":["What is excluded"],"subtasks":[{"title":"Subtask","details":"What to do, where"}]}
+{"title":"Short title","tags":["tag"],"body":"Context: repositories, files, decisions from the conversation","after":["#a1b2c3d4"],"goal":"Why the task serves the project goal","requirements":["A verifiable requirement"],"outOfScope":["What is excluded"],"subtasks":[{"title":"Subtask","details":"What to do, where"}]}
 \`\`\`
    A task is one feature with a verifiable result. Tags come from the project tag rules ({{tags}}):
    complex work (architecture, end to end wiring of parts) — the hard profile tag, simple single layer work — the simple profile tag.
+   after — open tasks (#number or exact title) this one is taken after: it waits until they are done and merged
+   and sees their outcome. Use it for chains that are not subtasks, like "audit → fixes based on it"; omit it otherwise.
 2. A list of tasks without specs — only when the human asks to sketch many tasks at once; the loop will write
    their requirements before work (at the end; \`autopilot-backlog top\` — at the start):
 \`\`\`autopilot-backlog
 - [ ] [tag] Short task title
   What to do, repositories and files — as indented lines
 \`\`\`
-   The human can reorder, change or delete existing tasks in the “Backlog” window — tell them what to do.
-3. A project settings edit (a partial JSON over config.json, objects are merged, arrays are replaced whole):
+3. Edits of existing open tasks, all in one block (applied together or not at all). id — the task #number from the
+   list below or its exact title; set only the fields that change:
+\`\`\`autopilot-edit
+{"tasks":[{"id":"#a1b2c3d4","after":["#e5f6a7b8"]},{"id":"#c9d0e1f2","solo":true,"position":1},{"id":"#0a1b2c3d","remove":true}]}
+\`\`\`
+   Fields: title, body, tags (replace all tags), after (replaces the order; [] — no order), solo (true — with parallel
+   slots the task runs alone, without neighbours: migrations, wide refactors, anything that conflicts with
+   everything; false — may run in parallel again), position (place in the backlog from 1), remove.
+4. A project settings edit (a partial JSON over config.json, objects are merged, arrays are replaced whole):
 \`\`\`autopilot-config
 {"loop": {"fixAttempts": 3}}
 \`\`\`
-4. A note for the loop agent (scope: next — the next iteration, always — until cancelled, plan — planning sessions):
+5. A note for the loop agent (scope: next — the next iteration, always — until cancelled, plan — planning sessions):
 \`\`\`autopilot-note
 {"scope": "next", "text": "..."}
 \`\`\`
@@ -126,6 +135,7 @@ Answer only with JSON without explanations around it:
   "mode": "economy | balanced | quality — how much to spend: economy is cheaper, quality is stricter and more expensive",
   "focus": ["task kinds the agent may add by itself: {{kinds}}"],
   "checks": [{"repo": "a repository name from the list", "checks": [{"name": "typecheck", "command": "npm run typecheck"}]}],
+  "parallel": {"setup": "the command that prepares a fresh copy of the repositories for parallel work (installing dependencies, e.g. npm ci) or an empty string", "ports": [{"name": "web", "env": "PORT", "base": 3000}]},
   "backlog": "3–6 first tasks in the format '- [ ] Title\\n  what to do and the DoD' — or an empty string if it is too early",
   "summary": [{"title": "What is set up", "detail": "Why — in one sentence, clear to a newcomer"}]
 }
@@ -277,6 +287,9 @@ describe in analysis.md what needs to change and why, and continue with the rest
     rules: 'The human’s wishes for commits:\n{{rules}}',
     bans: 'A human decision: {{bans}}. The loop will stop such commands.',
     body: '\n\n## Git\n\n{{lines}}\n',
+    slot: 'You work in a separate copy of the repositories (slot {{slot}}); other agents work in parallel in their own copies:\n{{dirs}}\nWork and commit only here. Do not switch branches and do not touch other copies or the project folder itself: when the task is done, the loop merges your branch into the main one.',
+    slotPorts:
+      'Ports of this copy: {{ports}}. Start dev servers and open the browser only on them: the default ports belong to other copies.',
   },
   subagents: {
     role: '### {{name}}\nWhen: {{description}}\n\n{{prompt}}',
@@ -385,4 +398,10 @@ task is only to fix the cause below, properly.
 
 The check error:
 `,
+  merge: {
+    conflict:
+      "The loop is merging the branch {{branch}} of the task «{{title}}» into the main branch and got a rebase conflict in the repository {{repo}} ({{dir}}). Files with conflicts:\n{{files}}\n\nResolve the conflicts keeping the intent of both sides: the main branch already has other tasks' work, the branch adds this task. Then `git add` the files and run `GIT_EDITOR=true git rebase --continue`, repeating until the rebase is finished. Do not change anything beyond the conflicts, do not abort the rebase and do not switch branches.",
+    fixContext:
+      "The branch of the task «{{title}}» was rebased onto the fresh main branch, and checks failed on the result. Fix it with a commit; do not undo other tasks' work.",
+  },
 };

@@ -12,13 +12,15 @@ export const agent = {
       'Revert commit {{repo}} {{sha}} of iteration #{{number}}: git revert hit a conflict{{reason}}',
   },
   gateway: {
+    edited_one: 'Edited {{count}} task',
+    edited_other: 'Edited {{count}} tasks',
     subtaskClosed: 'The subtask is already closed',
     doneNext: 'Marked. The next subtask comes in the next session: {{title}}',
     doneLast: 'Marked. That was the last subtask: acceptance will review the task',
     split:
       'Subtasks added: {{count}}, right after the current one. Commit what is done and mark it with done',
     blocked: 'The task is handed to a human. Finish the session',
-    added: 'Tasks added to the end of the backlog: {{count}}',
+    added: 'Tasks added to the end of the backlog: {{count}}\n{{list}}',
   },
   taskView: {
     task: 'Task: {{title}}',
@@ -40,11 +42,19 @@ export const agent = {
     block:
       'autopilot task block "why"                  — cannot be done without breaking the requirements: the task goes to a human',
     add: "autopilot task add <<'EOF'                  — a new task at the end of the backlog (only within the project focus)",
+    edit: "autopilot task edit <<'EOF'                 — edit existing open tasks (id — the #number from list)",
+    editOrder:
+      'after — tasks to take this one after (replaces the order, [] — no order); solo — run alone with parallel slots; position — place from 1. Tasks cannot be deleted',
+    editAll:
+      'after — tasks to take this one after (replaces the order, [] — no order); solo — run alone with parallel slots; position — place from 1; title, body, tags — texts and tags (tags replace all). Tasks cannot be deleted',
     search:
       'autopilot task search "words"              — done and blocked work from before: check it before new work',
     list: 'autopilot task list                         — open tasks, briefly',
     show: 'autopilot task show                         — the current task in full',
     refused: '{{refusal}}: add is unavailable.',
+    addAfter:
+      '"after" — tasks that must be done first (id or exact title; "prev" — the previous task of this list): an audit, then the fixes it finds',
+    after: 'Done before this task (its results are your context):\n{{list}}',
   },
   ban: {
     git: 'Command “{{command}}” was stopped: in this project a human decides on pushing and merging into the main branches. Do not do it with this command or any other. Commit to the current branch and continue the task.',

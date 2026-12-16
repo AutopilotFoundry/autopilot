@@ -19,4 +19,7 @@ export const validation = {
   required: 'обязательно',
   invalid: 'неверное значение',
   issue: '{{path}} — {{message}}',
+  portName: 'Имя порта: латиница, цифры, - и _',
+  envName: 'Имя переменной: латиница, цифры и _',
+  portUnique: 'Имена портов не должны повторяться',
 } satisfies Translation<typeof en>;

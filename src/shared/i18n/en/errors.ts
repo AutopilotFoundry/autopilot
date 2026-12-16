@@ -104,4 +104,24 @@ export const errors = {
   telegramFileTooBig: 'Telegram did not return the file: it is larger than 20 MB',
   telegramFileFailed: 'Telegram did not return the file',
   telegramUnexpected: 'Telegram {{method}}: unexpected response',
+  taskOrderForeign: 'A task can only follow tasks of the same project',
+  taskOrderCycle: 'This order would make tasks wait for each other forever',
+  taskOrderNoPrevious: '"prev" refers to the previous task of the same list, but this one is first',
+  taskEditDenied:
+    'Editing existing tasks is unavailable: only planning has it, and only if the project settings allow it',
+  taskEditInvalid:
+    'Expected a JSON list of up to {{max}} edits: [{"id":"#number", …}] — the id and the fields to change',
+  taskEditRemove:
+    'Only a human deletes tasks: if a task is redundant, say so in the planning summary',
+  taskEditOrderOnly: 'The project settings allow changing the order only: after, solo, position',
+  taskOrderRemoved: 'Task "{{title}}" would wait for a task this same edit removes',
+  taskOrderUnknown: 'No open task with id or title "{{ref}}"',
+  slotSetupFailed: 'Preparing the copy of slot {{slot}} failed:\n{{output}}',
+  slotPortBusy:
+    'No free port "{{name}}" for slot {{lane}}: change the base port or the step in Parallel work settings',
+  mergeMissing: 'This task has no branch in the merge queue',
+  mergeBusy: 'The queue is merging this branch right now: wait for it to finish',
+  parallelNoBranch: 'Parallel work needs a branch: the project folder is in detached HEAD',
+  slotMissing: 'There is no slot {{slot}}',
+  slotAmbiguous: 'Several slots are working: choose the slot',
 };
