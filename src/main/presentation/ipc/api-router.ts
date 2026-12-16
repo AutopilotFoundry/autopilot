@@ -564,6 +564,8 @@ export class ApiRouter {
         return this.deps.assist.field(parsed);
       },
       'assist.setup': async (input: unknown) => this.deps.assist.setup(assistBase.parse(input)),
+      'assist.environment': async (input: unknown) =>
+        this.deps.assist.environment(assistBase.parse(input)),
       'assist.cancel': (input: unknown) => {
         this.deps.assist.cancel(z.object({ requestId: z.string().min(1) }).parse(input).requestId);
         return null;

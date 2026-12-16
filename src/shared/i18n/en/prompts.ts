@@ -142,6 +142,37 @@ Answer only with JSON without explanations around it:
 Task kinds: {{focus}}.
 Checks — only commands that really exist in the project and run fast (build, types, linter, tests). Do not invent.
 The summary has 4–8 points: mode, focus, checks, first tasks and everything the human should pay attention to.`,
+    environment: `{{intro}}
+
+Task: set up the slot environment for parallel work. Several agents work at once, each in its own copy of all the
+repositories (git worktree). For an agent to check its own code live, the slot starts its own servers on its own ports:
+databases and queues (containers), backend, client. The loop gives every slot ports: base + 10 × slot number, and puts
+them in the environment variables of the commands. The start command runs in the copy's working repository folder
+(sibling repositories are ../name); placeholders: {slot} — slot number, {port:name} — the slot's port.
+The human's wish:
+{{wish}}
+
+Study the project: docker-compose, .env.example and .env, package.json scripts (dev, start), server configs — which
+ports and variables they read, what depends on what. Answer with JSON only, no text around it:
+{
+  "ports": [{"name": "web", "env": "PORT", "base": 3000}],
+  "start": "start command",
+  "stop": "stop command or an empty string",
+  "copyDirs": [".env"],
+  "notes": ["what the human should check or change in the project — one sentence"]
+}
+Rules:
+- ports — only what listens on a port and is started by the start command; env — a variable the project really reads
+  (if the port is hardcoded and there is no variable, say so in notes). Pick base near the default port but not equal
+  to it: base + 10 and base + 20 must not clash with ports the human runs.
+- start must return once everything is ready: containers — docker compose -p <name>-slot{slot} up -d --wait,
+  background servers with the whole group's output redirected: (cd ../api && npm run dev) > .slot-api.log 2>&1 &.
+  Wait for servers to be ready (a loop with nc -z localhost $PORT or curl). Join steps with &&.
+- If the database needs data, suggest filling it in start only when it is empty.
+- stop stops what start started (docker compose -p … stop; the loop stops background servers by their ports itself).
+- copyDirs — files and folders not tracked by git without which the copy will not run (.env and the like).
+- A project without servers needs no environment: empty ports, start and stop and an explanation in notes.
+Do not invent: only what the project shows.`,
     introIdea: '\nThe idea the human has already written:\n{{idea}}\n',
     introGoals: '\nThe goals the human has already written:\n{{goals}}\n',
     intro: `You help a human set up Autopilot — an autonomous development loop where an agent takes tasks from the backlog,

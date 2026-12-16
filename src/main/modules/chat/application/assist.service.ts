@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type {
   AssistAnswer,
   AssistChoice,
+  AssistEnvironmentAnswer,
   AssistField,
   AssistSetupAnswer,
   AssistTarget,
@@ -73,6 +74,22 @@ export class AssistService {
     const setup = this.deps.policy.parseSetup(reply.answer);
     if (setup === null) throw new DomainError('assist-unreadable', t('errors:assistUnreadable'));
     return { setup, agent: reply.agent, costUsd: reply.costUsd };
+  }
+
+  public async environment(input: {
+    requestId: string;
+    target: AssistTarget;
+    wish: string;
+    choice: AssistChoice;
+  }): Promise<AssistEnvironmentAnswer> {
+    const project = await this.resolve(input.target);
+    const reply = await this.ask(input.requestId, project, input.choice, 'environment', repos =>
+      this.deps.policy.environmentPrompt({ config: project.config, repos, wish: input.wish }),
+    );
+    const environment = this.deps.policy.parseEnvironment(reply.answer);
+    if (environment === null)
+      throw new DomainError('assist-unreadable', t('errors:assistUnreadable'));
+    return { environment, agent: reply.agent, costUsd: reply.costUsd };
   }
 
   public cancel(requestId: string): void {

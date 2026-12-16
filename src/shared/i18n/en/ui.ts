@@ -139,6 +139,20 @@ export const ui = {
     wish: 'Wish (optional)',
     wishCurrent: 'The agent takes the current field text as a base and keeps your decisions',
     wishExample: 'For example: “focus on security”, “brief”, “for a team of two”',
+    environment: {
+      button: 'Suggest with AI',
+      title: 'Slot environment: suggest with AI',
+      about:
+        'The agent looks at the servers, databases and ports in the project and suggests how to start them separately for each slot: ports, start and stop commands, files the copy needs from the project.',
+      wishExample:
+        'For example: “do not start the database, it is shared”, “only the client and the API”',
+      running: 'The agent is studying the project and assembling the slot environment…',
+      apply: 'Apply',
+      none: 'Slots need no environment of their own: the agent found no servers worth starting.',
+      portSlots: 'slot 1 — {{first}}, slot 2 — {{second}}',
+      resultNote:
+        '. “Apply” replaces the ports and commands and adds folders; it reaches the project after “Save settings”.',
+    },
   },
   shell: {
     collapse: 'Collapse the panel',
