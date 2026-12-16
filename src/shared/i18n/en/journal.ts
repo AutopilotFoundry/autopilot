@@ -244,6 +244,7 @@ export const journal = {
     limitEvent: 'Subscription limit: {{type}}',
     limitEventExhausted: 'exhausted',
     limitPlain: 'subscription limit exhausted',
+    humanMessage: 'Message from the human: {{text}}',
     codexStarted: 'Codex session started',
     opencodeStarted: 'OpenCode session started: {{model}}',
     retry: 'Retrying the request ({{attempt}}): {{error}}',
@@ -256,6 +257,8 @@ export const journal = {
     foreignLoop: 'loop.bash (pid {{pid}}) in {{dir}}',
   },
   check: {
+    humanPassed: 'The human passed the check «{{title}}»',
+    humanReturned: 'The human returned the task from the check «{{title}}»',
     awaiting: 'Task «{{title}}» is done and waits for your check',
     notifyTitle: '{{project}}: a task waits for your check',
     waiting_one: 'Waiting for your check: {{count}} task',

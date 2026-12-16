@@ -1,7 +1,7 @@
 import { clipAgentEvent } from '@shared/loop';
 import type { AgentEvent } from '@shared/loop';
 
-import type { ProcessRunner } from '../../../../platform/process/process-runner';
+import type { InputChannel, ProcessRunner } from '../../../../platform/process/process-runner';
 import { t } from '../../../../shared/i18n';
 import type {
   AgentLimitSignal,
@@ -37,6 +37,9 @@ export interface CliSession {
   // Промпт идёт на stdin: так не упираемся в длину командной строки Windows
   input: string;
   parser: (emit: (event: AgentEvent) => void) => AgentOutputParser;
+  // Агент читает сообщения с ввода, пока работает: так в ввод записывается сообщение человека. Без него ввод
+  // закрывается сразу после промпта
+  message?: (text: string) => string;
 }
 
 // Общий запуск сессии любого CLI агента: события в окно и в лог, stderr отдельными событиями, итог для цикла
@@ -58,16 +61,44 @@ export async function runCliSession(
   const exitStop = new AbortController();
   let exitTimer: NodeJS.Timeout | null = null;
   const stderr: string[] = [];
+  const inbox = session.message ? request.inbox : undefined;
+  let input: InputChannel | null = null;
+  // Итог пришёл: сообщения больше не принимаются, ввод закрывается, и агент выходит
+  const closeInput = (): void => {
+    inbox?.connect(null);
+    input?.end();
+    input = null;
+  };
   const result = await processes.run(session.binary, session.args, {
     cwd: request.cwd,
     env: request.env,
     ...(request.pathPrefix ? { pathPrefix: request.pathPrefix } : {}),
     input: session.input,
+    ...(inbox && session.message
+      ? {
+          openInput: (channel: InputChannel) => {
+            input = channel;
+            const encode = session.message;
+            inbox.connect(text => {
+              emit({
+                seq: 0,
+                at: new Date().toISOString(),
+                kind: 'system',
+                text: t('journal:agent.humanMessage', { text }),
+                tool: null,
+                isError: false,
+              });
+              channel.write(encode ? encode(text) : text);
+            });
+          },
+        }
+      : {}),
     timeoutMs: request.timeoutMs,
     signal: AbortSignal.any([request.signal, exitStop.signal]),
     onSpawn: request.onSpawn,
     onStdout: chunk => {
       parser.push(chunk);
+      if (parser.finished) closeInput();
       if (parser.finished && exitTimer === null)
         exitTimer = setTimeout(() => exitStop.abort(), EXIT_GRACE_MS);
     },
@@ -85,6 +116,7 @@ export async function runCliSession(
         });
     },
   });
+  closeInput();
   if (exitTimer !== null) clearTimeout(exitTimer);
   const hungOnExit = exitStop.signal.aborted && !request.signal.aborted;
   if (hungOnExit) {

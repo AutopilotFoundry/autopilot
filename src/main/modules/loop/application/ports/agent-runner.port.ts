@@ -29,11 +29,19 @@ export interface AgentSessionRequest {
   maxBudgetUsd: number | null;
   // Продолжить прерванную сессию агента с её контекстом; null — новая сессия
   resumeSessionId: string | null;
+  // Сообщения человека в идущую сессию; агент без живого ввода её не подключает, и поправка перезапускает сессию
+  inbox?: SessionInbox;
   logPath: string;
   timeoutMs: number;
   signal: AbortSignal;
   onEvent: (event: AgentEvent) => void;
   onSpawn: (pid: number) => void;
+}
+
+// Ввод идущей сессии для сообщений человека. Агент с живым вводом (Claude) подключает его, пока работает: сообщение
+// доходит посреди работы в ту же сессию. connect(null) — сессия больше не принимает сообщения
+export interface SessionInbox {
+  connect(send: ((text: string) => void) | null): void;
 }
 
 export interface AgentSessionResult {

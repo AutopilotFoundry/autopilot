@@ -199,6 +199,16 @@ export function steerResumePrompt(text: string): string {
   return t('prompts:steerResume', { text: text.trim() });
 }
 
+// Указание человека проверяющему: он не берётся за код, а учитывает указание в своём решении
+export function steerReviewPrompt(text: string): string {
+  return t('prompts:steerReview', { text: text.trim() });
+}
+
+// То же для проверяющего без продолжения сессии: проверка начинается заново с указанием
+export function steerReviewRestartAddendum(text: string): string {
+  return t('prompts:steerReviewRestart', { text: text.trim() });
+}
+
 // Картинки и файлы в задачах бэклога: ссылки от корня проекта, агент может работать в другой папке
 export function attachmentsAddendum(rootDir: string): string {
   return t('prompts:attachments', { root: rootDir });

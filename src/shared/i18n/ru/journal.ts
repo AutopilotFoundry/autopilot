@@ -237,6 +237,7 @@ export const journal = {
     limitEvent: 'Лимит подписки: {{type}}',
     limitEventExhausted: 'исчерпан',
     limitPlain: 'лимит подписки исчерпан',
+    humanMessage: 'Указание человека: {{text}}',
     codexStarted: 'Сессия Codex начата',
     opencodeStarted: 'Сессия OpenCode начата: {{model}}',
     retry: 'Повтор запроса ({{attempt}}): {{error}}',
@@ -249,6 +250,8 @@ export const journal = {
     foreignLoop: 'loop.bash (pid {{pid}}) в {{dir}}',
   },
   check: {
+    humanPassed: 'Человек засчитал проверку «{{title}}»',
+    humanReturned: 'Человек вернул задачу с проверки «{{title}}»',
     awaiting: 'Задача «{{title}}» сделана и ждёт твоей проверки',
     notifyTitle: '{{project}}: задача ждёт твоей проверки',
     waiting_one: 'Ждёт твоей проверки: {{count}} задача',

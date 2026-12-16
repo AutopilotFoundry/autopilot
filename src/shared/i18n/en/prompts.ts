@@ -288,6 +288,22 @@ complex logic, end to end wiring of several parts; simple single layer work gets
 {{text}}
 
 Continue the task taking the instruction into account. Do not repeat the unfinished command you were stopped at unless the instruction requires it.`,
+  steerReview: `The human writes to you in the middle of the check. The message outranks your current plan:
+
+{{text}}
+
+You check, you do not build: do not change or fix code yourself, reviewer edits are rolled back. Reflect the message in
+your answer: what has to be done goes back to the implementer as a finding (subtask), what the human considers done is
+not returned. Write your answer the way the check asks.`,
+  steerReviewRestart: `
+
+## Message from the human
+
+The human stopped the previous attempt of this check. You check, you do not build: do not change or fix code yourself,
+reviewer edits are rolled back. Reflect the message in your answer: what has to be done goes back to the implementer as
+a finding, what the human considers done is not returned. The message outranks the rest of the prompt:
+
+{{text}}`,
   attachments: `
 
 ## Attachments in tasks

@@ -7,11 +7,34 @@ import type { Iteration, IterationRepositoryPort } from '../../iteration';
 import type { LoopFilesPort, Project } from '../../project';
 import type { LoopRun } from '../domain/loop-run.entity';
 
+import type { SessionInbox } from './ports/agent-runner.port';
 import { CheckBaselines } from './verification.service';
 
 export interface SteerRequest {
   text: string;
   mode: SteerMode;
+}
+
+// Решение человека по проверке вместо проверяющего: засчитать или вернуть с замечанием
+export interface CheckVerdict {
+  pass: boolean;
+  text: string;
+}
+
+// Ввод идущей сессии: агент с живым вводом подключает его, пока работает
+export class LiveInbox implements SessionInbox {
+  private send: ((text: string) => void) | null = null;
+
+  public connect(send: ((text: string) => void) | null): void {
+    this.send = send;
+  }
+
+  // false — сессия сообщения не принимает
+  public deliver(text: string): boolean {
+    if (this.send === null) return false;
+    this.send(text);
+    return true;
+  }
 }
 
 // Жёсткий стоп обрывает сессию агента и проверки. Итерация получает итог «оборвано», правки остаются на месте
@@ -154,6 +177,11 @@ export class RunContext {
   // Текущая сессия агента и поправка человека, ради которой её остановили
   private sessionStop: AbortController | null = null;
   private steerRequest: SteerRequest | null = null;
+  // Ввод текущей сессии и как оформить в нём указание человека (у проверяющих — своим текстом)
+  private inbox: LiveInbox | null = null;
+  private formatSteer: (text: string) => string = text => text;
+  // Решение человека по идущей проверке: сессия проверяющего остановлена ради него
+  private verdict: CheckVerdict | null = null;
 
   public constructor(
     public project: Project,
@@ -219,6 +247,7 @@ export class RunContext {
   }
 
   public beginIterationScope(): void {
+    this.verdict = null;
     this.iterationStop = new AbortController();
     this.iterationSignal = AbortSignal.any([this.hardStop.signal, this.iterationStop.signal]);
   }
@@ -229,10 +258,13 @@ export class RunContext {
   }
 
   // Сигнал одной сессии агента: её обрывают стоп цикла, стоп итерации и поправка человека
-  public beginSession(): AbortSignal {
+  // format — указание человека для живого ввода сессии
+  public beginSession(format: (text: string) => string): { signal: AbortSignal; inbox: LiveInbox } {
     this.sessionStop = new AbortController();
     this.steerRequest = null;
-    return AbortSignal.any([this.signal, this.sessionStop.signal]);
+    this.inbox = new LiveInbox();
+    this.formatSteer = format;
+    return { signal: AbortSignal.any([this.signal, this.sessionStop.signal]), inbox: this.inbox };
   }
 
   // Возвращает поправку, если сессию остановили ради неё
@@ -240,15 +272,39 @@ export class RunContext {
     const steer = this.steerRequest;
     this.sessionStop = null;
     this.steerRequest = null;
+    this.inbox = null;
     return steer;
   }
 
-  // false — сессия сейчас не идёт или уже останавливается ради другой поправки
+  // Поправка без отката доходит до агента с живым вводом сообщением в ту же сессию, не останавливая её; остальных
+  // сессия останавливается и продолжается с указанием. false — сессия не идёт или уже останавливается
   public steer(request: SteerRequest): boolean {
     if (!this.sessionStop || this.sessionStop.signal.aborted) return false;
+    if (request.mode === 'continue' && this.inbox?.deliver(this.formatSteer(request.text)))
+      return true;
     this.steerRequest = request;
     this.sessionStop.abort();
     return true;
+  }
+
+  // Человек решил за проверяющего: его сессия останавливается, проверка получает это решение.
+  // false — сессия не идёт или уже останавливается
+  public decide(verdict: CheckVerdict): boolean {
+    if (!this.sessionStop || this.sessionStop.signal.aborted) return false;
+    this.verdict = verdict;
+    this.sessionStop.abort();
+    return true;
+  }
+
+  // Решение человека по проверке, если оно есть; забирается один раз
+  public takeVerdict(): CheckVerdict | null {
+    const verdict = this.verdict;
+    this.verdict = null;
+    return verdict;
+  }
+
+  public get verdictPending(): boolean {
+    return this.verdict !== null;
   }
 
   // false — итерации сейчас нет: идёт пауза, замер планки или ожидание
