@@ -157,7 +157,6 @@ Turn it on in **Settings → Parallel** by choosing 2 or more slots. With one sl
 - Push and merge are off for agents by default: such commands are cut off for any agent.
 - Forbidden files: paths agents must not change or even read. Any edit is undone after the session.
 - Loop memory: older entries of `decisions.md` and `analysis.md` move to an archive the agent can search.
-- Import of projects from the old `loop.bash` script.
 
 </details>
 
