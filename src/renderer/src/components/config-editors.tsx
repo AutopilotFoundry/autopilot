@@ -1710,6 +1710,13 @@ export function BranchEditor({ config, patch }: { config: ProjectConfig; patch: 
           label={t('editors:ce.agentMerge')}
           description={t('editors:ce.agentMergeAbout')}
         />
+        <Switch
+          id={`${id}-co-author`}
+          checked={config.loop.coAuthor}
+          onChange={value => set('coAuthor', value)}
+          label={t('editors:ce.coAuthor')}
+          description={t('editors:ce.coAuthorAbout')}
+        />
       </section>
     </div>
   );

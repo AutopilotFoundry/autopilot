@@ -162,6 +162,7 @@ const VIEWS: Record<string, SectionView> = {
         pushBranches: config.loop.pushBranches,
         agentPush: config.loop.agentPush,
         agentMerge: config.loop.agentMerge,
+        coAuthor: config.loop.coAuthor,
         git: config.loop.git,
       },
     }),
