@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
 import { DomainError } from '../../shared/domain-error';
@@ -306,6 +306,117 @@ export class GitClient {
   public async commitPaths(dir: string, message: string, paths: string[]): Promise<void> {
     if (paths.length > 0)
       await this.git(dir, ['commit', '-q', '--no-verify', '-m', message, '--', ...paths]);
+  }
+
+  // Копии репозитория (git worktree) для параллельной работы. Копия создаётся без ветки, на коммите ref
+  public async addWorktree(dir: string, path: string, ref: string): Promise<void> {
+    await this.git(dir, ['worktree', 'add', '-q', '--detach', path, ref]);
+  }
+
+  // Пути копий репозитория, кроме основной папки; прежде удалённые вручную забываются
+  public async worktrees(dir: string): Promise<string[]> {
+    await this.git(dir, ['worktree', 'prune']);
+    const output = await this.git(dir, ['worktree', 'list', '--porcelain']);
+    return output
+      .split('\n')
+      .filter(line => line.startsWith('worktree '))
+      .map(line => line.slice('worktree '.length))
+      .slice(1);
+  }
+
+  public async removeWorktree(dir: string, path: string): Promise<void> {
+    await this.git(dir, ['worktree', 'remove', '--force', path]);
+  }
+
+  // Коммит ref; null — такого нет
+  public async resolve(dir: string, ref: string): Promise<string | null> {
+    const result = await this.runner.run(
+      'git',
+      ['-C', dir, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`],
+      { cwd: dir, timeoutMs: 10_000 },
+    );
+    return result.code === 0 ? result.output.trim() || null : null;
+  }
+
+  public async checkoutDetached(dir: string, ref: string): Promise<void> {
+    await this.git(dir, ['switch', '-q', '--detach', ref]);
+  }
+
+  // Новая ветка от ref в этой папке; занятое имя — ошибка, существующая ветка не переставляется
+  public async checkoutNewBranch(dir: string, branch: string, ref: string): Promise<void> {
+    await this.git(dir, ['switch', '-q', '-c', branch, ref]);
+  }
+
+  public async countCommits(dir: string, from: string, to: string): Promise<number> {
+    return Number((await this.git(dir, ['rev-list', '--count', `${from}..${to}`])).trim()) || 0;
+  }
+
+  // Перебазирование текущей ветки на onto. Конфликт оставляет перебазирование незаконченным: его доводит агент
+  // или отменяет rebaseAbort. Редактор не открывается: сообщения коммитов остаются прежними
+  public async rebase(dir: string, onto: string): Promise<{ ok: boolean; conflicts: string[] }> {
+    const result = await this.runner.run('git', ['-C', dir, 'rebase', '-q', onto], {
+      cwd: dir,
+      timeoutMs: GIT_TIMEOUT_MS,
+      env: { GIT_EDITOR: 'true' },
+    });
+    if (result.code === 0) return { ok: true, conflicts: [] };
+    if (!(await this.rebaseInProgress(dir)))
+      throw new DomainError(
+        'git-failed',
+        t('errors:gitFailed', { command: 'rebase', dir, output: result.output.trim().slice(-500) }),
+      );
+    return { ok: false, conflicts: await this.conflictedFiles(dir) };
+  }
+
+  // Перебазирование не закончено, пока в папке git лежит его состояние (rebase-merge или rebase-apply). REBASE_HEAD
+  // для этого не годится: git оставляет его и после конца перебазирования
+  public async rebaseInProgress(dir: string): Promise<boolean> {
+    for (const name of ['rebase-merge', 'rebase-apply']) {
+      const path = (
+        await this.git(dir, ['rev-parse', '--path-format=absolute', '--git-path', name])
+      ).trim();
+      if (
+        await stat(path).then(
+          () => true,
+          () => false,
+        )
+      )
+        return true;
+    }
+    return false;
+  }
+
+  public async rebaseAbort(dir: string): Promise<void> {
+    if (await this.rebaseInProgress(dir)) await this.git(dir, ['rebase', '--abort']);
+  }
+
+  public async conflictedFiles(dir: string): Promise<string[]> {
+    const output = await this.git(dir, ['diff', '--name-only', '--diff-filter=U']);
+    return output.split('\n').filter(line => line.length > 0);
+  }
+
+  // Перемотка ветки вперёд на sha. Ветка, выбранная в папке, двигается слиянием без нового коммита (рабочее дерево
+  // обновляется вместе с ней), остальные — ссылкой с проверкой прежнего значения: чужое движение ветки не затирается
+  public async fastForward(dir: string, branch: string, from: string, to: string): Promise<void> {
+    if ((await this.currentBranch(dir)) === branch) {
+      await this.git(dir, ['merge', '-q', '--ff-only', to]);
+      return;
+    }
+    await this.git(dir, ['update-ref', `refs/heads/${branch}`, to, from]);
+  }
+
+  // Возврат ветки на прежний коммит после неудачной перемотки соседнего репозитория; правки рабочего дерева
+  // человека сохраняются (--keep отказывается их затирать)
+  public async rewind(dir: string, branch: string, from: string, to: string): Promise<void> {
+    if ((await this.currentBranch(dir)) === branch) {
+      await this.git(dir, ['reset', '-q', '--keep', to]);
+      return;
+    }
+    await this.git(dir, ['update-ref', `refs/heads/${branch}`, to, from]);
+  }
+
+  public async pointBranch(dir: string, branch: string, ref: string): Promise<void> {
+    await this.git(dir, ['branch', '-q', '-f', branch, ref]);
   }
 
   private async git(dir: string, args: string[]): Promise<string> {
