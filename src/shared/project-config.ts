@@ -835,6 +835,18 @@ const parallelObject = z.object({
   merge: z.enum(MERGE_GATES),
   // Подготовка копии: установка зависимостей и подобное (npm ci). Пусто — копия готова сразу
   setup: z.string().max(2000),
+  // Папки, которые новая копия берёт из папки проекта, а не ставит заново (зависимости, кэши сборки): путь
+  // относительно каждого репозитория. Копия клонирует файлы, где система умеет; нет такой папки у репозитория — пропуск
+  copyDirs: z
+    .array(
+      z
+        .string()
+        .trim()
+        .regex(/^(?![\\/])(?!.*(?:^|[\\/])\.\.(?:[\\/]|$))[\w.@/\\-]+$/, v('copyDir'))
+        .max(200),
+    )
+    .max(20)
+    .default(['node_modules']),
   setupWhen: z.enum(SETUP_WHEN),
   ports: z
     .array(slotPortSchema)
@@ -857,6 +869,7 @@ export const DEFAULT_PARALLEL: ParallelSettings = {
   slots: 1,
   merge: 'auto',
   setup: '',
+  copyDirs: ['node_modules'],
   setupWhen: 'create',
   ports: [],
   portStep: 10,
