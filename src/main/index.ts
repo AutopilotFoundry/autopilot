@@ -35,6 +35,13 @@ import { TelegramEvents } from './presentation/telegram/telegram-events';
 import { currentLocale, setLocale, t } from './shared/i18n';
 
 app.setName('Autopilot');
+// Отдельная папка данных для разработки (снимки окна, песочница): своя база, свой сокет, своя блокировка второго
+// окна. Прежние базы рядом с ней не подхватываются, поэтому рабочие проекты песочница не видит. В сборке не работает
+const devUserData = app.isPackaged ? undefined : process.env.AUTOPILOT_USER_DATA;
+if (devUserData) {
+  app.setPath('appData', devUserData);
+  app.setPath('userData', devUserData);
+}
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();

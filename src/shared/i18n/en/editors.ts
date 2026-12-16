@@ -848,7 +848,7 @@ export const editors = {
       '1 — the loop works in the project folders themselves, as before. 2 and more — each slot takes its own task in its own copy of the repositories (git worktree). Takes effect at the next start.',
     single:
       'With one slot there are no copies and no merge queue. Choose 2 or more slots to work on several tasks at once.',
-    merge: 'Merging into the main branch',
+    merge: 'Merging into the run branch',
     gate: {
       auto: 'Automatically',
       autoAbout: 'After green checks on the rebased branch',
@@ -856,7 +856,7 @@ export const editors = {
       manualAbout: 'The branch is checked and waits for the Merge button in the app or Telegram',
     },
     mergeSafety:
-      'Always, whatever the choice: branches merge one at a time, each is rebased onto the fresh main branch and checked again on the result, and the main branch only moves forward, without merge commits. A conflict or a red check gets a short agent session; if that fails, the branch stays untouched and waits for you.',
+      'Always, whatever the choice: branches merge one at a time into the loop’s run branch (never into main by themselves), each is rebased onto its fresh state and checked again on the result, and the run branch only moves forward, without merge commits. A conflict or a red check gets a short agent session; if that fails, the branch stays untouched and waits for you.',
     removeItem: 'Remove {{item}}',
     copyDirs: 'Folders from the project',
     copyDirsHint:

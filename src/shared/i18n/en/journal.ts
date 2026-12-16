@@ -294,9 +294,9 @@ export const journal = {
     resolved: 'Conflict in {{repo}} resolved',
     fixAttempt: 'Checks of «{{title}}» after rebase are red, fix {{attempt}}: {{reason}}',
     checksFailed: 'Checks after rebase stayed red:\n{{reason}}',
-    targetMoved: 'The main branch moved while «{{title}}» was checked: rebasing again',
+    targetMoved: 'The run branch moved while «{{title}}» was checked: rebasing again',
     ffFailed:
-      'Could not move the main branch in {{repo}} (other repositories are returned): {{reason}}',
+      'Could not move the run branch in {{repo}} (other repositories are returned): {{reason}}',
     merged_one: '«{{title}}» merged: {{count}} commit',
     merged_other: '«{{title}}» merged: {{count}} commits',
     nothing: '«{{title}}»: nothing to merge, the branch has no new commits',

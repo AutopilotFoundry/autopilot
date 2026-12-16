@@ -22,6 +22,23 @@ Autopilot runs an agent in a loop over your repositories. Each iteration takes o
 
 You come back to a history of small, checked commits, a report of what happened, and a loop you can steer at any moment from the app, the terminal or Telegram.
 
+<p align="center">
+  <img src="docs/screenshots/en/progress.png" alt="Progress: iterations with slots, task order and subtasks, cost of every session">
+</p>
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/en/task.png" alt="A task with requirements, subtasks and its order"></td>
+    <td width="33%"><img src="docs/screenshots/en/chat.png" alt="Discussion: the agent proposes task edits, you apply them with a button"></td>
+    <td width="33%"><img src="docs/screenshots/en/parallel.png" alt="Parallel work settings"></td>
+  </tr>
+  <tr>
+    <td align="center">Tasks with requirements and order</td>
+    <td align="center">Plan the backlog in a conversation</td>
+    <td align="center">Several agents at once</td>
+  </tr>
+</table>
+
 ## How an iteration works
 
 ```mermaid
@@ -50,8 +67,8 @@ A task that keeps failing is blocked and the loop moves on.
 - **Quality gates you define.** Plain commands, error baselines that may only go down, or checks of changed files only while old debt remains.
 - **Finish features, not tickets.** An optional mode where a product manager agent writes requirements first and accepts the feature only when every layer works, clicking through the UI in a real browser.
 - **Independent code review.** A reviewer from a different provider checks new commits; findings become the next tasks.
-- **Several tasks at once.** Up to six agents work in parallel, each in its own copy of the repositories (git worktree) with its own ports. Finished branches merge one at a time through a safe merge queue.
-- **Tasks in order.** "Take this one after that one": an audit first, then the fixes it finds, with the audit's results passed to the next agent.
+- **Several tasks at once.** Up to six agents work in parallel, each in its own copy of the repositories (git worktree). Finished branches merge one at a time through a safe merge queue.
+- **Tasks in order.** "Take this one after that one": an audit first, then the fixes it finds, with the audit's results passed to the next agent. Planning and the discussion can reorder the backlog themselves.
 - **Steer on the fly.** Correct the agent mid session, with or without reverting its changes. Notes for the next iteration, permanent rules and planning hints queue up in the app.
 - **Costs under control.** Iteration and spending limits per run, a per session cap, a work schedule, pause on battery, alerts on unusually slow or expensive iterations.
 - **Remote control.** A Telegram bot and a CLI do everything the window does.
@@ -76,7 +93,7 @@ Project files live in `<project>/.autopilot/` and are hidden from git automatica
 - Project subagents (review, search and your own) with a model per queue agent: Claude Code gets them natively, other agents get them as roles in the prompt.
 - Attachments: images and files for notes, corrections and backlog tasks, added with a button, pasted or dropped.
 - **Finish to the end** mode: the agent completes a feature in every layer (logic, wiring, interface, content, verification). An independent acceptance step checks it against layers, quality aspects and your reference, and returns what is missing as subtasks.
-- **Project discussion**: talk to an agent about the backlog, plans and settings, even while the loop runs. It only reads; its proposals apply with a button.
+- **Project discussion**: talk to an agent about the backlog, plans and settings, even while the loop runs. It only reads; its proposals (new tasks, edits and order of existing ones, settings) apply with a button.
 - **AI suggestions** for the idea, goals and review rules, and a quick setup of a new project from a couple of sentences.
 
 </details>
@@ -96,15 +113,15 @@ Project files live in `<project>/.autopilot/` and are hidden from git automatica
 <details>
 <summary><b>Parallel work</b></summary>
 
-Turn it on in **Settings → Work → Parallel work** by choosing 2 or more slots. With one slot nothing changes: the loop works in the project folders themselves.
+Turn it on in **Settings → Parallel** by choosing 2 or more slots. With one slot nothing changes: the loop works in the project folders themselves.
 
-- **Slots.** Each slot is a copy of all project repositories (git worktree) in the app data, with the same layout, so sibling repositories still find each other. A slot takes the next ready task and keeps it to the end: requirements, subtasks, acceptance. Copies survive between runs, so dependencies are installed once.
-- **Merge queue.** A finished task does not touch the main branch by itself. Its branch waits in the queue, and the queue takes branches one at a time: rebase onto the fresh main branch, run the checks again on the result, then move the main branch forward without merge commits. All repositories move together or none does.
-- **Conflicts and red checks.** A short agent session resolves a rebase conflict or fixes a check that broke after the rebase. If it fails, the branch stays untouched, the task is marked, and you decide: retry or remove it from the queue (the work stays in its branch).
-- **Automatic or manual.** Merge after green checks, or wait for your **Merge** button in the app, Telegram or the CLI.
-- **Ports and resources.** Declare ports once (`web` → `PORT`, base 3000). Each slot gets its own, passed to the agent, checks and setup as a variable and as `{port:web}` in commands. Each slot also gets its own `COMPOSE_PROJECT_NAME` for docker compose.
-- **Tasks that run alone.** Tasks tagged `[db]` or `[migration]` (configurable) never run next to others.
-- **Order.** A task can follow other tasks: it waits until they are done and merged, and the agent receives their results. Agents create such chains with `"after": ["prev"]`.
+- **Slots.** A slot is a standing worker with its own copy of all repositories (git worktree) in the app data, with the same layout, so sibling repositories still find each other. It takes the next ready task, switches its copy to the fresh run branch and carries the task to the end. Then it takes the next task in the same copy: nothing is cloned again.
+- **Fast copies.** Folders like `node_modules` are cloned from the project (copy on write on macOS and Linux) instead of installed again; a setup command can build what is missing.
+- **Merge queue.** Branches merge one at a time into the loop's run branch, never into `main` by themselves: rebase, run the checks again on the result, then move the branch forward without merge commits. All repositories move together or none does. A clean merge needs no agent and no tokens.
+- **Conflicts and red checks.** A short agent session resolves a conflict or fixes a check that broke after the rebase. If it fails, the branch stays untouched and you decide: retry or remove it.
+- **The live app, one slot at a time.** Sessions that open the browser wait for each other, because the app usually shares a database and ports; the other slots keep coding. Slots can also get their own ports.
+- **Tasks that run alone.** Tasks tagged `[solo]`, `[db]` or `[migration]` (configurable) never run next to others.
+- **Visible.** Slot cards and the merge queue in Progress, and every iteration shows its slot, tags and the tasks it ran after.
 
 </details>
 
