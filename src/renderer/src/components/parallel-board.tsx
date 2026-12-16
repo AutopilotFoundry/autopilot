@@ -43,13 +43,34 @@ const STEP_ICONS: Record<MergeStep, LucideIcon> = {
 };
 
 // Параллельная работа в «Ходе»: слоты — что делает каждый агент, и очередь слияния — какие ветки ждут попадания
-// в основную. При одном слоте и пустой очереди панели нет
-export function ParallelBoard({ projectId, status }: { projectId: string; status: LoopStatus }) {
+// в основную. Без запуска слоты из настроек видны пустыми карточками. При одном слоте и пустой очереди панели нет
+export function ParallelBoard({
+  projectId,
+  status,
+  slotCount,
+}: {
+  projectId: string;
+  status: LoopStatus;
+  slotCount: number;
+}) {
   const merges = useMerges(projectId);
   const entries = merges.data ?? [];
-  if (status.slots.length === 0 && entries.length === 0) return null;
+  const resting = status.slots.length === 0 && slotCount > 1;
+  if (status.slots.length === 0 && !resting && entries.length === 0) return null;
   return (
     <div className="flex flex-col gap-3">
+      {resting ? (
+        <section aria-labelledby="slots-title" className="flex flex-col gap-2">
+          <SectionTitle>
+            <span id="slots-title">{t('progress:slot.heading')}</span>
+          </SectionTitle>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-2">
+            {Array.from({ length: slotCount }, (_, index) => (
+              <RestingSlotCard key={index} slot={index + 1} />
+            ))}
+          </div>
+        </section>
+      ) : null}
       {status.slots.length > 0 ? (
         <section aria-labelledby="slots-title" className="flex flex-col gap-2">
           <SectionTitle>
@@ -175,6 +196,21 @@ function SlotCard({
         open={dialog === 'abort'}
         onOpenChange={open => setDialog(open ? 'abort' : null)}
       />
+    </article>
+  );
+}
+
+// Слот без запуска: цикл стоит, слот начнёт работу при запуске
+function RestingSlotCard({ slot }: { slot: number }) {
+  return (
+    <article className="flex min-w-0 flex-col gap-2 rounded-lg border border-dashed border-line bg-raised p-3 shadow-card">
+      <header className="flex items-center justify-between gap-2">
+        <span className="text-[12px] font-semibold text-text-2">
+          {t('progress:slot.title', { slot })}
+        </span>
+        <span className="text-[12px] text-text-3">{t('progress:slot.resting')}</span>
+      </header>
+      <p className="text-[12.5px] leading-relaxed text-text-3">{t('progress:slot.restingAbout')}</p>
     </article>
   );
 }
