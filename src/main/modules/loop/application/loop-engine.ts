@@ -532,6 +532,7 @@ export class LoopEngine {
           this.reviewRequested = null;
           return scope;
         },
+        recordTaskBranch: branch => this.taskBranches.add(branch),
       },
     );
     this.parallel = parallel;
@@ -656,12 +657,16 @@ export class LoopEngine {
     }
   }
 
-  // Отправка ветки запуска и веток задач в origin по настройке; репозитории без origin и без ветки пропускаются
+  // Отправка веток в origin по настройке: ветка запуска, ветки задач или обе; репозитории без origin и без ветки
+  // пропускаются
   private async pushBranch(context: RunContext): Promise<void> {
-    if (!context.project.maybeConfig?.loop.pushBranch) return;
-    const branches = [
-      ...new Set([...(this.run.branch ? [this.run.branch] : []), ...this.taskBranches]),
-    ];
+    const loop = context.project.maybeConfig?.loop;
+    if (!loop?.pushBranch) return;
+    const tasks = loop.pushBranches === 'run' ? [] : [...this.taskBranches];
+    // Только ветки задач — ветка запуска остаётся локальной; задач в запуске не было — уходит она, чтобы работа не пропала
+    const withRun = loop.pushBranches !== 'tasks' || tasks.length === 0;
+    const run = withRun && this.run.branch ? [this.run.branch] : [];
+    const branches = [...new Set([...run, ...tasks])];
     for (const repo of context.project.config.repos) {
       const dir = context.project.repoDir(repo);
       if (!(await this.deps.git.hasRemote(dir, 'origin'))) continue;
