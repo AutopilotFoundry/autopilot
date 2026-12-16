@@ -7,6 +7,8 @@ import {
   Hourglass,
   LoaderCircle,
   MessageSquareReply,
+  Pause,
+  Play,
   RotateCcw,
   SkipForward,
   Trash2,
@@ -75,6 +77,7 @@ function SlotCard({
   slot: SlotStatus;
 }) {
   const [dialog, setDialog] = useState<'steer' | 'abort' | null>(null);
+  const pause = useAction('loop.slotPause');
   const idle = slot.iteration === null;
   const meta = phaseMeta(slot.phase);
   const steerable = slot.phase === 'working' || slot.phase === 'fixing';
@@ -87,11 +90,13 @@ function SlotCard({
         </span>
         <span className={`inline-flex items-center gap-1.5 text-[12px] ${TONE_TEXT[meta.tone]}`}>
           <PhaseDot phase={slot.phase} />
-          {idle ? t('progress:slot.idle') : meta.label}
+          {idle ? t(slot.paused ? 'progress:slot.paused' : 'progress:slot.idle') : meta.label}
         </span>
       </header>
       {idle ? (
-        <p className="text-[12.5px] leading-relaxed text-text-3">{t('progress:slot.idleAbout')}</p>
+        <p className="text-[12.5px] leading-relaxed text-text-3">
+          {t(slot.paused ? 'progress:slot.pausedAbout' : 'progress:slot.idleAbout')}
+        </p>
       ) : (
         <div className="flex min-w-0 items-start gap-2">
           {slot.kind ? <KindMark kind={slot.kind} outcome="running" /> : null}
@@ -110,6 +115,9 @@ function SlotCard({
           )}
         </div>
       )}
+      {!idle && slot.paused ? (
+        <p className="text-[12px] text-warn">{t('progress:slot.stopping')}</p>
+      ) : null}
       {!idle && slot.activeTool ? (
         <p className="truncate font-mono text-[11.5px] text-text-3" title={slot.activeTool.text}>
           {slot.activeTool.tool}: {slot.activeTool.text}
@@ -126,22 +134,32 @@ function SlotCard({
             <PortChip key={port.name} name={port.name} port={port.port} />
           ))}
         </div>
-        {!idle ? (
-          <div className="flex shrink-0 items-center">
-            {steerable && !status.stopRequested ? (
-              <IconButton
-                icon={MessageSquareReply}
-                label={t('layout:steer')}
-                onClick={() => setDialog('steer')}
-              />
-            ) : null}
+        <div className="flex shrink-0 items-center">
+          {!status.stopRequested ? (
             <IconButton
-              icon={SkipForward}
-              label={t('layout:abort')}
-              onClick={() => setDialog('abort')}
+              icon={slot.paused ? Play : Pause}
+              label={t(slot.paused ? 'progress:slot.resume' : 'progress:slot.pause')}
+              disabled={pause.isPending}
+              onClick={() => pause.mutate({ projectId, slot: slot.slot, paused: !slot.paused })}
             />
-          </div>
-        ) : null}
+          ) : null}
+          {!idle ? (
+            <>
+              {steerable && !status.stopRequested ? (
+                <IconButton
+                  icon={MessageSquareReply}
+                  label={t('layout:steer')}
+                  onClick={() => setDialog('steer')}
+                />
+              ) : null}
+              <IconButton
+                icon={SkipForward}
+                label={t('layout:abort')}
+                onClick={() => setDialog('abort')}
+              />
+            </>
+          ) : null}
+        </div>
       </footer>
       <SteerDialog
         projectId={projectId}

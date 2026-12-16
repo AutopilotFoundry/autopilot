@@ -262,6 +262,8 @@ export const journal = {
     waiting_other: 'Waiting for your check: {{count}} tasks',
   },
   parallel: {
+    slotPaused: 'Slot {{slot}} turned off: it finishes its task and takes no new ones',
+    slotResumed: 'Slot {{slot}} turned on',
     liveWait: 'Waiting for the browser and app: {{holder}} holds them',
     leftoversStash: 'autopilot: leftovers of {{name}}',
     mergeOnly: 'Merge queue into {{target}}',

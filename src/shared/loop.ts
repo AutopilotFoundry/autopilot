@@ -58,6 +58,8 @@ export interface SlotStatus {
   resumeAt: string | null;
   activeTool: ActiveTool | null;
   ports: SlotPortLease[];
+  // Выключен человеком: доводит свою задачу и новой не берёт
+  paused: boolean;
 }
 
 export interface SlotPortLease {
