@@ -120,7 +120,7 @@ Turn it on in **Settings → Parallel** by choosing 2 or more slots. With one sl
 - **Fast copies.** Folders like `node_modules` are cloned from the project (copy on write on macOS and Linux) instead of installed again; a setup command can build what is missing.
 - **Merge queue.** Branches merge one at a time into the loop's run branch, never into `main` by themselves: rebase, run the checks again on the result, then move the branch forward without merge commits. All repositories move together or none does. A clean merge needs no agent and no tokens.
 - **Conflicts and red checks.** A short agent session resolves a conflict or fixes a check that broke after the rebase. If it fails, the branch stays untouched and you decide: retry or remove it.
-- **The live app, one slot at a time.** Sessions that open the browser wait for each other, because the app usually shares a database and ports; the other slots keep coding. Slots can also get their own ports.
+- **The live app, one slot at a time.** Sessions that open the browser wait for each other, because the app usually shares a database and ports; the other slots keep coding and take tasks that need no browser first. Slots can also get their own ports.
 - **Tasks that run alone.** Tasks tagged `[solo]`, `[db]` or `[migration]` (configurable) never run next to others.
 - **Visible.** Slot cards and the merge queue in Progress, and every iteration shows its slot, tags and the tasks it ran after.
 
