@@ -18,6 +18,8 @@ import { OpenCodeStreamParser } from './opencode-stream.parser';
 export class OpenCodeRunner implements AgentRunnerPort {
   public readonly label = 'OpenCode';
   public readonly nativeSubagents = false;
+  // OpenCode 2 не принимает MCP сервер на одну сессию (ни флагом, ни переменной): только файлом в проекте
+  public readonly browser = false;
 
   public constructor(
     private readonly processes: ProcessRunner,

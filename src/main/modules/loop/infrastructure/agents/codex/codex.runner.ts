@@ -11,6 +11,7 @@ import type {
   CompletionRequest,
   CompletionResult,
 } from '../../../application/ports/agent-runner.port';
+import { BROWSER_MCP_ARGS, BROWSER_MCP_COMMAND, BROWSER_MCP_NAME } from '../browser-mcp';
 import { runCliSession } from '../cli-session';
 
 import { CodexStreamParser } from './codex-stream.parser';
@@ -29,6 +30,7 @@ const REASONING_EFFORT: Record<string, string> = {
 export class CodexRunner implements AgentRunnerPort {
   public readonly label = 'Codex';
   public readonly nativeSubagents = false;
+  public readonly browser = true;
 
   public constructor(
     private readonly processes: ProcessRunner,
@@ -50,6 +52,15 @@ export class CodexRunner implements AgentRunnerPort {
       '--cd',
       request.cwd,
       ...request.addDirs.flatMap(dir => ['--add-dir', dir]),
+      // Задаче с браузером — браузер через MCP, значения в синтаксисе TOML
+      ...(request.chrome
+        ? [
+            '-c',
+            `mcp_servers.${BROWSER_MCP_NAME}.command=${JSON.stringify(BROWSER_MCP_COMMAND)}`,
+            '-c',
+            `mcp_servers.${BROWSER_MCP_NAME}.args=${JSON.stringify(BROWSER_MCP_ARGS)}`,
+          ]
+        : []),
       ...request.extraArgs,
       '-',
     ];
