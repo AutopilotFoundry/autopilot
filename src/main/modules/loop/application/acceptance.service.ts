@@ -12,6 +12,7 @@ import {
 import type { AgentSetup, ModelProfiles, ProjectConfig } from '@shared/project-config';
 import type { BacklogItemRecord } from '@shared/tasks';
 
+import type { Notifier } from '../../../platform/desktop/desktop';
 import type { GitClient } from '../../../platform/git/git.client';
 import { t } from '../../../shared/i18n';
 import type { BacklogService } from '../../backlog';
@@ -23,6 +24,7 @@ import type { AgentProfile } from '../domain/polices/agent-profile.policy';
 import type { AgentTaskViewPolicy } from '../domain/polices/agent-task-view.policy';
 import type { BranchPolicy } from '../domain/polices/branch.policy';
 import type { CodeReviewPolicy, ReviewFinding } from '../domain/polices/code-review.policy';
+import type { HumanCheckPolicy } from '../domain/polices/human-check.policy';
 
 import type { AgentSessionService } from './agent-session.service';
 import type { TaskAccess } from './agent-task.gateway';
@@ -48,6 +50,9 @@ export interface AcceptanceDeps {
   branches: BranchPolicy;
   taskView: AgentTaskViewPolicy;
   git: GitClient;
+  checks: HumanCheckPolicy;
+  notifier: Notifier;
+  openProject: (projectId: string) => void;
 }
 
 // Итог итерации приёмки
@@ -426,14 +431,31 @@ export class AcceptanceService {
       );
       return;
     }
-    await this.deps.backlog.finish(
-      item.id,
-      'done',
-      t('journal:acceptance.acceptedNote'),
-      null,
-      context.now(),
-    );
     await context.log('info', t('journal:acceptance.accepted', { title: item.title }));
+    await this.complete(context, item, t('journal:acceptance.acceptedNote'));
+  }
+
+  // Задача сделана: принята приёмкой или закрыта без неё. С проверкой человеком она ждёт его решения
+  public async complete(
+    context: RunContext,
+    item: BacklogItemRecord,
+    note: string | null,
+  ): Promise<void> {
+    const settings = context.project.config.workflow.humanCheck;
+    const check = this.deps.checks.required(settings, item.tags);
+    await this.deps.backlog.complete(item.id, note, check, context.now());
+    if (check)
+      this.deps.notifier.notify(
+        t('journal:check.notifyTitle', { project: context.project.name }),
+        item.title,
+        () => this.deps.openProject(context.project.id),
+      );
+    await context.log(
+      'info',
+      check
+        ? t('journal:check.awaiting', { title: item.title })
+        : t('journal:engine.taskDone', { title: item.title }),
+    );
   }
 
   private stepOutcome(step: GateStep, accepted: string): Settled {

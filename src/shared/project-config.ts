@@ -287,6 +287,19 @@ export type NewTaskSource = (typeof NEW_TASK_SOURCES)[number];
 export const PLAN_EDIT_MODES = ['none', 'order', 'all'] as const;
 export type PlanEditMode = (typeof PLAN_EDIT_MODES)[number];
 
+// Проверка сделанных задач человеком. scope: marked — только задачи с меткой check (переключатель «Проверяю я» в
+// карточке), all — все задачи. wait: dependents — пока задача ждёт проверки, ждут только задачи «после» неё, цикл
+// делает остальное; loop — цикл не берёт новой работы, пока есть непроверенные задачи
+export const HUMAN_CHECK_SCOPES = ['marked', 'all'] as const;
+export type HumanCheckScope = (typeof HUMAN_CHECK_SCOPES)[number];
+export const HUMAN_CHECK_WAITS = ['dependents', 'loop'] as const;
+export type HumanCheckWait = (typeof HUMAN_CHECK_WAITS)[number];
+export const humanCheckSchema = z
+  .object({ scope: z.enum(HUMAN_CHECK_SCOPES), wait: z.enum(HUMAN_CHECK_WAITS) })
+  .default({ scope: 'marked', wait: 'dependents' });
+export type HumanCheckSettings = z.infer<typeof humanCheckSchema>;
+export const DEFAULT_HUMAN_CHECK: HumanCheckSettings = { scope: 'marked', wait: 'dependents' };
+
 function defaultWorkflowValue() {
   return {
     delivery: 'iterative' as const,
@@ -294,6 +307,7 @@ function defaultWorkflowValue() {
     content: 'sample' as const,
     newTasks: 'agent' as const,
     planEdits: 'order' as const,
+    humanCheck: DEFAULT_HUMAN_CHECK,
     acceptance: defaultAcceptance(),
   };
 }
@@ -304,6 +318,7 @@ export const workflowSchema = z
     content: z.enum(CONTENT_SCOPES),
     newTasks: z.enum(NEW_TASK_SOURCES),
     planEdits: z.enum(PLAN_EDIT_MODES).default('order'),
+    humanCheck: humanCheckSchema,
     acceptance: acceptanceSchema,
   })
   .default(defaultWorkflowValue);

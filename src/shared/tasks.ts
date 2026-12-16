@@ -12,6 +12,13 @@ export type TaskOrigin = (typeof TASK_ORIGINS)[number];
 
 export const MERGE_STATES = ['pending', 'failed', 'merged'] as const;
 export type MergeState = (typeof MERGE_STATES)[number];
+// Проверка сделанной задачи человеком: pending — ждёт его решения, accepted — принята; null — проверка не нужна
+export const HUMAN_CHECK_STATES = ['pending', 'accepted'] as const;
+export type HumanCheckState = (typeof HUMAN_CHECK_STATES)[number];
+// Метка задачи, которую после выполнения проверяет человек, при любой глобальной настройке
+export const CHECK_TAG = 'check';
+export const HUMAN_CHECK_ACTIONS = ['accept', 'return'] as const;
+export type HumanCheckAction = (typeof HUMAN_CHECK_ACTIONS)[number];
 
 // Предшественница задачи в порядке «после задачи X»: что о ней видно бэклогу и агенту
 export interface ItemHolder {
@@ -19,6 +26,7 @@ export interface ItemHolder {
   title: string;
   status: TaskStatus;
   merge: MergeState | null;
+  check: HumanCheckState | null;
   // Что сделано или почему заблокирована: следующей задаче цепочки это контекст («аудит → решения»)
   note: string | null;
 }
@@ -70,6 +78,8 @@ export interface BacklogItemRecord {
   // Слияние ветки сделанной задачи в основную ветку при параллельной работе: pending — ждёт очереди, failed — не
   // слилась (причина в note), merged — слита; null — слияние не нужно (один слот)
   merge: MergeState | null;
+  // Проверка человеком: сделанная задача с pending держит задачи «после» неё (а в режиме остановки — весь цикл)
+  check: HumanCheckState | null;
   // Коммиты, с которых началась задача, до которых её уже смотрел техревьюер и продакт-менеджер, по репозиториям
   bases: Record<string, string>;
   reviewed: Record<string, string>;

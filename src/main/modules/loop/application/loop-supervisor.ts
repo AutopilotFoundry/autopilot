@@ -1,6 +1,7 @@
 import type { RepoTreeState } from '@shared/api';
 import type { LoopStatus, MergeAction, MergeEntryView, SteerMode, StopMode } from '@shared/loop';
 import type { ReviewScopeKind } from '@shared/project-config';
+import type { HumanCheckAction } from '@shared/tasks';
 
 import type { GitClient } from '../../../platform/git/git.client';
 import { processCommand, terminateTree } from '../../../platform/process/process-tree';
@@ -80,6 +81,15 @@ export class LoopSupervisor {
     slot: number | null = null,
   ): LoopStatus {
     return this.engine(projectId).steer(text, mode, slot);
+  }
+
+  public resolveCheck(
+    projectId: string,
+    itemId: string,
+    action: HumanCheckAction,
+    comment: string,
+  ): Promise<void> {
+    return this.engine(projectId).resolveCheck(itemId, action, comment);
   }
 
   public merges(projectId: string): Promise<MergeEntryView[]> {

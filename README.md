@@ -69,6 +69,7 @@ A task that keeps failing is blocked and the loop moves on.
 - **Independent code review.** A reviewer from a different provider checks new commits; findings become the next tasks.
 - **Several tasks at once.** Up to six agents work in parallel, each in its own copy of the repositories (git worktree). Finished branches merge one at a time through a safe merge queue.
 - **Tasks in order.** "Take this one after that one": an audit first, then the fixes it finds, with the audit's results passed to the next agent. Planning and the discussion can reorder the backlog themselves.
+- **Your check where it matters.** Mark a task "I check it" (or check every task): when done, it waits for your Accept or Return with a note; the loop either goes on with other work or stops until you decide.
 - **Steer on the fly.** Correct the agent mid session, with or without reverting its changes. Notes for the next iteration, permanent rules and planning hints queue up in the app.
 - **Costs under control.** Iteration and spending limits per run, a per session cap, a work schedule, pause on battery, alerts on unusually slow or expensive iterations.
 - **Remote control.** A Telegram bot and a CLI do everything the window does.

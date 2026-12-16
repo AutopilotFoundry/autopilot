@@ -189,6 +189,11 @@ bin/autopilot.mjs      # CLI: list, status, start, stop [--now|--revert], note [
 - Планирование правит стоящие задачи командой `autopilot task edit` в пределах `workflow.planEdits` (none, order —
   after/solo/место, all — ещё тексты и метки; удаляет только человек). `BacklogRepository.applyEdits` пишет пачку одной
   транзакцией и для итерации агента запоминает прежние значения в `backlog_edits`; `revert` итерации их возвращает.
+- Проверка человеком (`workflow.humanCheck`: scope marked — метка `check`, all — все; wait dependents/loop).
+  `AcceptanceService.complete` — единственное место, где цикл закрывает задачу сделанной: с проверкой она получает
+  `backlog_items.human_check = pending` (`HumanCheckPolicy`), держит задачи «после» себя (`TaskOrderPolicy`), а в режиме
+  loop — всю новую работу (`LoopEngine.waitForChecks`, фаза `waiting-check`; `ParallelLoop` не раздаёт задачи).
+  Решение — `LoopEngine.resolveCheck`: принять или вернуть (замечание — подзадача, задача первой, `returnItem`).
 - Итерация хранит снимок задачи (`IterationWork`: слот, метки, предшественницы с состоянием) —
   `BacklogService.iterationWork`; «Ход» показывает его пометками (`components/work-marks.tsx`).
 - `config.parallel.slots > 1` — `ParallelLoop` (`loop/application/parallel`) вместо цикла в самих репозиториях. Слот —

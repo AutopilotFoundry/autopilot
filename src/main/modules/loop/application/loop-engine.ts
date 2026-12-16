@@ -2,6 +2,7 @@ import type { LoopStatus, MergeAction, MergeEntryView, SteerMode, StopMode } fro
 import { agentChain, taskAuthor } from '@shared/project-config';
 import type { ReviewScopeKind } from '@shared/project-config';
 import type { BacklogItemRecord } from '@shared/tasks';
+import type { HumanCheckAction } from '@shared/tasks';
 
 import type { Notifier, PowerSource, SleepGuard } from '../../../platform/desktop/desktop';
 import type { GitClient } from '../../../platform/git/git.client';
@@ -12,6 +13,7 @@ import type { Project, ProjectService } from '../../project';
 import type { SettingsRepository } from '../../settings';
 import { LoopRun } from '../domain/loop-run.entity';
 import type { BranchPolicy } from '../domain/polices/branch.policy';
+import type { HumanCheckPolicy } from '../domain/polices/human-check.policy';
 import type { RunBudgetPolicy } from '../domain/polices/run-budget.policy';
 import type { SchedulePolicy } from '../domain/polices/schedule.policy';
 import type { SlotSchedulingPolicy } from '../domain/polices/slot-scheduling.policy';
@@ -29,6 +31,9 @@ import type { ActiveRun, RunJournalPort } from './ports/run-journal.port';
 import { RunAborted, RunContext } from './run-context';
 import type { RunContextDeps } from './run-context';
 import type { VerificationService } from './verification.service';
+
+// Как часто цикл, ждущий проверки человеком, смотрит, решил ли он: решение приходит кнопкой в любой момент
+const CHECK_POLL_MS = 15_000;
 
 export interface LoopEngineDeps extends RunContextDeps {
   projects: ProjectService;
@@ -50,6 +55,7 @@ export interface LoopEngineDeps extends RunContextDeps {
   schedule: SchedulePolicy;
   // Параллельная работа: копии репозиториев, распределение задач по слотам и очередь слияния
   parallel: { pool: WorktreePool; scheduling: SlotSchedulingPolicy; merges: MergeQueueDeps };
+  checks: HumanCheckPolicy;
   // Конец запуска: бесплатная сводка в уведомлении
   onRunFinished: (projectId: string, startedAt: string) => void;
   openProject: (projectId: string) => void;
@@ -69,6 +75,8 @@ export interface StartOptions {
 
 // Цикл одного проекта: держит состояние запуска и крутит итерации, пока его не остановят
 export class LoopEngine {
+  // Ожидание проверки человеком уже записано в журнал
+  private checkWaitLogged = false;
   private readonly run: LoopRun;
   private context: RunContext | null = null;
   // Человек попросил ревью, пока цикл идёт: оно выполнится перед следующей итерацией
@@ -192,6 +200,34 @@ export class LoopEngine {
   public async merges(): Promise<MergeEntryView[]> {
     if (this.parallel) return this.parallel.merges();
     return this.mergeQueue.views(await this.deps.projects.get(this.projectId), this.run.branch);
+  }
+
+  // Решение человека по проверке задачи. Пока её ветка сливается, вернуть нельзя: слияние уже идёт. Возвращённая
+  // задача уходит из очереди слияния и снова открыта
+  public async resolveCheck(
+    itemId: string,
+    action: HumanCheckAction,
+    comment: string,
+  ): Promise<void> {
+    const item = await this.deps.backlog.require(itemId);
+    if (item.projectId !== this.projectId)
+      throw new DomainError('check-missing', t('errors:checkMissing'));
+    if (action === 'return' && this.parallel?.isMerging(itemId))
+      throw new DomainError('check-merging', t('errors:checkMerging'));
+    await this.deps.backlog.resolveCheck(
+      itemId,
+      action,
+      comment,
+      this.deps.clock.now().toISOString(),
+    );
+    if (action === 'return' && item.merge !== null) {
+      this.mergeQueue.reset(itemId);
+      this.deps.bus.publish({ type: 'merges', projectId: this.projectId });
+    }
+    // Цикл, ждущий проверки, сразу берёт открывшуюся работу, а не ждёт следующего опроса
+    if (this.parallel) this.parallel.wake();
+    else if (this.context && this.run.snapshot().phase === 'waiting-check')
+      this.context.skipPause();
   }
 
   // Решение человека по ветке в очереди. Слить при остановленном цикле — разовый запуск только очереди слияния
@@ -334,6 +370,9 @@ export class LoopEngine {
         // Работа — первая открытая задача бэклога. Задачи ставит человек: на пустом бэклоге цикл не планирует сам
         const first =
           options.once === 'plan' ? null : await this.deps.backlog.firstOpen(context.project.id);
+        // Проверка человеком: в режиме остановки цикл не берёт новой работы, пока есть непроверенные задачи; без
+        // готовых задач ждёт проверки, а не планирует и не останавливается — решение человека может открыть работу
+        if (options.once === null && (await this.waitForChecks(context, first !== null))) continue;
         const author = taskAuthor(context.project.config.workflow);
         if (options.once === null && !first && author === 'human') {
           // Задачи есть, но все ждут заблокированных предшественниц: так и сказать, а не «бэклог пуст»
@@ -362,8 +401,7 @@ export class LoopEngine {
             const accepted = await this.deps.acceptance.run(context, item);
             this.run.recordIteration(accepted.costUsd, !accepted.decided);
           } else {
-            await this.deps.backlog.finish(work.item.id, 'done', null, null, context.now());
-            await context.log('info', t('journal:engine.taskDone', { title: work.item.title }));
+            await this.deps.acceptance.complete(context, work.item, null);
           }
           await this.saveJournal(context);
           continue;
@@ -633,6 +671,25 @@ export class LoopEngine {
         await context.log('info', t('journal:engine.branchPushed', { repo: repo.name, branch }));
       }
     }
+  }
+
+  // true — цикл подождал проверки и снова выбирает работу
+  private async waitForChecks(context: RunContext, hasWork: boolean): Promise<boolean> {
+    const settings = context.project.config.workflow.humanCheck;
+    const awaiting = await this.deps.backlog.awaitingCheck(context.project.id);
+    if (
+      awaiting.length === 0 ||
+      (hasWork && !this.deps.checks.holdsLoop(settings, awaiting.length))
+    ) {
+      this.checkWaitLogged = false;
+      return false;
+    }
+    // Журнал говорит об ожидании один раз, а не на каждом опросе
+    if (!this.checkWaitLogged)
+      await context.log('info', t('journal:check.waiting', { count: awaiting.length }));
+    this.checkWaitLogged = true;
+    await context.wait('waiting-check', CHECK_POLL_MS);
+    return true;
   }
 
   private async saveJournal(context: RunContext): Promise<void> {

@@ -264,6 +264,12 @@ export const journal = {
     browserNoAnswer: 'Claude did not answer',
     foreignLoop: 'loop.bash (pid {{pid}}) in {{dir}}',
   },
+  check: {
+    awaiting: 'Task «{{title}}» is done and waits for your check',
+    notifyTitle: '{{project}}: a task waits for your check',
+    waiting_one: 'Waiting for your check: {{count}} task',
+    waiting_other: 'Waiting for your check: {{count}} tasks',
+  },
   parallel: {
     liveWait: 'Waiting for the browser and app: {{holder}} holds them',
     leftoversStash: 'autopilot: leftovers of {{name}}',

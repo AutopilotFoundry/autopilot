@@ -105,6 +105,12 @@ export const editors = {
         'An independent reviewer looks for defects in the loop commits every few iterations; the loop fixes what it finds first.',
       keywords: 'reviewer findings critical major minor how often',
     },
+    'human-check': {
+      title: 'Human check',
+      about:
+        'A finished task waits for your decision: accept it or return it with a note. For marked tasks or for all',
+      keywords: 'check approve approval review human accept return wait stop confirm',
+    },
     focus: {
       title: 'Task focus',
       about:
@@ -803,6 +809,34 @@ export const editors = {
       'The rule applies to all agents in the queue: an edit of a forbidden file — by a tool, a shell command or a commit — is undone by the loop after the session and reported in the journal. Claude Code also gets the ban in advance. The read ban works in advance only with Claude, other agents get it in the prompt.',
     protectedHint:
       'A path from the root of each repository, patterns * and **. Without a slash — in any folder: .env* covers all .env files.',
+  },
+  humanCheck: {
+    howTitle: 'How does the check work?',
+    how1: 'The agent finished a task (and acceptance approved it, if it is on). The task is marked “awaits check” and a notification comes.',
+    how2: 'The “Waiting for your check” block is in Progress and the backlog, the decision is also in the task card. “Accept” closes the task for good.',
+    how3: '“Return” — you write what to rework: the note becomes a subtask, the task is open again and first in the backlog.',
+    how4: 'While a task waits, tasks “after” it are not taken. In the “Stop” mode the loop takes no new work at all.',
+    scope: 'Which tasks I check',
+    scopes: {
+      marked: {
+        title: 'Marked only',
+        about:
+          'Tasks with the “I check it” switch in the card (the [check] tag). The loop closes the rest itself',
+      },
+      all: { title: 'All tasks', about: 'Every finished task waits for your decision' },
+    },
+    wait: 'What the loop does while a task waits',
+    waits: {
+      dependents: {
+        title: 'Goes on',
+        about: 'Takes other tasks; only tasks “after” the unchecked one wait. Work does not stall',
+      },
+      loop: {
+        title: 'Stops',
+        about:
+          'Takes no new work until you check. Finishes what it started. Full control, but without you work stops',
+      },
+    },
   },
   parallel: {
     how: {

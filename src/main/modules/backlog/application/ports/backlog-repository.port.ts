@@ -1,5 +1,6 @@
 import type {
   BacklogItemRecord,
+  HumanCheckState,
   ItemHolder,
   Requirement,
   SubtaskRecord,
@@ -9,7 +10,6 @@ import type {
   TaskStatus,
 } from '@shared/tasks';
 
-// Что меняется в задаче помимо статуса: текст, требования продакт-менеджера и ход приёмки
 // Пачка правок стоящих задач: patches — поля, remove — удаляемые, moves — перестановки (index с 0) по порядку
 export interface EditBatch {
   patches: { itemId: string; patch: ItemPatch }[];
@@ -17,6 +17,7 @@ export interface EditBatch {
   moves: { itemId: string; index: number }[];
 }
 
+// Что меняется в задаче помимо статуса: текст, требования продакт-менеджера и ход приёмки
 export type ItemPatch = Partial<
   Pick<
     BacklogItemRecord,
@@ -33,6 +34,7 @@ export type ItemPatch = Partial<
     | 'lastReturned'
     | 'after'
     | 'merge'
+    | 'check'
     | 'bases'
     | 'reviewed'
     | 'accepted'
@@ -111,19 +113,26 @@ export interface BacklogRepositoryPort {
     now: string,
   ): Promise<BacklogItemRecord[]>;
   updateItem(itemId: string, patch: ItemPatch): Promise<void>;
-  // Закрыть задачу; её открытые подзадачи закрываются тем же статусом и причиной
+  // Закрыть задачу; её открытые подзадачи закрываются тем же статусом и причиной. check — проверка человеком
+  // сделанной задачи (pending — ждёт его); у прочих закрытий сбрасывается
   finishItem(
     itemId: string,
     status: Exclude<TaskStatus, 'open'>,
     note: string | null,
     by: string | null,
     now: string,
+    check?: HumanCheckState | null,
   ): Promise<void>;
   // Задача снова открыта: сделанные подзадачи как были, заблокированные открыты
   reopenItem(itemId: string): Promise<void>;
   // Задача и все её подзадачи снова открыты, счётчики возвратов приёмки обнулены
   restartItem(itemId: string): Promise<void>;
   deleteItem(itemId: string): Promise<void>;
+  // Задачу вернули с проверки: она снова открыта (слияние и проверка сброшены), замечание — её новая подзадача, сама
+  // задача — первой в бэклоге. Одной транзакцией
+  returnItem(projectId: string, itemId: string, entry: NewEntry, now: string): Promise<void>;
+  // Сделанные задачи, которые ждут проверки человеком, по времени окончания
+  awaitingCheck(projectId: string): Promise<BacklogItemRecord[]>;
   // Поставить открытую задачу на место index среди открытых
   moveItem(projectId: string, itemId: string, index: number): Promise<void>;
   // Пачка правок одной транзакцией: поля, удаления, затем перестановки по порядку. undoBy — итерация агента: прежние

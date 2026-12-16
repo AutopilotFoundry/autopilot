@@ -22,6 +22,7 @@ import { BacklogAccepted1734800000000 } from './migrations/1734800000000-backlog
 import { IterationWork1734900000000 } from './migrations/1734900000000-iteration-work';
 import { BacklogOrder1735000000000 } from './migrations/1735000000000-backlog-order';
 import { BacklogEdits1735100000000 } from './migrations/1735100000000-backlog-edits';
+import { HumanCheck1735200000000 } from './migrations/1735200000000-human-check';
 
 // Локальная база приложения: реестр проектов, история итераций, журнал запусков и настройки.
 // Схема меняется только миграциями, они применяются при старте
@@ -52,6 +53,7 @@ export async function openDatabase(file: string): Promise<DataSource> {
       IterationWork1734900000000,
       BacklogOrder1735000000000,
       BacklogEdits1735100000000,
+      HumanCheck1735200000000,
     ],
     migrationsTableName: 'migrations',
     synchronize: false,

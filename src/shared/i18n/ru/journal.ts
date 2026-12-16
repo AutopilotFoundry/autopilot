@@ -257,6 +257,14 @@ export const journal = {
     browserNoAnswer: 'Claude не ответил',
     foreignLoop: 'loop.bash (pid {{pid}}) в {{dir}}',
   },
+  check: {
+    awaiting: 'Задача «{{title}}» сделана и ждёт твоей проверки',
+    notifyTitle: '{{project}}: задача ждёт твоей проверки',
+    waiting_one: 'Ждёт твоей проверки: {{count}} задача',
+    waiting_few: 'Ждёт твоей проверки: {{count}} задачи',
+    waiting_many: 'Ждёт твоей проверки: {{count}} задач',
+    waiting_other: 'Ждёт твоей проверки: {{count}} задачи',
+  },
   parallel: {
     liveWait: 'Ждёт браузер и приложение: их держит {{holder}}',
     leftoversStash: 'autopilot: остатки {{name}}',

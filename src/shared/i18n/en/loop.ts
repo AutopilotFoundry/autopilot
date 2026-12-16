@@ -23,6 +23,7 @@ export const loop = {
     'waiting-limit': 'Waiting for limit',
     'waiting-schedule': 'Waiting for work hours',
     'waiting-power': 'Waiting for power',
+    'waiting-check': 'Waiting for your check',
     stopping: 'Stopping',
   },
   iterationTitle: {

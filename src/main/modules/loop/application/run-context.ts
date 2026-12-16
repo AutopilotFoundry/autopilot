@@ -31,7 +31,12 @@ export class IterationAborted extends Error {
 }
 
 export type PausePhase =
-  'idle-pause' | 'fail-pause' | 'waiting-limit' | 'waiting-schedule' | 'waiting-power';
+  | 'idle-pause'
+  | 'fail-pause'
+  | 'waiting-limit'
+  | 'waiting-schedule'
+  | 'waiting-power'
+  | 'waiting-check';
 
 export interface RunContextDeps {
   files: LoopFilesPort;

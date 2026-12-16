@@ -1,12 +1,13 @@
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { RotateCcw, Search } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { ChevronRight, RotateCcw, Search } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Trans } from 'react-i18next';
 
 import { issueWithPath } from '@shared/i18n';
 import {
   DEFAULT_BROWSER,
   DEFAULT_CODE_REVIEW,
+  DEFAULT_HUMAN_CHECK,
   DEFAULT_MEMORY,
   DEFAULT_PARALLEL,
   DEFAULT_TAG_RULES,
@@ -47,7 +48,7 @@ import { ResizeHandle, usePane } from '../components/resizable';
 import type { PaneOptions } from '../components/resizable';
 import { CopyFromProject, PresetPicker, VariablesEditor } from '../components/settings-extras';
 import { Banner, Button, Input } from '../components/ui';
-import { BrowserEditor, WorkflowEditor } from '../components/workflow-editors';
+import { BrowserEditor, HumanCheckEditor, WorkflowEditor } from '../components/workflow-editors';
 import { errorText } from '../lib/api';
 import { t } from '../lib/i18n';
 import { keys, useAction, useProject } from '../lib/queries';
@@ -91,6 +92,13 @@ const VIEWS: Record<string, SectionView> = {
   workflow: {
     reset: config => ({ ...config, workflow: defaultWorkflow() }),
     render: ({ config, patch }) => <WorkflowEditor config={config} patch={patch} />,
+  },
+  'human-check': {
+    reset: config => ({
+      ...config,
+      workflow: { ...config.workflow, humanCheck: DEFAULT_HUMAN_CHECK },
+    }),
+    render: ({ config, patch }) => <HumanCheckEditor config={config} patch={patch} />,
   },
   focus: {
     reset: config => ({ ...config, focus: [...TASK_FOCUS_KINDS] }),
@@ -212,9 +220,6 @@ const VIEWS: Record<string, SectionView> = {
   },
 };
 
-// Раздел считается текущим, когда его верх ближе этого к шапке с вкладками
-const ACTIVE_OFFSET = 48;
-
 const NAV_PANE: PaneOptions = { initial: 200, min: 170, max: 360 };
 
 export function ProjectSettingsScreen() {
@@ -234,25 +239,37 @@ export function ProjectSettingsScreen() {
   // Вкладка из адреса; раздел из палитры или поиска открывает свою вкладку
   const tab: ProjectSettingsTab = search.tab ?? sectionTab(search.section) ?? 'project';
   const searching = query.trim().length > 0;
+  // Разделы вкладки видны все, но свёрнутыми карточками: раскрыт тот, что открыли (из меню, поиска или по адресу),
+  // остальные раскрываются нажатием. Нет ни длинной ленты, ни страниц. Найденное поиском раскрыто целиком
+  const tabSections = projectSettingsSections().filter(section => section.tab === tab);
   const sections = searching
     ? projectSettingsSections().filter(section => matchesSettings(section, query))
-    : projectSettingsSections().filter(section => section.tab === tab);
-  // Разделы появляются вместе с конфигурацией: до неё следить не за чем
-  const { active, pin } = useActiveSection(
-    config ? sections.map(section => `settings-${section.id}`) : [],
-  );
+    : tabSections;
+  const [opened, setOpened] = useState<string[]>([]);
+  const firstSection = tabSections[0]?.id ?? null;
+  const toggle = (id: string): void =>
+    setOpened(current =>
+      current.includes(id) ? current.filter(entry => entry !== id) : [...current, id],
+    );
 
   useEffect(() => {
     setDraft(null);
   }, [projectId]);
 
   const loaded = config !== null;
-  // Переход к разделу по адресу: прокрутка после того, как вкладка отрисовалась
+  // Новая вкладка — раскрыт её первый раздел; раздел из меню, поиска или адреса раскрывается и встаёт в вид
   useEffect(() => {
-    if (!search.section || !loaded) return;
-    const target = document.getElementById(`settings-${search.section}`);
-    if (target) scrollToElement(target, 'smooth');
-  }, [search.section, loaded]);
+    setOpened(firstSection ? [firstSection] : []);
+  }, [tab, firstSection]);
+  useEffect(() => {
+    const id = search.section;
+    if (!id || !loaded) return;
+    setOpened(current => (current.includes(id) ? current : [...current, id]));
+    requestAnimationFrame(() => {
+      const target = document.getElementById(`settings-${id}`);
+      if (target) scrollToElement(target, 'smooth');
+    });
+  }, [search.section, loaded, tab]);
 
   if (!project.data) return null;
   if (!config) {
@@ -274,13 +291,12 @@ export function ProjectSettingsScreen() {
   // Черновик проверяется той же схемой, что и при записи: ошибка видна до сохранения и с названием поля
   const invalid = dirty ? configIssue(value) : null;
   const running = data.status.phase !== 'stopped';
-  const openTab = (next: ProjectSettingsTab, section?: string): void => {
+  // Открыть вкладку и раздел в ней (без раздела — первый): экран встаёт к началу
+  const openTab = (nextTab: ProjectSettingsTab, section?: string): void => {
     setQuery('');
-    void navigate({ search: { tab: next, section }, replace: true });
-    if (!section) {
-      const top = document.getElementById('project-settings-top');
-      if (top) scrollToElement(top);
-    }
+    void navigate({ search: { tab: nextTab, section }, replace: true });
+    const top = document.getElementById('project-settings-top');
+    if (top) scrollToElement(top);
   };
 
   return (
@@ -341,11 +357,9 @@ export function ProjectSettingsScreen() {
               href={`#settings-${section.id}`}
               onClick={event => {
                 event.preventDefault();
-                const target = document.getElementById(`settings-${section.id}`);
-                pin(section.id);
-                if (target) scrollToElement(target, 'smooth');
+                openTab(section.tab, section.id);
               }}
-              aria-current={active === section.id ? 'location' : undefined}
+              aria-current={!searching && search.section === section.id ? 'location' : undefined}
               className="rounded-md border-l-2 border-transparent px-2.5 py-1.5 text-[13.5px] text-text-2 no-underline transition-colors hover:bg-raised hover:text-text aria-[current]:border-ink aria-[current]:bg-raised aria-[current]:font-medium aria-[current]:text-text">
               {section.title}
             </a>
@@ -356,7 +370,7 @@ export function ProjectSettingsScreen() {
           label={t('editors:screen.menuWidth')}
           className="mx-5 self-stretch max-lg:hidden"
         />
-        <div className="flex min-w-0 flex-1 flex-col gap-8 pb-28">
+        <div className="flex min-w-0 flex-1 flex-col gap-3 pb-28">
           {running ? (
             <Banner tone="info" title={t('editors:screen.running')}>
               {t('editors:screen.runningAbout')}
@@ -365,27 +379,44 @@ export function ProjectSettingsScreen() {
           {sections.map(section => {
             const view = VIEWS[section.id];
             const danger = section.id === 'danger';
+            const open = searching || opened.includes(section.id);
             return (
               <section
                 key={section.id}
                 id={`settings-${section.id}`}
                 aria-labelledby={`settings-${section.id}-title`}
-                className={`scroll-mt-36 overflow-hidden rounded-xl border bg-surface ${danger ? 'border-fail/30' : 'border-line'}`}>
-                <header className="flex items-start justify-between gap-4 border-b border-line bg-sunken/60 px-6 py-4">
-                  <div className="min-w-0">
-                    {searching ? (
-                      <p className="mb-0.5 text-[11.5px] tracking-wide text-text-3 uppercase">
-                        {projectSettingsTabs().find(item => item.id === section.tab)?.title}
-                      </p>
-                    ) : null}
-                    <h2 id={`settings-${section.id}-title`} className="text-[16px] font-semibold">
-                      {section.title}
-                    </h2>
-                    <p className="mt-1 max-w-[72ch] text-[13px] leading-relaxed text-text-2">
-                      {section.about}
-                    </p>
-                  </div>
-                  {view?.reset ? (
+                className={`scroll-mt-36 overflow-hidden rounded-xl border bg-surface transition-colors ${danger ? 'border-fail/30' : open ? 'border-line-strong' : 'border-line hover:border-line-strong'}`}>
+                <header
+                  className={`flex items-start justify-between gap-4 bg-sunken/60 px-6 ${open ? 'border-b border-line py-4' : 'py-3.5'}`}>
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    aria-controls={`settings-${section.id}-body`}
+                    disabled={searching}
+                    onClick={() => toggle(section.id)}
+                    className="flex min-w-0 flex-1 items-start gap-3 text-left">
+                    <ChevronRight
+                      aria-hidden
+                      className={`mt-1 size-4 shrink-0 text-text-3 transition-transform duration-150 ${open ? 'rotate-90' : ''} ${searching ? 'hidden' : ''}`}
+                    />
+                    <span className="min-w-0">
+                      {searching ? (
+                        <span className="mb-0.5 block text-[11.5px] tracking-wide text-text-3 uppercase">
+                          {projectSettingsTabs().find(item => item.id === section.tab)?.title}
+                        </span>
+                      ) : null}
+                      <h2
+                        id={`settings-${section.id}-title`}
+                        className={`font-semibold ${open ? 'text-[16px]' : 'text-[14.5px]'}`}>
+                        {section.title}
+                      </h2>
+                      <span
+                        className={`mt-1 max-w-[72ch] text-[13px] leading-relaxed text-text-2 ${open ? 'block' : 'line-clamp-1'}`}>
+                        {section.about}
+                      </span>
+                    </span>
+                  </button>
+                  {open && view?.reset ? (
                     <Button
                       size="sm"
                       variant="ghost"
@@ -396,50 +427,52 @@ export function ProjectSettingsScreen() {
                     </Button>
                   ) : null}
                 </header>
-                <div className="px-6 py-6">
-                  {danger ? (
-                    <>
-                      <p className="mt-1 max-w-[70ch] text-[13px] leading-relaxed text-text-2">
-                        <Trans
-                          t={t}
-                          i18nKey="editors:screen.detachAbout"
-                          components={{ b: <span className="font-medium text-text" /> }}
-                        />
-                      </p>
-                      <p className="mt-2 max-w-[70ch] text-[13px] leading-relaxed text-text-2">
-                        <Trans
-                          t={t}
-                          i18nKey="editors:screen.purgeAbout"
-                          components={{ b: <span className="font-medium text-text" /> }}
-                        />
-                      </p>
-                      {running ? (
-                        <p className="mt-2 text-[13px] text-warn">
-                          {t('editors:screen.stopFirst')}
+                {open ? (
+                  <div id={`settings-${section.id}-body`} className="px-6 py-6">
+                    {danger ? (
+                      <>
+                        <p className="mt-1 max-w-[70ch] text-[13px] leading-relaxed text-text-2">
+                          <Trans
+                            t={t}
+                            i18nKey="editors:screen.detachAbout"
+                            components={{ b: <span className="font-medium text-text" /> }}
+                          />
                         </p>
-                      ) : null}
-                      {remove.error ? (
-                        <p className="mt-2 text-[13px] text-fail">{errorText(remove.error)}</p>
-                      ) : null}
-                      <div className="mt-4 flex gap-2">
-                        <Button
-                          variant="danger"
-                          disabled={running}
-                          onClick={() => setConfirmRemove('detach')}>
-                          {t('editors:screen.detach')}
-                        </Button>
-                        <Button
-                          variant="danger"
-                          disabled={running}
-                          onClick={() => setConfirmRemove('purge')}>
-                          {t('editors:screen.purge')}
-                        </Button>
-                      </div>
-                    </>
-                  ) : (
-                    view?.render({ config: value, patch, rootDir: data.rootDir, projectId })
-                  )}
-                </div>
+                        <p className="mt-2 max-w-[70ch] text-[13px] leading-relaxed text-text-2">
+                          <Trans
+                            t={t}
+                            i18nKey="editors:screen.purgeAbout"
+                            components={{ b: <span className="font-medium text-text" /> }}
+                          />
+                        </p>
+                        {running ? (
+                          <p className="mt-2 text-[13px] text-warn">
+                            {t('editors:screen.stopFirst')}
+                          </p>
+                        ) : null}
+                        {remove.error ? (
+                          <p className="mt-2 text-[13px] text-fail">{errorText(remove.error)}</p>
+                        ) : null}
+                        <div className="mt-4 flex gap-2">
+                          <Button
+                            variant="danger"
+                            disabled={running}
+                            onClick={() => setConfirmRemove('detach')}>
+                            {t('editors:screen.detach')}
+                          </Button>
+                          <Button
+                            variant="danger"
+                            disabled={running}
+                            onClick={() => setConfirmRemove('purge')}>
+                            {t('editors:screen.purge')}
+                          </Button>
+                        </div>
+                      </>
+                    ) : (
+                      view?.render({ config: value, patch, rootDir: data.rootDir, projectId })
+                    )}
+                  </div>
+                ) : null}
               </section>
             );
           })}
@@ -535,77 +568,4 @@ function configIssue(config: ProjectConfig): string | null {
   const issue = parsed.error.issues[0];
   if (!issue) return null;
   return t('editors:screen.invalid', { issue: issueWithPath(issue) });
-}
-
-// Раздел, который сейчас читают: последний, чей верх уже дошёл до шапки с вкладками; у самого низа страницы —
-// последний раздел (короткие нижние разделы до шапки не доезжают). Считается на каждом кадре прокрутки.
-// Пункт меню, по которому кликнули, остаётся выбранным, пока человек сам не прокрутит страницу
-function useActiveSection(ids: string[]): { active: string | null; pin: (id: string) => void } {
-  const [active, setActive] = useState<string | null>(null);
-  const pinned = useRef<string | null>(null);
-  const key = ids.join(',');
-  useEffect(() => {
-    const list = key.split(',').filter(Boolean);
-    let frame = 0;
-    const measure = (): void => {
-      frame = 0;
-      if (pinned.current !== null) return;
-      const header = document.getElementById('project-settings-header');
-      const line = (header?.getBoundingClientRect().bottom ?? 0) + ACTIVE_OFFSET;
-      const pane = header ? scrollParent(header) : null;
-      const atBottom =
-        pane !== null &&
-        pane.scrollTop > 0 &&
-        pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 2;
-      let current = list[0] ?? null;
-      if (atBottom) current = list[list.length - 1] ?? current;
-      else
-        for (const id of list) {
-          const element = document.getElementById(id);
-          if (element && element.getBoundingClientRect().top <= line) current = id;
-        }
-      setActive(current ? current.replace(/^settings-/, '') : null);
-    };
-    const schedule = (): void => {
-      if (frame === 0) frame = requestAnimationFrame(measure);
-    };
-    // Прокрутку начал человек: выбор кликом снимается
-    const release = (): void => {
-      if (pinned.current === null) return;
-      pinned.current = null;
-      schedule();
-    };
-    measure();
-    // Прокручивается не окно, а панель экрана: слушаем прокрутку любого предка в фазе перехвата
-    document.addEventListener('scroll', schedule, true);
-    window.addEventListener('resize', schedule);
-    window.addEventListener('wheel', release, { passive: true });
-    window.addEventListener('touchmove', release, { passive: true });
-    window.addEventListener('keydown', release);
-    // Перетаскивание полосы прокрутки; клик по меню тоже начинается с него, но выбор ставится уже после
-    window.addEventListener('pointerdown', release);
-    return () => {
-      if (frame !== 0) cancelAnimationFrame(frame);
-      document.removeEventListener('scroll', schedule, true);
-      window.removeEventListener('resize', schedule);
-      window.removeEventListener('wheel', release);
-      window.removeEventListener('touchmove', release);
-      window.removeEventListener('keydown', release);
-      window.removeEventListener('pointerdown', release);
-    };
-  }, [key]);
-  const pin = (id: string): void => {
-    pinned.current = id;
-    setActive(id);
-  };
-  return { active, pin };
-}
-
-function scrollParent(element: HTMLElement): HTMLElement | null {
-  for (let node = element.parentElement; node; node = node.parentElement) {
-    const { overflowY } = getComputedStyle(node);
-    if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight)
-      return node;
-  }
-  return null;
 }

@@ -23,6 +23,7 @@ import {
   useAttachments,
 } from '../components/attachments';
 import { useConfirm } from '../components/confirm';
+import { AwaitingChecks } from '../components/human-check';
 import { CommitPatchDialog, IterationReviewBar } from '../components/iteration-review';
 import { KindMark, OutcomeBadge, OutcomeMark } from '../components/marks';
 import { Pagination } from '../components/pagination';
@@ -140,6 +141,7 @@ export function OverviewScreen() {
         <NotesBox projectId={projectId} />
       </div>
 
+      <AwaitingChecks projectId={projectId} />
       {project.data ? <ParallelBoard projectId={projectId} status={project.data.status} /> : null}
 
       <SplitView

@@ -59,6 +59,7 @@ export class BacklogMapper {
       lastReturned: parseJson(row.lastReturned, stringsSchema, []),
       after: parseJson(row.after, stringsSchema, []),
       merge: row.mergeState,
+      check: row.humanCheck,
       bases: parseJson(row.bases, headsSchema, {}),
       reviewed: parseJson(row.reviewed, headsSchema, {}),
       accepted: parseJson(row.accepted, headsSchema, {}),

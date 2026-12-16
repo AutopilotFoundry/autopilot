@@ -29,7 +29,7 @@ import type {
   TaskPlace,
   TaskStatus,
 } from '@shared/tasks';
-import { itemSearchTexts, matchesQuery, SOLO_TAG } from '@shared/tasks';
+import { CHECK_TAG, itemSearchTexts, matchesQuery, SOLO_TAG } from '@shared/tasks';
 
 import {
   AttachBar,
@@ -41,6 +41,7 @@ import {
 } from '../components/attachments';
 import { ConfirmDialog, useConfirm } from '../components/confirm';
 import { HowItWorks } from '../components/how-it-works';
+import { AwaitingChecks, CheckDecision } from '../components/human-check';
 import { LoadMore, useRevealed } from '../components/infinite-list';
 import { Pagination } from '../components/pagination';
 import { SplitView, usePane } from '../components/resizable';
@@ -130,7 +131,10 @@ export function BacklogScreen() {
         </div>
       </div>
       {tab === 'open' ? (
-        <OpenTasks projectId={projectId} query={search} onOpen={open} />
+        <>
+          <AwaitingChecks projectId={projectId} />
+          <OpenTasks projectId={projectId} query={search} onOpen={open} />
+        </>
       ) : (
         <History key={tab} projectId={projectId} status={tab} query={search} onOpen={open} />
       )}
@@ -399,6 +403,8 @@ function ItemBadges({
         <Badge tone="plain">{t('backlog:order.mergePending')}</Badge>
       ) : null}
       {item.merge === 'failed' ? <Badge tone="warn">{t('backlog:order.mergeFailed')}</Badge> : null}
+      {item.check === 'pending' ? <Badge tone="warn">{t('backlog:check.badge')}</Badge> : null}
+      {item.check === 'accepted' ? <Badge tone="plain">{t('backlog:check.accepted')}</Badge> : null}
       {item.subtasks.length > 0 ? (
         <Badge tone="plain">
           {t('backlog:subtasksProgress', { done, total: item.subtasks.length })}
@@ -489,6 +495,11 @@ function TaskDialog({
             </div>
             <IconButton icon={X} label={t('backlog:close')} onClick={requestClose} />
           </div>
+          {item.status === 'done' && item.check === 'pending' ? (
+            <div className="border-b border-warn/30 bg-warn-soft/40 px-6 py-3">
+              <CheckDecision projectId={projectId} item={item} />
+            </div>
+          ) : null}
           <div className="min-h-0 flex-1 overflow-y-auto bg-sunken px-6 py-5">
             <SplitView
               pane={columns}
@@ -665,6 +676,13 @@ function OrderSection({
   const setAfter = useAction('backlog.setAfter', () => [keys.backlog(projectId)]);
   const update = useAction('backlog.update', () => [keys.backlog(projectId)]);
   const solo = item.tags.includes(SOLO_TAG);
+  const checked = item.tags.includes(CHECK_TAG);
+  const checkScope = useProject(projectId).data?.config?.workflow.humanCheck.scope ?? 'marked';
+  const toggleTag = (tag: string, on: boolean): void =>
+    update.mutate({
+      itemId: item.id,
+      tags: on ? [...item.tags, tag] : item.tags.filter(entry => entry !== tag),
+    });
   const options = (backlog.data ?? []).filter(
     entry => entry.id !== item.id && !item.after.includes(entry.id),
   );
@@ -675,7 +693,7 @@ function OrderSection({
       summary={
         item.after.length > 0 ? t('backlog:order.summary', { count: item.after.length }) : undefined
       }
-      defaultOpen={item.after.length > 0 || solo}>
+      defaultOpen={item.after.length > 0 || solo || checked}>
       <div className="flex flex-col gap-3">
         <p className="text-[12.5px] leading-relaxed text-text-3">{t('backlog:order.about')}</p>
         <HowItWorks
@@ -729,16 +747,22 @@ function OrderSection({
           <Switch
             id={`${id}-solo`}
             checked={solo}
-            onChange={value =>
-              update.mutate({
-                itemId: item.id,
-                tags: value ? [...item.tags, SOLO_TAG] : item.tags.filter(tag => tag !== SOLO_TAG),
-              })
-            }
+            onChange={value => toggleTag(SOLO_TAG, value)}
             label={t('backlog:order.solo')}
             description={t('backlog:order.soloAbout')}
           />
         ) : null}
+        {readOnly ? null : checkScope === 'all' ? (
+          <p className="text-[12.5px] leading-relaxed text-text-3">{t('backlog:check.allAbout')}</p>
+        ) : (
+          <Switch
+            id={`${id}-check`}
+            checked={checked}
+            onChange={value => toggleTag(CHECK_TAG, value)}
+            label={t('backlog:check.mine')}
+            description={t('backlog:check.mineAbout')}
+          />
+        )}
         {update.error ? <p className="text-[12.5px] text-fail">{errorText(update.error)}</p> : null}
       </div>
     </Section>
@@ -764,9 +788,11 @@ function AfterRow({
       ? 'deleted'
       : null
     : item.status === 'done'
-      ? item.merge === 'pending' || item.merge === 'failed'
-        ? 'merging'
-        : 'done'
+      ? item.check === 'pending'
+        ? 'checking'
+        : item.merge === 'pending' || item.merge === 'failed'
+          ? 'merging'
+          : 'done'
       : item.status;
   return (
     <li className="flex items-center gap-2 rounded-md border border-line bg-sunken px-2.5 py-1.5">

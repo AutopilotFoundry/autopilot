@@ -1,6 +1,6 @@
 import { Column, Entity, Index, PrimaryColumn } from 'typeorm';
 
-import type { MergeState, TaskOrigin, TaskStatus } from '@shared/tasks';
+import type { HumanCheckState, MergeState, TaskOrigin, TaskStatus } from '@shared/tasks';
 
 // Задача бэклога (возможность). Списки и словари — JSON текстом: читаются только целиком вместе с задачей
 @Entity('backlog_items')
@@ -63,6 +63,9 @@ export class BacklogItemOrmEntity {
 
   @Column({ name: 'merge_state', type: 'varchar', nullable: true })
   public mergeState: MergeState | null;
+
+  @Column({ name: 'human_check', type: 'varchar', nullable: true })
+  public humanCheck: HumanCheckState | null;
 
   @Column({ type: 'text', default: '{}' })
   public bases: string;

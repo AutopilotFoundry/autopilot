@@ -20,6 +20,7 @@ const PHASE_ICONS: Record<LoopPhase, string> = {
   'waiting-limit': '⏳',
   'waiting-schedule': '🌙',
   'waiting-power': '🔌',
+  'waiting-check': '👀',
   stopping: '🟡',
 };
 
@@ -33,6 +34,7 @@ const WAITING: LoopPhase[] = [
   'waiting-limit',
   'waiting-schedule',
   'waiting-power',
+  'waiting-check',
 ];
 
 // Список проектов: у каждого статус, текущая задача и очередь — понятно без захода в карточку

@@ -114,6 +114,9 @@ export const errors = {
   taskEditRemove:
     'Only a human deletes tasks: if a task is redundant, say so in the planning summary',
   taskEditOrderOnly: 'The project settings allow changing the order only: after, solo, position',
+  checkMissing: 'The task is not awaiting a check: it was accepted, returned or is not done yet',
+  checkComment: 'Write what to rework: the note becomes a subtask',
+  checkMerging: 'The task branch is merging right now: return it once the merge ends',
   taskOrderRemoved: 'Task "{{title}}" would wait for a task this same edit removes',
   taskOrderUnknown: 'No open task with id or title "{{ref}}"',
   slotSetupFailed: 'Preparing the copy of slot {{slot}} failed:\n{{output}}',

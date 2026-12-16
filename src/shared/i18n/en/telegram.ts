@@ -12,6 +12,7 @@ export const telegram = {
     'waiting-limit': 'waiting for the limit reset',
     'waiting-schedule': 'waiting for work hours',
     'waiting-power': 'waiting for power',
+    'waiting-check': 'waiting for your check',
     stopping: 'stopping',
   },
   outcome: {

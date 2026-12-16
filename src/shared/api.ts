@@ -27,6 +27,7 @@ import type { ProjectReport, ReportRange } from './report';
 import type {
   AgentTaskRequest,
   BacklogItemRecord,
+  HumanCheckAction,
   ItemHolder,
   TaskDraft,
   TaskPlace,
@@ -293,6 +294,13 @@ export interface ApiContract {
   'backlog.setAfter': { input: { itemId: string; after: string[] }; output: null };
   // Что держит ждущие задачи: названия незаконченных предшественниц по id задачи
   'backlog.holders': { input: { projectId: string }; output: Record<string, ItemHolder[]> };
+  // Сделанные задачи, которые ждут проверки человеком
+  'backlog.awaitingCheck': { input: { projectId: string }; output: BacklogItemRecord[] };
+  // Решение по проверке: принять или вернуть с замечанием (оно станет подзадачей)
+  'backlog.resolveCheck': {
+    input: { projectId: string; itemId: string; action: HumanCheckAction; comment: string };
+    output: null;
+  };
   'backlog.reopen': { input: { itemId: string }; output: null };
   'backlog.block': { input: { itemId: string; reason: string }; output: null };
   // Человек отмечает задачу сделанной: открытые подзадачи закрываются вместе с ней

@@ -23,6 +23,7 @@ export const keys = {
   backlogHistory: (id: string, status: string, page: number, size: number) =>
     ['backlog', id, 'history', status, page, size] as const,
   backlogHolders: (id: string) => ['backlog', id, 'holders'] as const,
+  awaitingCheck: (id: string) => ['backlog', id, 'awaiting-check'] as const,
   merges: (id: string) => ['merges', id] as const,
   tree: (id: string) => ['tree', id] as const,
   chat: (id: string) => ['chat', id] as const,
@@ -59,6 +60,14 @@ export function useBacklogHolders(projectId: string) {
   return useQuery({
     queryKey: keys.backlogHolders(projectId),
     queryFn: () => call('backlog.holders', { projectId }),
+  });
+}
+
+// Сделанные задачи, которые ждут проверки человеком: обновляются событиями 'backlog'
+export function useAwaitingCheck(projectId: string) {
+  return useQuery({
+    queryKey: keys.awaitingCheck(projectId),
+    queryFn: () => call('backlog.awaitingCheck', { projectId }),
   });
 }
 
