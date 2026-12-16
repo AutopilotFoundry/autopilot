@@ -23,6 +23,7 @@ import {
 } from '@shared/loop';
 import { MAX_SLOTS, projectConfigSchema, REVIEW_SCOPES } from '@shared/project-config';
 import { reportRangeSchema } from '@shared/report';
+import { HUMAN_CHECK_ACTIONS } from '@shared/tasks';
 import { agentTaskRequestSchema, TASK_PLACES, TASK_STATUSES, taskDraftSchema } from '@shared/tasks';
 
 import type { BacklogFilesMigration, BacklogService } from '../../modules/backlog';
@@ -290,6 +291,8 @@ export class ApiRouter {
         return null;
       },
       'backlog.holders': (input: unknown) => backlog.holders(projectRef.parse(input).projectId),
+      'backlog.awaitingCheck': (input: unknown) =>
+        backlog.awaitingCheck(projectRef.parse(input).projectId),
       'backlog.redoSubtask': async (input: unknown) => {
         await backlog.redoSubtask(
           z.object({ subtaskId: z.string().min(1) }).parse(input).subtaskId,
@@ -387,6 +390,18 @@ export class ApiRouter {
           .extend({ itemId: z.string().min(1), action: z.enum(MERGE_ACTIONS) })
           .parse(input);
         return loops.mergeAction(parsed.projectId, parsed.itemId, parsed.action);
+      },
+      // Решение по проверке задачи идёт через цикл: вернуть нельзя, пока её ветка сливается
+      'backlog.resolveCheck': async (input: unknown) => {
+        const parsed = projectRef
+          .extend({
+            itemId: z.string().min(1),
+            action: z.enum(HUMAN_CHECK_ACTIONS),
+            comment: z.string().max(4000).default(''),
+          })
+          .parse(input);
+        await loops.resolveCheck(parsed.projectId, parsed.itemId, parsed.action, parsed.comment);
+        return null;
       },
       'loop.removeWorktrees': (input: unknown) =>
         loops.removeWorktrees(projectRef.parse(input).projectId),
