@@ -29,6 +29,11 @@ const READ_ONLY_DENIED = [
 ];
 
 // Claude Code: `claude -p` с потоком stream-json, промпт на stdin
+const NO_ATTRIBUTION = JSON.stringify({
+  includeCoAuthoredBy: false,
+  attribution: { commit: '', pr: '' },
+});
+
 export class ClaudeRunner implements AgentRunnerPort {
   public readonly label = 'Claude Code';
   public readonly nativeSubagents = true;
@@ -57,6 +62,8 @@ export class ClaudeRunner implements AgentRunnerPort {
       ...(request.resumeSessionId ? ['--resume', request.resumeSessionId] : []),
       ...(request.maxBudgetUsd ? ['--max-budget-usd', String(request.maxBudgetUsd)] : []),
       ...tools,
+      // Без подписи соавтором Claude не дописывает Co-Authored-By и ссылку на себя в коммиты и PR
+      ...(request.coAuthor ? [] : ['--settings', NO_ATTRIBUTION]),
       ...request.addDirs.flatMap(dir => ['--add-dir', dir]),
       ...(request.subagents.length > 0 ? ['--agents', agentsJson(request.subagents)] : []),
       ...(request.deniedPaths.length > 0 || request.deniedCommands.length > 0 || request.readOnly

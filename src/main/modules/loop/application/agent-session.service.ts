@@ -273,6 +273,7 @@ export class AgentSessionService {
           model,
           effort,
           chrome: profile.chrome,
+          coAuthor: config.loop.coAuthor,
           subagents,
           deniedCommands: this.gitGuard.claudeRules(config.loop),
           deniedPaths: config.protectedPaths.flatMap(item =>

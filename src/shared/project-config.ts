@@ -495,6 +495,8 @@ const loopSettingsObject = z.object({
   agentPush: z.boolean().default(false),
   // Агенту можно вливать в основные ветки (git merge, переход на main или master, gh pr merge). Выключено: обрывается
   agentMerge: z.boolean().default(false),
+  // Агент подписывает свои коммиты соавтором (Co-Authored-By). Выключено: коммиты только от имени человека
+  coAuthor: z.boolean().default(false),
   git: gitSettingsSchema,
   // Агент столько минут без событий (висит на команде или ожидании): запись в журнал и уведомление; 0 — не следить
   silenceAlertMin: z
@@ -989,6 +991,7 @@ export function defaultLoopSettings(): LoopSettings {
     pushBranches: 'both',
     agentPush: false,
     agentMerge: false,
+    coAuthor: false,
     git: defaultGit(),
     silenceAlertMin: 15,
     bannedCommands: [],

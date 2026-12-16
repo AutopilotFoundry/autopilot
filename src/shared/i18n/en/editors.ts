@@ -651,6 +651,9 @@ export const editors = {
     agentPush: 'The agent may push itself',
     agentPushAbout:
       'git push and gh pr create. Off: the command is cut off for any agent, the session goes on',
+    coAuthor: 'The agent signs as co-author',
+    coAuthorAbout:
+      'A Co-Authored-By line in the agent’s commits. Off: commits are in your name only',
     agentMerge: 'The agent may merge into main and master',
     agentMergeAbout:
       'git merge, switching to main or master, gh pr merge. Off: the command is cut off for any agent',

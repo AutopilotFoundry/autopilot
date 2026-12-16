@@ -647,6 +647,9 @@ export const editors = {
     agentPush: 'Агенту можно пушить самому',
     agentPushAbout:
       'git push и gh pr create. Выключено: у любого агента команда обрывается, сессия идёт дальше',
+    coAuthor: 'Агент подписывается соавтором',
+    coAuthorAbout:
+      'Строка Co-Authored-By в коммитах агента. Выключено: коммиты только от твоего имени',
     agentMerge: 'Агенту можно вливать в main и master',
     agentMergeAbout:
       'git merge, переход на main или master, gh pr merge. Выключено: команда обрывается у любого агента',
