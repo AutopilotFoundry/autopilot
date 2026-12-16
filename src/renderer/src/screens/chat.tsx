@@ -4,6 +4,7 @@ import {
   CircleStop,
   ClipboardList,
   ListChecks,
+  ListOrdered,
   MessageSquarePlus,
   Send,
   Settings2,
@@ -110,12 +111,8 @@ export function ChatScreen() {
               placeholder={t('chat:placeholder')}
               onChange={event => setText(event.target.value)}
               onKeyDown={event => {
-                // Shift+Enter (или ⌘Enter) отправляет, Enter переносит строку; ввод через IME не прерывается
-                if (
-                  event.key === 'Enter' &&
-                  !event.nativeEvent.isComposing &&
-                  (event.shiftKey || event.metaKey || event.ctrlKey)
-                ) {
+                // Enter (и ⌘Enter) отправляет, Shift+Enter переносит строку; ввод через IME не прерывается
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing && !event.shiftKey) {
                   event.preventDefault();
                   submit();
                 }
@@ -125,7 +122,8 @@ export function ChatScreen() {
           <AttachBar projectId={projectId} attachments={attachments} />
           <div className="flex items-center justify-between gap-3">
             <p className="text-[12px] text-text-3">
-              {t('chat:about')} <Kbd>Shift</Kbd> <Kbd>Enter</Kbd> — {t('chat:send')}
+              {t('chat:about')} <Kbd>Enter</Kbd> — {t('chat:send')}, <Kbd>Shift</Kbd>{' '}
+              <Kbd>Enter</Kbd> — {t('chat:newline')}
               {state.contextTokens !== null ? (
                 <span
                   className={state.contextTokens >= 100_000 ? 'text-warn' : undefined}
@@ -284,7 +282,9 @@ function ProposalCard({
         ? t('chat:proposal.backlog')
         : proposal.kind === 'config'
           ? t('chat:proposal.config')
-          : t('chat:proposal.note', { scope: noteScopeText(proposal.scope) });
+          : proposal.kind === 'edit'
+            ? t('chat:proposal.edit')
+            : t('chat:proposal.note', { scope: noteScopeText(proposal.scope) });
   return (
     <div
       className={`flex flex-col gap-3 rounded-xl border px-5 py-4 ${pending ? 'border-ink/50 bg-raised' : 'border-line opacity-75'}`}>
@@ -294,6 +294,8 @@ function ProposalCard({
             <Settings2 className="size-4" aria-hidden />
           ) : proposal.kind === 'task' ? (
             <ClipboardList className="size-4" aria-hidden />
+          ) : proposal.kind === 'edit' ? (
+            <ListOrdered className="size-4" aria-hidden />
           ) : (
             <ListChecks className="size-4" aria-hidden />
           )}
@@ -316,6 +318,12 @@ function ProposalCard({
           place={proposal.place}
           open={open}
         />
+      ) : proposal.kind === 'edit' ? (
+        <ul className="flex flex-col gap-1 text-[13px] text-text-2">
+          {proposal.changes.map((change, position) => (
+            <li key={position}>{change}</li>
+          ))}
+        </ul>
       ) : proposal.kind === 'config' ? (
         <ul className="flex flex-col gap-1 font-mono text-[12.5px] text-text-2">
           {proposal.changes.map(change => (
