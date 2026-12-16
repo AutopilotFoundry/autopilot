@@ -1,6 +1,7 @@
 import type {
   AssistAnswer,
   AssistChoice,
+  AssistEnvironmentAnswer,
   AssistField,
   AssistSetupAnswer,
   AssistTarget,

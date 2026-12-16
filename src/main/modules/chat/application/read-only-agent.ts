@@ -62,6 +62,7 @@ export class ReadOnlyAgent {
       model: request.model,
       effort: request.effort,
       chrome: false,
+      coAuthor: false,
       subagents: [],
       deniedPaths: [],
       deniedCommands: [],
