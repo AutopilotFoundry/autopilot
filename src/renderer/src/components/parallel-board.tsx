@@ -107,19 +107,19 @@ function SlotShell({
 }) {
   return (
     <article
-      className="relative flex min-h-[132px] min-w-0 flex-col gap-2.5 overflow-hidden rounded-xl border border-line bg-raised p-3.5 pl-4 shadow-card"
+      className="flex min-h-[132px] min-w-0 flex-col gap-2.5 rounded-xl border-[1.5px] bg-raised p-3.5 shadow-card transition-[border-color,box-shadow] duration-300"
       style={
-        live ? { borderColor: `color-mix(in srgb, ${TONE_VAR[tone]} 35%, var(--line))` } : undefined
+        live
+          ? {
+              borderColor: TONE_VAR[tone],
+              boxShadow: `0 0 0 3px color-mix(in srgb, ${TONE_VAR[tone]} 14%, transparent)`,
+            }
+          : { borderColor: 'var(--line-strong)' }
       }>
-      <span
-        aria-hidden
-        className="absolute inset-y-0 left-0 w-[3px]"
-        style={{ background: live ? TONE_VAR[tone] : 'var(--line-strong)' }}
-      />
       <header className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-2">
           <span
-            className={`inline-flex size-6 items-center justify-center rounded-md font-mono text-[12px] font-semibold ${live ? TONE_SOFT[tone] : 'bg-idle-soft text-text-3'}`}>
+            className={`inline-flex size-6 items-center justify-center rounded-md font-mono text-[12px] font-semibold ${live ? TONE_SOFT[tone] : 'bg-idle-soft text-text-2'}`}>
             {slot}
           </span>
           <span className="text-[12px] font-medium tracking-wide text-text-3 uppercase">
@@ -127,7 +127,7 @@ function SlotShell({
           </span>
         </span>
         <span
-          className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11.5px] font-medium ${live ? TONE_SOFT[tone] : 'bg-idle-soft text-text-3'}`}>
+          className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11.5px] font-medium ${live ? TONE_SOFT[tone] : 'bg-idle-soft text-text-2'}`}>
           {label}
         </span>
       </header>
@@ -157,7 +157,7 @@ function SlotCard({
       live={!idle}
       label={idle ? t(slot.paused ? 'progress:slot.paused' : 'progress:slot.idle') : meta.label}>
       {idle ? (
-        <p className="flex items-start gap-2 text-[12.5px] leading-relaxed text-text-3">
+        <p className="flex items-start gap-2 text-[12.5px] leading-relaxed text-text-2">
           {slot.paused ? (
             <Pause aria-hidden className="mt-0.5 size-3.5 shrink-0" />
           ) : (
@@ -263,7 +263,7 @@ function SlotCard({
 function RestingSlotCard({ slot }: { slot: number }) {
   return (
     <SlotShell slot={slot} tone="idle" live={false} label={t('progress:slot.resting')}>
-      <p className="flex items-start gap-2 text-[12.5px] leading-relaxed text-text-3">
+      <p className="flex items-start gap-2 text-[12.5px] leading-relaxed text-text-2">
         <Power aria-hidden className="mt-0.5 size-3.5 shrink-0" />
         {t('progress:slot.restingAbout')}
       </p>
