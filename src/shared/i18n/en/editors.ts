@@ -635,6 +635,19 @@ export const editors = {
     pushBranch: 'The loop pushes branches after a run',
     pushBranchAbout:
       'git push -u origin in repositories with origin when the loop stops: the run branch or the task branches',
+    pushBranches: 'Which branches go',
+    pushSet: {
+      run: {
+        title: 'Run branch',
+        about: 'One shared branch with all tasks. Task branches stay local',
+      },
+      tasks: {
+        title: 'Task branches',
+        about:
+          'Each task in its own branch — for example a PR per task. The run branch stays local',
+      },
+      both: { title: 'Both', about: 'The shared branch and the task branches' },
+    },
     agentPush: 'The agent may push itself',
     agentPushAbout:
       'git push and gh pr create. Off: the command is cut off for any agent, the session goes on',
@@ -866,6 +879,7 @@ export const editors = {
       app1: 'A task with a browser tag or acceptance in the live app starts the project app: servers, the client, the browser.',
       app2: 'Usually the app runs on a shared database, queues and ports: two launches at once get in each other’s way.',
       app3: 'So such a session waits until another slot finishes its own, while the other slots keep writing code and running checks without a server.',
+      app4: 'While the browser is busy, a free slot takes the first ready task that needs no browser instead of waiting: the browser task waits until it is free.',
       exclusiveTitle: 'How is this different from task order?',
       exclusive1:
         'A task with such a tag or the solo tag does not run next to others: when its turn comes, no new tasks are taken until the other slots finish.',

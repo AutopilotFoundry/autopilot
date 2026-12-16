@@ -377,6 +377,8 @@ export const BRANCH_PREFIX = 'autopilot';
 // Куда коммитит цикл: current — в текущие ветки репозиториев; run — в новую ветку запуска с префиксом (тихий режим,
 // основные ветки не тронуты); task — каждая задача бэклога в своей ветке по шаблону, имя по смыслу задачи
 export const BRANCH_MODES = ['current', 'run', 'task'] as const;
+export const PUSH_BRANCH_SETS = ['run', 'tasks', 'both'] as const;
+export type PushBranchSet = (typeof PUSH_BRANCH_SETS)[number];
 export type BranchMode = (typeof BRANCH_MODES)[number];
 export const TASK_BRANCH_BASES = ['stack', 'start'] as const;
 export type TaskBranchBase = (typeof TASK_BRANCH_BASES)[number];
@@ -486,6 +488,9 @@ const loopSettingsObject = z.object({
   backlogReview: backlogReviewSchema,
   // После запуска ветка отправляется в origin каждого репозитория, где он есть. Выключено: это действие наружу
   pushBranch: z.boolean().default(false),
+  // Какие ветки уходят в origin при режиме «ветка на задачу»: run — только ветка запуска, tasks — только ветки задач
+  // (например, ради PR по каждой задаче), both — обе. Без веток задач уходит ветка запуска
+  pushBranches: z.enum(PUSH_BRANCH_SETS).default('both'),
   // Агенту можно самому пушить (git push, gh pr create). Выключено: попытка обрывается, отправку решает человек или цикл
   agentPush: z.boolean().default(false),
   // Агенту можно вливать в основные ветки (git merge, переход на main или master, gh pr merge). Выключено: обрывается
@@ -981,6 +986,7 @@ export function defaultLoopSettings(): LoopSettings {
       rules: '',
     },
     pushBranch: false,
+    pushBranches: 'both',
     agentPush: false,
     agentMerge: false,
     git: defaultGit(),

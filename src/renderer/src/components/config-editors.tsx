@@ -15,6 +15,7 @@ import {
   LIMIT_RETURN_MODES,
   MODEL_PROFILE_KEYS,
   primaryAgent,
+  PUSH_BRANCH_SETS,
   REVIEW_SEVERITIES,
   REVIEWER_AUTO,
   reviewerQueue,
@@ -41,6 +42,7 @@ import type {
   ModelProfileKey,
   ModelProfiles,
   ProjectConfig,
+  PushBranchSet,
   RepoConfig,
   Subagent,
   TagModel,
@@ -1680,6 +1682,20 @@ export function BranchEditor({ config, patch }: { config: ProjectConfig; patch: 
           label={t('editors:ce.pushBranch')}
           description={t('editors:ce.pushBranchAbout')}
         />
+        {config.loop.pushBranch && config.loop.branchMode === 'task' ? (
+          <Field label={t('editors:ce.pushBranches')}>
+            <ChoiceCards<PushBranchSet>
+              label={t('editors:ce.pushBranches')}
+              value={config.loop.pushBranches}
+              options={PUSH_BRANCH_SETS.map(option => ({
+                value: option,
+                title: t(`editors:ce.pushSet.${option}.title`),
+                about: t(`editors:ce.pushSet.${option}.about`),
+              }))}
+              onChange={value => set('pushBranches', value)}
+            />
+          </Field>
+        ) : null}
         <Switch
           id={`${id}-agent-push`}
           checked={config.loop.agentPush}
