@@ -16,6 +16,7 @@ import {
   cut,
   expandable,
   haltConfirm,
+  mergeTag,
   projectCard,
   projectsMessage,
   reportRanges,
@@ -256,9 +257,9 @@ export class TelegramCommands {
     this.current = project.id;
     switch (action) {
       case 'open':
-        return reply.open(projectCard(project, undefined, await this.single()));
+        return reply.open(await this.card(project));
       case 'card':
-        return reply.update(projectCard(project, undefined, await this.single()));
+        return reply.update(await this.card(project));
       case 'halt':
         return reply.update(haltConfirm(project));
       case 'rep':
@@ -290,6 +291,13 @@ export class TelegramCommands {
         return this.removeNote(project, Number(arg), args[1] ?? '', reply);
       case 'sc':
         return this.steerChoice(project, Number(arg), reply);
+      case 'mg':
+      case 'mr':
+      case 'md':
+      case 'mdy':
+        return this.mergeButton(project, action, Number(arg), args[1] ?? '', reply);
+      case 'sk':
+        return this.skipSlot(project, Number(arg), args[1] === 'y', reply);
       case 'tp':
         return this.pendingFor(project, Number(arg), reply);
       case 'tn':
@@ -298,7 +306,7 @@ export class TelegramCommands {
       case 'ts':
       case 'tr':
       case 'tk':
-        return this.applyPending(project, action, Number(arg), reply);
+        return this.applyPending(project, action, Number(arg), reply, slotArg(args[1]));
       default:
         return this.action(action, project, reply, arg === 'y');
     }
@@ -317,14 +325,14 @@ export class TelegramCommands {
   private async status(args: string, reply: Reply): Promise<void> {
     if (args.trim()) {
       const project = await this.resolve(args, reply, 'status');
-      if (project) await reply.open(projectCard(project, undefined, await this.single()));
+      if (project) await reply.open(await this.card(project));
       return;
     }
     const projects = await this.projects();
     if (!projects) return reply.open({ text: t('telegram:noAnswer') });
     if (projects.length === 1 && projects[0]) {
       this.current = projects[0].id;
-      return reply.open(projectCard(projects[0], undefined, true));
+      return reply.open(await this.card(projects[0], undefined, true));
     }
     return reply.open(projectsMessage(projects));
   }
@@ -332,6 +340,86 @@ export class TelegramCommands {
   private async listUpdate(reply: Reply): Promise<void> {
     const projects = await this.projects();
     if (projects) await reply.update(projectsMessage(projects));
+  }
+
+  // Карточка проекта с очередью слияния: её ветки, которым нужен человек, получают кнопки
+  private async card(
+    project: ProjectSummary,
+    notice?: string,
+    single?: boolean,
+  ): Promise<OutgoingMessage> {
+    const merges = await this.router.invoke('loop.merges', { projectId: project.id });
+    return projectCard(
+      project,
+      notice,
+      single ?? (await this.single()),
+      merges.ok ? merges.value : [],
+    );
+  }
+
+  // Решение по ветке очереди слияния из карточки. Метка в кнопке сверяется с веткой: устаревшая кнопка не тронет
+  // другую ветку; убрать из очереди — только после подтверждения
+  private async mergeButton(
+    project: ProjectSummary,
+    action: 'mg' | 'mr' | 'md' | 'mdy',
+    index: number,
+    tag: string,
+    reply: Reply,
+  ): Promise<void> {
+    const list = await this.router.invoke('loop.merges', { projectId: project.id });
+    const entry = list.ok ? list.value[index] : undefined;
+    if (!entry || mergeTag(entry) !== tag) return reply.toast(t('telegram:staleButton'));
+    if (action === 'md')
+      return reply.update({
+        text: t('telegram:mergeDrop', {
+          title: escapeHtml(entry.title),
+          branch: escapeHtml(entry.branch),
+        }),
+        buttons: [
+          [{ text: t('telegram:buttons.mergeDrop'), data: `mdy:${project.id}:${index}:${tag}` }],
+          [{ text: t('telegram:buttons.back'), data: `card:${project.id}` }],
+        ],
+      });
+    const kind = action === 'mg' ? 'merge' : action === 'mr' ? 'retry' : 'drop';
+    const result = await this.router.invoke('loop.mergeAction', {
+      projectId: project.id,
+      itemId: entry.itemId ?? entry.id,
+      action: kind,
+    });
+    const fresh = (await this.project(project.id)) ?? project;
+    return reply.update(
+      await this.card(
+        fresh,
+        result.ok
+          ? t(`telegram:done.merge.${kind}`, { title: entry.title })
+          : t('telegram:failed', { error: result.error.message }),
+      ),
+    );
+  }
+
+  // Прервать итерацию одного слота: сначала подтверждение
+  private async skipSlot(
+    project: ProjectSummary,
+    slot: number,
+    confirmed: boolean,
+    reply: Reply,
+  ): Promise<void> {
+    if (!confirmed)
+      return reply.update({
+        text: `<b>${escapeHtml(project.name)}</b> · ${t('telegram:confirm.skip.title')}\n\n${t('telegram:skipSlot', { slot })}`,
+        buttons: [
+          [{ text: t('telegram:confirm.skip.yes'), data: `sk:${project.id}:${slot}:y` }],
+          [{ text: t('telegram:buttons.back'), data: `card:${project.id}` }],
+        ],
+      });
+    const result = await this.router.invoke('loop.abortIteration', { projectId: project.id, slot });
+    const fresh = (await this.project(project.id)) ?? project;
+    return reply.update(
+      await this.card(
+        fresh,
+        result.ok ? t('telegram:done.skip') : t('telegram:failed', { error: result.error.message }),
+      ),
+    );
   }
 
   private async single(): Promise<boolean> {
@@ -360,7 +448,7 @@ export class TelegramCommands {
     const single = await this.single();
     const after = async (result: ApiResult<unknown>, done: string): Promise<void> => {
       const fresh = (await this.project(projectId)) ?? project;
-      if (result.ok) return reply.update(projectCard(fresh, done, single));
+      if (result.ok) return reply.update(await this.card(fresh, done, single));
       if (result.error.code === 'repo-dirty') {
         return reply.update({
           text: t('telegram:dirty', {
@@ -374,7 +462,7 @@ export class TelegramCommands {
         });
       }
       return reply.update(
-        projectCard(fresh, t('telegram:failed', { error: result.error.message }), single),
+        await this.card(fresh, t('telegram:failed', { error: result.error.message }), single),
       );
     };
     switch (action) {
@@ -615,6 +703,7 @@ export class TelegramCommands {
     action: 'tn' | 'ta' | 'tl' | 'ts' | 'tr' | 'tk',
     id: number,
     reply: Reply,
+    slot: number | null = null,
   ): Promise<void> {
     if (!this.pending || this.pending.id !== id) return reply.toast(t('telegram:processed'));
     const pending = this.pending;
@@ -636,6 +725,7 @@ export class TelegramCommands {
         text: body,
         mode,
         attachments,
+        ...(slot !== null ? { slot } : {}),
       });
       if (!result.ok) this.pending = pending;
       return reply.update(
@@ -693,16 +783,44 @@ export class TelegramCommands {
   // Поправка на ходу: продолжить с правками итерации или откатить их и начать задачу заново — как в окне приложения
   private async steerChoice(project: ProjectSummary, id: number, reply: Reply): Promise<void> {
     if (!this.pending || this.pending.id !== id) return reply.toast(t('telegram:processed'));
-    const rows = [[{ text: t('telegram:buttons.steerContinue'), data: `ts:${project.id}:${id}` }]];
-    if (project.status.phase === 'working')
-      rows.push([{ text: t('telegram:buttons.steerRevert'), data: `tr:${project.id}:${id}` }]);
+    // При параллельной работе поправка идёт агенту выбранного слота: кнопки на каждый слот за работой
+    const busy = project.status.slots.filter(
+      slot => slot.iteration !== null && (slot.phase === 'working' || slot.phase === 'fixing'),
+    );
+    const targets: { label: string; suffix: string; phase: string }[] =
+      project.status.slots.length > 0
+        ? busy.map(slot => ({
+            label: `${t('telegram:steer.slot', { slot: slot.slot })} `,
+            suffix: `:${slot.slot}`,
+            phase: slot.phase,
+          }))
+        : [{ label: '', suffix: '', phase: project.status.phase }];
+    const rows = targets.flatMap(target => [
+      [
+        {
+          text: `${target.label}${t('telegram:buttons.steerContinue')}`,
+          data: `ts:${project.id}:${id}${target.suffix}`,
+        },
+      ],
+      ...(target.phase === 'working'
+        ? [
+            [
+              {
+                text: `${target.label}${t('telegram:buttons.steerRevert')}`,
+                data: `tr:${project.id}:${id}${target.suffix}`,
+              },
+            ],
+          ]
+        : []),
+    ]);
+    const working = targets.some(target => target.phase === 'working');
     await reply.update({
       text: [
         t('telegram:steer.title', { project: escapeHtml(project.name) }),
         `<blockquote expandable>${escapeHtml(cut(this.pending.text, 1500))}</blockquote>`,
         t('telegram:steer.question'),
         t('telegram:steer.safe'),
-        ...(project.status.phase === 'working' ? [] : [t('telegram:steer.working')]),
+        ...(working ? [] : [t('telegram:steer.working')]),
       ].join('\n'),
       buttons: [...rows, [{ text: t('telegram:buttons.back'), data: `tp:${project.id}:${id}` }]],
     });
@@ -869,4 +987,10 @@ export class TelegramCommands {
 
 function noteFingerprint(note: AgentNote): string {
   return fingerprint(note.id);
+}
+
+// Номер слота из кнопки; без него — поправка без слота (один слот)
+function slotArg(value: string | undefined): number | null {
+  const slot = Number(value);
+  return Number.isInteger(slot) && slot > 0 ? slot : null;
 }
