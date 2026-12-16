@@ -520,7 +520,7 @@ function IterationList({
                       {iterationTitle(record).text}
                     </span>
                   </span>
-                  <span className="mt-0.5 flex min-w-0 gap-1.5 text-[12px] text-text-3">
+                  <span className="mt-0.5 flex min-w-0 flex-wrap gap-x-1.5 gap-y-1 text-[12px] text-text-3">
                     <span className="shrink-0 rounded bg-sunken px-1.5 text-text-2">
                       {iterationRole(record)}
                     </span>
