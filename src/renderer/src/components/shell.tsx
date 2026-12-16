@@ -29,7 +29,8 @@ import { AppVersion, UpdateNotice } from './update-notice';
 
 const SIDEBAR: PaneOptions = { initial: 244, min: 200, max: 420, collapsible: true };
 // Свёрнутая панель — полоса иконок: кнопки окна macOS и переходы остаются на месте
-const RAIL_WIDTH = 56;
+// Свёрнутая панель на macOS вмещает кнопки окна (от x 16, ширина около 52) с тем же отступом справа
+const RAIL_WIDTH = window.loop.platform === 'darwin' ? 84 : 56;
 
 // Оболочка окна: слева проекты с состоянием их циклов, справа выбранный экран
 export function Shell() {
@@ -237,7 +238,8 @@ function Rail({
             title={`${project.name} · ${phaseMeta(project.status.phase).label.toLowerCase()}`}
             className={`${item} relative`}>
             <span className="text-[12px] font-semibold uppercase">{project.name.slice(0, 2)}</span>
-            <span className="absolute right-1 bottom-1">
+            {/* Статус в углу, на подложке цвета панели: не налезает на буквы */}
+            <span className="absolute -right-1 -bottom-1 flex rounded-full bg-housing p-[3px]">
               <PhaseDot phase={project.status.phase} />
             </span>
           </Link>
