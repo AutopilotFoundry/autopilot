@@ -80,12 +80,15 @@ export class Project {
     );
   }
 
-  // Подстановка {port:имя} в командах проверок и подготовки: команда работает и в слоте, и в самой папке
+  // Подстановка {port:имя} и {slot} в командах проверок, подготовки и окружения: команда работает и в слоте,
+  // и в самой папке (там слот — 0)
   public expand(command: string): string {
     const ports = this.ports;
-    return command.replace(/\{port:([\w-]+)\}/g, (match, name: string) =>
-      name in ports ? String(ports[name]) : match,
-    );
+    return command
+      .replace(/\{port:([\w-]+)\}/g, (match, name: string) =>
+        name in ports ? String(ports[name]) : match,
+      )
+      .replaceAll('{slot}', String(this.slot ?? 0));
   }
 
   // Путь внутри проекта: открывать в Finder и писать можно только сюда

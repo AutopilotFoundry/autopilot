@@ -202,6 +202,8 @@ const VIEWS: Record<string, SectionView> = {
         liveAlone: DEFAULT_PARALLEL.liveAlone,
         ports: DEFAULT_PARALLEL.ports,
         portStep: DEFAULT_PARALLEL.portStep,
+        start: DEFAULT_PARALLEL.start,
+        stop: DEFAULT_PARALLEL.stop,
       },
     }),
     render: ({ config, patch }) => <ParallelAppEditor config={config} patch={patch} />,
