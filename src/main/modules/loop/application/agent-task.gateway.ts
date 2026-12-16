@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 
-import type { NewTaskSource } from '@shared/project-config';
-import { taskDraftSchema } from '@shared/tasks';
+import type { NewTaskSource, PlanEditMode } from '@shared/project-config';
+import { taskDraftSchema, taskEditSchema } from '@shared/tasks';
 import type { AgentTaskRequest, TaskDraft } from '@shared/tasks';
 
 import { DomainError } from '../../../shared/domain-error';
@@ -24,6 +24,8 @@ interface Binding {
   access: TaskAccess;
   // Кто ставит задачи в проекте: сессия над подзадачей заводит новые, только если агент
   author: NewTaskSource;
+  // Что планирование может менять у стоящих задач
+  planEdits: PlanEditMode;
   now: () => string;
 }
 
@@ -31,6 +33,8 @@ const MAX_NEW = 10;
 const LIST_LIMIT = 30;
 const SEARCH_LIMIT = 15;
 const draftsSchema = z.array(taskDraftSchema).min(1).max(MAX_NEW);
+const MAX_EDITS = 30;
+const editsSchema = z.array(taskEditSchema).min(1).max(MAX_EDITS);
 
 // Команды бэклога агента (`autopilot task …` через сокет приложения). Сессия получает токен в окружении; токен
 // живёт, пока идёт сессия, и разрешает только то, что положено её роли
@@ -60,7 +64,7 @@ export class AgentTaskGateway {
       case 'show':
         return this.show(binding);
       case 'list':
-        return this.backlog.outline(binding.projectId, LIST_LIMIT);
+        return this.backlog.outline(binding.projectId, LIST_LIMIT, true);
       case 'search':
         if (!text) throw new DomainError('task-input', t('errors:taskSearchWords'));
         return this.view.hits(await this.backlog.search(binding.projectId, text, SEARCH_LIMIT));
@@ -72,13 +76,16 @@ export class AgentTaskGateway {
         return this.block(binding, text);
       case 'add':
         return this.add(binding, text);
+      case 'edit':
+        return this.edit(binding, text);
     }
   }
 
   private async show(binding: Binding): Promise<string> {
-    if (binding.access.kind !== 'work') return this.backlog.outline(binding.projectId, LIST_LIMIT);
+    if (binding.access.kind !== 'work')
+      return this.backlog.outline(binding.projectId, LIST_LIMIT, true);
     const { item, subtask } = await this.work(binding.access);
-    return this.view.work(item, subtask, true);
+    return this.view.work(item, subtask, true, await this.backlog.predecessors(item));
   }
 
   private async done(binding: Binding, note: string): Promise<string> {
@@ -135,7 +142,32 @@ export class AgentTaskGateway {
       binding.iterationId,
       binding.now(),
     );
-    return t('agent:gateway.added', { count: items.length });
+    return t('agent:gateway.added', {
+      count: items.length,
+      list: items.map(item => `- ${item.id} ${item.title}`).join('\n'),
+    });
+  }
+
+  // Правка стоящих задач планированием в пределах настройки planEdits; откат итерации вернёт прежнее
+  private async edit(binding: Binding, text: string): Promise<string> {
+    if (binding.access.kind !== 'plan' || binding.planEdits === 'none')
+      throw new DomainError('task-access', t('errors:taskEditDenied'));
+    const edits = this.parseJson(
+      text,
+      editsSchema,
+      t('errors:taskEditInvalid', { max: MAX_EDITS }),
+    );
+    if (edits.some(edit => edit.remove))
+      throw new DomainError('task-access', t('errors:taskEditRemove'));
+    if (
+      binding.planEdits === 'order' &&
+      edits.some(
+        edit => edit.title !== undefined || edit.body !== undefined || edit.tags !== undefined,
+      )
+    )
+      throw new DomainError('task-access', t('errors:taskEditOrderOnly'));
+    await this.backlog.edit(binding.projectId, edits, binding.iterationId, binding.now());
+    return t('agent:gateway.edited', { count: edits.length });
   }
 
   // От чьего имени сессия заводит задачи: планирование — от своего, работа над подзадачей — только если задачи ставит агент
@@ -163,15 +195,23 @@ export class AgentTaskGateway {
 
   // JSON списком задач: [{"title":"…","body":"…","tags":[]}]; один объект тоже принимается
   private drafts(text: string): TaskDraft[] {
+    return this.parseJson(text, draftsSchema, t('errors:taskJsonInvalid', { max: MAX_NEW }));
+  }
+
+  // JSON списком по схеме; один объект — список из него. invalid — текст ошибки для агента
+  private parseJson<T>(
+    text: string,
+    schema: z.ZodType<T[], z.ZodTypeDef, unknown>,
+    invalid: string,
+  ): T[] {
     let json: unknown;
     try {
       json = JSON.parse(text);
     } catch {
       throw new DomainError('task-input', t('errors:taskJsonExpected'));
     }
-    const parsed = draftsSchema.safeParse(Array.isArray(json) ? json : [json]);
-    if (!parsed.success)
-      throw new DomainError('task-input', t('errors:taskJsonInvalid', { max: MAX_NEW }));
+    const parsed = schema.safeParse(Array.isArray(json) ? json : [json]);
+    if (!parsed.success) throw new DomainError('task-input', invalid);
     return parsed.data;
   }
 }
