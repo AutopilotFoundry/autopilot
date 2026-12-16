@@ -1,6 +1,6 @@
-import { LoaderCircle } from 'lucide-react';
+import { LoaderCircle, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { forwardRef } from 'react';
+import { forwardRef, useRef, useState } from 'react';
 import type {
   ButtonHTMLAttributes,
   InputHTMLAttributes,
@@ -300,6 +300,90 @@ export function ChoiceCards<T extends string>({
           <span className="text-[12px] leading-snug text-text-3">{option.about}</span>
         </button>
       ))}
+    </div>
+  );
+}
+
+// Список значений таблетками: каждое — отдельный элемент с крестиком. Enter, запятая или пробел добавляют набранное,
+// Backspace в пустом поле убирает последнее, уход из поля тоже добавляет. Неподходящее по pattern не добавляется и
+// подсвечивает поле, повтор пропускается
+export function ChipsInput({
+  id,
+  value,
+  pattern,
+  placeholder,
+  removeLabel,
+  onChange,
+}: {
+  id: string;
+  value: string[];
+  pattern: RegExp;
+  placeholder: string;
+  // Подпись крестика для чтения с экрана: «Убрать {{item}}»
+  removeLabel: (item: string) => string;
+  onChange: (items: string[]) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = useState('');
+  const [invalid, setInvalid] = useState(false);
+  const add = (raw: string): void => {
+    const items = raw
+      .split(/[\s,]+/)
+      .map(item => item.replace(/^[[#]+|]+$/g, '').trim())
+      .filter(item => item.length > 0);
+    if (items.length === 0) {
+      setDraft('');
+      return;
+    }
+    const bad = items.filter(item => !pattern.test(item));
+    const fresh = items.filter(item => pattern.test(item) && !value.includes(item));
+    if (fresh.length > 0) onChange([...value, ...new Set(fresh)]);
+    setInvalid(bad.length > 0);
+    setDraft(bad.join(' '));
+  };
+  return (
+    <div
+      onClick={() => input.current?.focus()}
+      aria-invalid={invalid || undefined}
+      className={`${FIELD} flex min-h-9 cursor-text flex-wrap items-center gap-1.5 py-1.5 focus-within:border-ink focus-within:ring-2 focus-within:ring-ink/25`}>
+      {value.map(item => (
+        <span
+          key={item}
+          className="inline-flex items-center gap-1 rounded bg-sunken py-0.5 pr-1 pl-2 font-mono text-[12.5px]">
+          {item}
+          <button
+            type="button"
+            aria-label={removeLabel(item)}
+            onClick={event => {
+              event.stopPropagation();
+              onChange(value.filter(entry => entry !== item));
+            }}
+            className="rounded p-0.5 text-text-3 hover:bg-raised hover:text-text">
+            <X className="size-3" aria-hidden />
+          </button>
+        </span>
+      ))}
+      <input
+        ref={input}
+        id={id}
+        value={draft}
+        placeholder={value.length === 0 ? placeholder : undefined}
+        onChange={event => {
+          setInvalid(false);
+          setDraft(event.target.value);
+        }}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === 'Enter' || event.key === ',' || event.key === ' ') {
+            event.preventDefault();
+            add(draft);
+          } else if (event.key === 'Backspace' && draft === '' && value.length > 0) {
+            onChange(value.slice(0, -1));
+          }
+        }}
+        onBlur={() => add(draft)}
+        className="min-w-[8ch] flex-1 bg-transparent font-mono text-[13.5px] outline-none placeholder:text-text-3"
+      />
     </div>
   );
 }
