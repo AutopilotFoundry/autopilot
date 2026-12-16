@@ -288,6 +288,18 @@ complex logic, end to end wiring of several parts; simple single layer work gets
 {{text}}
 
 Continue the task taking the instruction into account. Do not repeat the unfinished command you were stopped at unless the instruction requires it.`,
+  refill: `
+
+## Tasks for a free slot
+
+The browser is busy now: tasks that need it run one at a time, and one parallel slot stays idle. Create at most {{max}}
+tasks for it that are done and checked without the browser: by code, tests, the build. It must be real useful work
+towards the project goal, not work for the sake of keeping the slot busy: if there is none, create nothing.
+The loop adds the [nobrowser] tag itself.
+
+These tasks are already running or wait for the browser; new ones must not repeat them, split them or edit the same files:
+{{busy}}
+`,
   steerReview: `The human writes to you in the middle of the check. The message outranks your current plan:
 
 {{text}}

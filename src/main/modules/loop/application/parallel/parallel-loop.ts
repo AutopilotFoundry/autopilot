@@ -61,7 +61,10 @@ type Job =
   | { kind: 'item'; item: BacklogItemRecord }
   | { kind: 'review'; scope: ReviewScopeKind }
   | { kind: 'docs' }
-  | { kind: 'plan' };
+  | { kind: 'plan' }
+  // Дозаправка: продакт-менеджер заводит задачи без браузера, пока готовые задачи ждут браузер. busy — задачи
+  // в работе и ждущие браузера: новые не должны их трогать
+  | { kind: 'refill'; busy: string[] };
 
 interface Slot {
   number: number;
@@ -120,6 +123,10 @@ export class ParallelLoop {
   private crash: Error | null = null;
   // Ветка, которую очередь сливает сейчас
   private merging: string | null = null;
+  // Дозаправок за запуск и пауза после пустой: продакт-менеджер не нашёл работы без браузера, и звать его снова
+  // есть смысл, только когда какая-нибудь задача ушла со слота
+  private refills = 0;
+  private refillDry = false;
 
   public constructor(
     private readonly main: RunContext,
@@ -462,7 +469,15 @@ export class ParallelLoop {
         busy.some(entry => this.deps.scheduling.holdsBrowser(entry, project.config)));
     const picked = this.deps.scheduling.pick(ready, busy, project.config, browserHeld);
     if (picked) return this.take(slot, { kind: 'item', item: picked });
-    if (picked === null) return null;
+    if (picked === null) {
+      if (loneRunning || !this.refillDue(ready, busy, browserHeld)) return null;
+      this.refills += 1;
+      const titles = [
+        ...others.flatMap(entry => (entry.item ? [entry.item.title] : [])),
+        ...ready.map(item => item.title),
+      ];
+      return this.take(slot, { kind: 'refill', busy: [...new Set(titles)] });
+    }
     // Готовых задач нет. Пока другие слоты работают, очередь сливает или человек проверяет, работа может появиться
     if (others.length > 0 || awaiting > 0 || (await this.deps.merges.hasWork(project))) return null;
     const author = taskAuthor(project.config.workflow);
@@ -479,6 +494,19 @@ export class ParallelLoop {
     return this.take(slot, { kind: 'plan' });
   }
 
+  // Звать ли продакт-менеджера за задачами без браузера: настройка включена, задачи заводит он, лимит запуска
+  // не выбран, прошлая дозаправка не была пустой и все готовые задачи ждут браузер
+  private refillDue(ready: BacklogItemRecord[], busy: BusySlot[], browserHeld: boolean): boolean {
+    const config = this.main.project.config;
+    return (
+      config.parallel.refill &&
+      taskAuthor(config.workflow) === 'pm' &&
+      !this.refillDry &&
+      this.refills < config.parallel.refillMax &&
+      this.deps.scheduling.waitsForBrowser(ready, busy, config, browserHeld)
+    );
+  }
+
   private take(slot: Slot, job: Job): Job {
     slot.job = job.kind;
     if (job.kind === 'item') slot.item = job.item;
@@ -488,6 +516,8 @@ export class ParallelLoop {
   // Задача ушла со слота: сделана — встаёт в очередь слияния, заблокирована — ветка остаётся как есть
   private async release(slot: Slot, item: BacklogItemRecord | null): Promise<void> {
     slot.item = null;
+    // Расклад задач поменялся: пустая дозаправка больше не повод не звать продакт-менеджера
+    this.refillDry = false;
     // Поднятое окружение живёт весь запуск на портах слота: между задачами его не трогать
     if (!slot.started) await this.freePorts(slot);
     await this.detach(slot);
@@ -549,6 +579,16 @@ export class ParallelLoop {
         await this.captureLoose(slot, 'docs', t('journal:parallel.docsTitle'));
         if (decision && decision.pauseMs > 0 && !this.run.stopRequested)
           await context.wait('fail-pause', decision.pauseMs);
+        return;
+      }
+      case 'refill': {
+        await this.detach(slot);
+        await context.log('info', t('journal:parallel.refill', { count: job.busy.length }));
+        const planned = await this.deps.acceptance.plan(context, { busy: job.busy });
+        // Пустая дозаправка — не неудача: браузерные задачи просто ждут своей очереди
+        this.run.recordIteration(planned.costUsd, false);
+        if (planned.created === 0) this.refillDry = true;
+        await this.captureLoose(slot, 'plan', t('journal:parallel.planTitle'));
         return;
       }
       case 'plan': {

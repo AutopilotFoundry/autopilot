@@ -878,6 +878,11 @@ const parallelObject = z.object({
   // проекта обычно поднимается на общих базе, очередях и портах, и два запуска мешают друг другу. Код остальные
   // слоты пишут дальше
   liveAlone: z.boolean().default(true),
+  // Дозаправка: свободный слот, которому нечего взять, потому что готовые задачи ждут занятый браузер, зовёт
+  // продакт-менеджера завести задачи без браузера. За запуск — не больше refillMax раз; пустой ответ ставит
+  // дозаправку на паузу, пока какая-нибудь задача не уйдёт со слота
+  refill: z.boolean().default(false),
+  refillMax: z.number().int().min(1).max(50).default(3),
   ports: z
     .array(slotPortSchema)
     .max(10)
@@ -904,6 +909,8 @@ export const DEFAULT_PARALLEL: ParallelSettings = {
   start: '',
   stop: '',
   liveAlone: true,
+  refill: false,
+  refillMax: 3,
   ports: [],
   portStep: 10,
   exclusiveTags: ['db', 'migration'],
