@@ -1,4 +1,4 @@
-import type { LoopFileKey, LoopLogLine, SteerMode } from '@shared/loop';
+import type { LoopFileKey, LoopLogLine, LoopStatus, SteerMode } from '@shared/loop';
 
 import type { Clock } from '../../../shared/clock';
 import type { EventBus } from '../../../shared/event-bus';
@@ -40,9 +40,60 @@ export interface RunContextDeps {
   clock: Clock;
 }
 
-// Всё, что живёт ровно один запуск цикла: проект, состояние, сигнал стопа, планки проверок и журнал
+// Лимиты агентов на запуск: до какого момента агент (по ключу agentKey) считается упёршимся в лимит, сессии идут
+// дальше по очереди. Ключ, а не место в очереди: у ревьюера своя очередь, а лимит у агента общий. Слоты параллельной
+// работы делят один объект: лимит подписки общий у всех
+export class AgentLimits {
+  private readonly limitedUntil = new Map<string, number>();
+
+  public limited(key: string): boolean {
+    const until = this.limitedUntil.get(key);
+    return until !== undefined && Date.now() < until;
+  }
+
+  // forMs null — до конца запуска или до сброса лимита у всей очереди
+  public mark(key: string, forMs: number | null): void {
+    this.limitedUntil.set(key, forMs === null ? Number.POSITIVE_INFINITY : Date.now() + forMs);
+  }
+
+  public clear(): void {
+    this.limitedUntil.clear();
+  }
+}
+
+// Номера итераций запуска. Слоты начинают итерации одновременно: номер выдаётся по очереди, а не по последнему в базе
+export class IterationNumbers {
+  private last: Promise<number> | null = null;
+
+  public constructor(
+    private readonly iterations: IterationRepositoryPort,
+    private readonly projectId: string,
+  ) {}
+
+  public next(): Promise<number> {
+    const previous = this.last ?? this.iterations.maxNumber(this.projectId);
+    const next = previous.then(value => value + 1);
+    // Сбой чтения базы не держит нумерацию: следующий запрос перечитает последний номер
+    this.last = next.catch(() => this.iterations.maxNumber(this.projectId));
+    return next;
+  }
+}
+
+// Общее у контекстов одного запуска: при одном слоте контекст один, при параллельной работе у каждого слота свой
+export interface SharedRun {
+  limits: AgentLimits;
+  numbers: IterationNumbers;
+  // Состояние цикла для окна: у слота — общее состояние запуска со всеми слотами
+  status: () => LoopStatus;
+  // Подпись журнала: слот пишет «[слот 2] …»; пусто — без подписи
+  logPrefix: string;
+}
+
+// Всё, что живёт ровно один запуск цикла (или один слот запуска): проект, состояние, сигнал стопа, планки проверок
+// и журнал
 export class RunContext {
-  public readonly baselines = new CheckBaselines();
+  public readonly baselines: CheckBaselines;
+  private readonly shared: SharedRun;
   private readonly hardStop = new AbortController();
   private pause: AbortController | null = null;
   // Стоп текущей итерации и общий сигнал «итерация или весь цикл», которым обрываются сессии и проверки
@@ -56,24 +107,32 @@ export class RunContext {
     public project: Project,
     public readonly run: LoopRun,
     private readonly deps: RunContextDeps,
-  ) {}
-
-  // До какого момента агент (по ключу agentKey) считается упёршимся в лимит: сессии идут дальше по очереди.
-  // Ключ, а не место в очереди: у ревьюера своя очередь, а лимит у агента общий
-  private readonly limitedUntil = new Map<string, number>();
-
-  public agentLimited(key: string): boolean {
-    const until = this.limitedUntil.get(key);
-    return until !== undefined && Date.now() < until;
+    shared: Partial<SharedRun> = {},
+    baselines: CheckBaselines = new CheckBaselines(),
+  ) {
+    this.baselines = baselines;
+    this.shared = {
+      limits: shared.limits ?? new AgentLimits(),
+      numbers: shared.numbers ?? new IterationNumbers(deps.iterations, project.id),
+      status: shared.status ?? (() => run.snapshot()),
+      logPrefix: shared.logPrefix ?? '',
+    };
   }
 
-  // forMs null — до конца запуска или до сброса лимита у всей очереди
+  public agentLimited(key: string): boolean {
+    return this.shared.limits.limited(key);
+  }
+
   public markAgentLimited(key: string, forMs: number | null): void {
-    this.limitedUntil.set(key, forMs === null ? Number.POSITIVE_INFINITY : Date.now() + forMs);
+    this.shared.limits.mark(key, forMs);
   }
 
   public clearAgentLimits(): void {
-    this.limitedUntil.clear();
+    this.shared.limits.clear();
+  }
+
+  public nextIterationNumber(): Promise<number> {
+    return this.shared.numbers.next();
   }
 
   public get signal(): AbortSignal {
@@ -158,7 +217,11 @@ export class RunContext {
   }
 
   public async log(level: LoopLogLine['level'], text: string): Promise<void> {
-    const line: LoopLogLine = { at: this.now(), level, text };
+    const line: LoopLogLine = {
+      at: this.now(),
+      level,
+      text: this.shared.logPrefix ? `${this.shared.logPrefix} ${text}` : text,
+    };
     await this.deps.files.appendLog(this.project, line);
     this.deps.bus.publish({ type: 'log', projectId: this.project.id, line });
   }
@@ -168,12 +231,16 @@ export class RunContext {
     this.deps.bus.publish({ type: 'files', projectId: this.project.id, keys });
   }
 
+  public publishMerges(): void {
+    this.deps.bus.publish({ type: 'merges', projectId: this.project.id });
+  }
+
   public publishNotes(): void {
     this.deps.bus.publish({ type: 'notes', projectId: this.project.id });
   }
 
   public publishStatus(): void {
-    this.deps.bus.publish({ type: 'status', status: this.run.snapshot() });
+    this.deps.bus.publish({ type: 'status', status: this.shared.status() });
   }
 
   public async saveIteration(iteration: Iteration): Promise<void> {

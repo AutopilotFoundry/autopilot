@@ -1,0 +1,157 @@
+import { realpath, rm, stat } from 'node:fs/promises';
+import { join, relative, sep } from 'node:path';
+
+import type { SlotPortLease } from '@shared/loop';
+import { MAX_SLOTS } from '@shared/project-config';
+
+import type { GitClient } from '../../../../platform/git/git.client';
+import { isPortFree } from '../../../../platform/net/port-probe';
+import type { ProcessRunner } from '../../../../platform/process/process-runner';
+import { DomainError } from '../../../../shared/domain-error';
+import { t } from '../../../../shared/i18n';
+import { SlotProject } from '../../../project';
+import type { Project } from '../../../project';
+
+const SETUP_TIMEOUT_MS = 30 * 60_000;
+const SETUP_TAIL_LINES = 30;
+// Сколько раз искать свободный порт слоту, прежде чем сдаться
+const PORT_ATTEMPTS = 20;
+
+// Копии репозиториев для параллельной работы. Копии лежат в папке приложения, вне проекта: инструменты проекта
+// (линтер, тесты, сборка) не видят чужих копий. Копия переживает запуск: зависимости не ставятся заново
+export class WorktreePool {
+  public constructor(
+    private readonly git: GitClient,
+    private readonly processes: ProcessRunner,
+    private readonly root: string,
+  ) {}
+
+  // Папка копий проекта: слот N — slot-N, очередь слияния — merge
+  public projectDir(projectId: string): string {
+    return join(this.root, projectId);
+  }
+
+  // Копия слота на коммите target: существующая чистится (незаконченное перебазирование отменяется, правки уходят
+  // в stash) и встаёт на target, новая создаётся. created — копию создали сейчас: её надо подготовить.
+  // lane — номер слота, очередь слияния получает номер за последним возможным слотом
+  public async open(
+    project: Project,
+    lane: number,
+    name: string,
+    target: string,
+  ): Promise<{ project: SlotProject; created: boolean }> {
+    const slotRoot = join(this.projectDir(project.id), name);
+    const leases = await this.leasePorts(project, lane);
+    const slot = new SlotProject(project, lane, slotRoot, leases);
+    let created = false;
+    // Вложенные репозитории — после внешнего: копия внешнего уже создала их папку
+    const repos = [...project.config.repos].sort(
+      (a, b) => depth(project.sourceDir(a)) - depth(project.sourceDir(b)),
+    );
+    for (const repo of repos) {
+      const source = project.sourceDir(repo);
+      const copy = slot.repoDir(repo);
+      if (await this.isWorktree(source, copy)) {
+        await this.git.rebaseAbort(copy);
+        if ((await this.git.dirtyFiles(copy)).length > 0)
+          await this.git.stash(copy, t('journal:parallel.leftoversStash', { name }));
+        await this.git.checkoutDetached(copy, target);
+        continue;
+      }
+      // Папка, оставшаяся от удалённой копии, мешает git: она внутри папки копий приложения и удаляется
+      if (await exists(copy)) await this.removeInside(copy);
+      await this.git.addWorktree(source, copy, target);
+      created = true;
+    }
+    return { project: slot, created };
+  }
+
+  // Подготовка копии командой из настроек; сбой — ошибка с хвостом вывода
+  public async setup(slot: SlotProject, signal: AbortSignal): Promise<void> {
+    const command = slot.config.parallel.setup.trim();
+    if (!command) return;
+    const result = await this.processes.shell(slot.expand(command), {
+      cwd: slot.workDir,
+      env: slot.env,
+      timeoutMs: SETUP_TIMEOUT_MS,
+      signal,
+    });
+    if (result.code === 0) return;
+    throw new DomainError(
+      'slot-setup',
+      t('errors:slotSetupFailed', {
+        slot: slot.slot,
+        output: result.output.trimEnd().split('\n').slice(-SETUP_TAIL_LINES).join('\n'),
+      }),
+    );
+  }
+
+  // Удалить все копии проекта: git забывает их, папка удаляется. Ветки и коммиты остаются в репозиториях
+  public async removeAll(project: Project): Promise<number> {
+    const dir = this.projectDir(project.id);
+    let removed = 0;
+    const realDir = await real(dir);
+    for (const repo of project.config.repos) {
+      const source = project.sourceDir(repo);
+      // Репозиторий убран с диска: забывать копии некому, их папка удалится ниже
+      if (!(await exists(source))) continue;
+      for (const path of await this.git.worktrees(source)) {
+        if (!isInside(realDir, await real(path))) continue;
+        await this.git.removeWorktree(source, path);
+        removed += 1;
+      }
+    }
+    await rm(dir, { recursive: true, force: true });
+    return removed;
+  }
+
+  // Порт слота: base + шаг × номер; занятый — следующий через полный круг слотов, чтобы не задеть соседей
+  private async leasePorts(project: Project, lane: number): Promise<SlotPortLease[]> {
+    const { ports, portStep } = project.config.parallel;
+    const leases: SlotPortLease[] = [];
+    for (const port of ports) {
+      let found: number | null = null;
+      for (let attempt = 0; attempt < PORT_ATTEMPTS && found === null; attempt += 1) {
+        const candidate = port.base + portStep * (lane + attempt * (MAX_SLOTS + 2));
+        if (candidate <= 65_535 && (await isPortFree(candidate))) found = candidate;
+      }
+      if (found === null)
+        throw new DomainError('slot-port', t('errors:slotPortBusy', { name: port.name, lane }));
+      leases.push({ name: port.name, env: port.env, port: found });
+    }
+    return leases;
+  }
+
+  // Копия уже заведена в git. Пути сравниваются настоящие: git пишет их без символических ссылок (/private/var на macOS)
+  private async isWorktree(source: string, copy: string): Promise<boolean> {
+    const known = await Promise.all((await this.git.worktrees(source)).map(path => real(path)));
+    return known.includes(await real(copy));
+  }
+
+  private async removeInside(path: string): Promise<void> {
+    if (!isInside(this.root, path))
+      throw new DomainError('path-outside', t('errors:pathOutside', { path }));
+    await rm(path, { recursive: true, force: true });
+  }
+}
+
+function depth(path: string): number {
+  return path.split(sep).length;
+}
+
+function isInside(dir: string, path: string): boolean {
+  const rel = relative(dir, path);
+  return rel !== '' && !rel.startsWith('..') && !rel.startsWith(sep);
+}
+
+async function exists(path: string): Promise<boolean> {
+  return stat(path).then(
+    () => true,
+    () => false,
+  );
+}
+
+// Настоящий путь без символических ссылок; несуществующий — каким его передали
+function real(path: string): Promise<string> {
+  return realpath(path).catch(() => path);
+}

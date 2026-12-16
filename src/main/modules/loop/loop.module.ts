@@ -18,6 +18,7 @@ import { AgentTaskGateway } from './application/agent-task.gateway';
 import { CodeReviewService } from './application/code-review.service';
 import { IterationRunner } from './application/iteration-runner.service';
 import { LoopSupervisor } from './application/loop-supervisor';
+import { WorktreePool } from './application/parallel/worktree-pool';
 import { PromptRenderer } from './application/prompt-renderer';
 import { ProtectedPathsGuard } from './application/protected-paths.guard';
 import { ReviewService } from './application/review.service';
@@ -38,6 +39,7 @@ import { IterationOutcomePolicy } from './domain/polices/iteration-outcome.polic
 import { LimitPolicy } from './domain/polices/limit.policy';
 import { RunBudgetPolicy } from './domain/polices/run-budget.policy';
 import { SchedulePolicy } from './domain/polices/schedule.policy';
+import { SlotSchedulingPolicy } from './domain/polices/slot-scheduling.policy';
 import { TaskBlockPolicy } from './domain/polices/task-block.policy';
 import { AgentRegistry } from './infrastructure/agents/agent-registry';
 import { ProcessForeignLoopDetector } from './infrastructure/foreign-loop.detector';
@@ -59,6 +61,8 @@ export interface LoopModuleDeps {
   sleepGuard: SleepGuard;
   power: PowerSource;
   onRunFinished: (projectId: string, startedAt: string) => void;
+  // Папка копий репозиториев для параллельной работы (в данных приложения)
+  worktreesDir: string;
   // Открыть проект в окне: по клику на уведомление
   openProject: (projectId: string) => void;
 }
@@ -107,6 +111,8 @@ export function createLoopModule(deps: LoopModuleDeps) {
     taskView,
     git: deps.git,
   });
+  const profiles = new AgentProfilePolicy();
+  const prompts = new PromptRenderer();
   const iterationRunner = new IterationRunner({
     iterations: deps.iterations.repository,
     files: deps.projects.files,
@@ -114,8 +120,8 @@ export function createLoopModule(deps: LoopModuleDeps) {
     sessions,
     verification,
     rollback,
-    prompts: new PromptRenderer(),
-    profiles: new AgentProfilePolicy(),
+    prompts,
+    profiles,
     outcomes: new IterationOutcomePolicy(),
     backlog: deps.backlog.service,
     taskView,
@@ -158,6 +164,22 @@ export function createLoopModule(deps: LoopModuleDeps) {
       schedule: new SchedulePolicy(),
       onRunFinished: deps.onRunFinished,
       openProject: deps.openProject,
+      parallel: {
+        pool: new WorktreePool(deps.git, deps.processes, deps.worktreesDir),
+        scheduling: new SlotSchedulingPolicy(),
+        merges: {
+          git: deps.git,
+          backlog: deps.backlog.service,
+          sessions,
+          verification,
+          profiles,
+          prompts,
+          files: deps.projects.files,
+          bus: deps.bus,
+          notifier: deps.notifier,
+          openProject: deps.openProject,
+        },
+      },
     },
   });
   const review = new ReviewService(

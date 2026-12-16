@@ -39,6 +39,22 @@ export class CheckBaselines {
   public markFullyClean(key: string): void {
     this.fullyClean.add(key);
   }
+
+  // Планки как у другого набора: слот берёт планки основной ветки перед новой задачей
+  public replaceWith(other: CheckBaselines): void {
+    this.counts.clear();
+    this.fullyClean.clear();
+    for (const [key, value] of other.counts) this.counts.set(key, value);
+    for (const key of other.fullyClean) this.fullyClean.add(key);
+  }
+
+  // Копия планок для слота параллельной работы: его итерации меряются от планок основной ветки на старте задачи
+  public clone(): CheckBaselines {
+    const copy = new CheckBaselines();
+    for (const [key, value] of this.counts) copy.setCount(key, value);
+    for (const key of this.fullyClean) copy.markFullyClean(key);
+    return copy;
+  }
 }
 
 export interface VerificationResult {
@@ -67,12 +83,12 @@ export class VerificationService {
       for (const check of repo.checks) {
         const key = CheckBaselines.key(repo, check);
         if (check.kind === 'ratchet') {
-          const result = await this.run(check.command, dir, signal);
+          const result = await this.run(project, check.command, dir, signal);
           const count = countMatches(result.output, check.countPattern);
           baselines.setCount(key, count);
           notes.push(t('journal:verify.baseline', { repo: repo.name, check: check.name, count }));
         } else if (check.kind === 'progressive' && !baselines.isFullyClean(key)) {
-          const result = await this.run(check.fullCommand, dir, signal);
+          const result = await this.run(project, check.fullCommand, dir, signal);
           if (result.code === 0) baselines.markFullyClean(key);
           notes.push(
             t(
@@ -89,6 +105,7 @@ export class VerificationService {
   }
 
   public async verify(
+    project: Project,
     heads: RepoHead[],
     baselines: CheckBaselines,
     signal: AbortSignal,
@@ -113,7 +130,7 @@ export class VerificationService {
     ];
     for (const entry of ordered) {
       for (const check of entry.repo.checks) {
-        const reason = await this.runCheck(entry, check, baselines, signal);
+        const reason = await this.runCheck(project, entry, check, baselines, signal);
         if (reason) return { committedRepos, reason };
       }
     }
@@ -121,6 +138,7 @@ export class VerificationService {
   }
 
   private async runCheck(
+    project: Project,
     entry: RepoHead,
     check: Check,
     baselines: CheckBaselines,
@@ -130,11 +148,11 @@ export class VerificationService {
     const key = CheckBaselines.key(entry.repo, check);
     switch (check.kind) {
       case 'command': {
-        const result = await this.run(check.command, entry.dir, signal);
+        const result = await this.run(project, check.command, entry.dir, signal);
         return result.code === 0 ? null : failure(label, result);
       }
       case 'ratchet': {
-        const result = await this.run(check.command, entry.dir, signal);
+        const result = await this.run(project, check.command, entry.dir, signal);
         const count = countMatches(result.output, check.countPattern);
         const limit = baselines.count(key) ?? count;
         return count > limit
@@ -143,13 +161,14 @@ export class VerificationService {
       }
       case 'progressive': {
         if (baselines.isFullyClean(key)) {
-          const result = await this.run(check.fullCommand, entry.dir, signal);
+          const result = await this.run(project, check.fullCommand, entry.dir, signal);
           return result.code === 0 ? null : failure(label, result);
         }
         // Пока в репозитории старый долг, проверяются только файлы, изменённые итерацией
         const files = await this.git.changedFiles(entry.dir, entry.head, check.globs);
         if (files.length === 0) return null;
         const result = await this.run(
+          project,
           `${check.changedCommand} ${files.map(shellQuote).join(' ')}`,
           entry.dir,
           signal,
@@ -159,8 +178,19 @@ export class VerificationService {
     }
   }
 
-  private run(command: string, cwd: string, signal: AbortSignal): Promise<RunResult> {
-    return this.processes.shell(command, { cwd, timeoutMs: CHECK_TIMEOUT_MS, signal });
+  // Команда проверки получает окружение проекта (порты слота) и подстановки {port:имя}
+  private run(
+    project: Project,
+    command: string,
+    cwd: string,
+    signal: AbortSignal,
+  ): Promise<RunResult> {
+    return this.processes.shell(project.expand(command), {
+      cwd,
+      env: project.env,
+      timeoutMs: CHECK_TIMEOUT_MS,
+      signal,
+    });
   }
 }
 
