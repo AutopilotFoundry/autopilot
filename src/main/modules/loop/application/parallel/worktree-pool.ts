@@ -6,6 +6,7 @@ import { MAX_SLOTS } from '@shared/project-config';
 
 import { cloneDir } from '../../../../platform/files/clone-dir';
 import type { GitClient } from '../../../../platform/git/git.client';
+import { portListeners } from '../../../../platform/net/port-listeners';
 import { isPortFree } from '../../../../platform/net/port-probe';
 import type { ProcessRunner } from '../../../../platform/process/process-runner';
 import { DomainError } from '../../../../shared/domain-error';
@@ -98,6 +99,26 @@ export class WorktreePool {
         output: result.output.trimEnd().split('\n').slice(-SETUP_TAIL_LINES).join('\n'),
       }),
     );
+  }
+
+  // Освободить порты слота: агент поднимал на них свой сервер (клиент, API) и оставил его жить после сессии.
+  // Гасится только процесс, запущенный из копии слота: чужой сервер на том же порту не трогается. Возвращает,
+  // сколько процессов остановлено
+  public async freePorts(slot: SlotProject): Promise<number> {
+    const root = await real(slot.slotRoot);
+    let stopped = 0;
+    for (const lease of slot.portLeases) {
+      for (const listener of await portListeners(this.processes, lease.port)) {
+        if (listener.cwd === null || !isInside(root, await real(listener.cwd))) continue;
+        try {
+          process.kill(listener.pid, 'SIGTERM');
+          stopped += 1;
+        } catch {
+          // Процесс уже завершился
+        }
+      }
+    }
+    return stopped;
   }
 
   // Удалить все копии проекта: git забывает их, папка удаляется. Ветки и коммиты остаются в репозиториях

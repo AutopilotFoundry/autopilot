@@ -162,6 +162,7 @@ export class ParallelLoop {
       await lane;
     } finally {
       stopWaking();
+      for (const slot of this.slots) await this.freePorts(slot);
       this.run.showSlots([]);
     }
     if (this.crash !== null) throw this.crash;
@@ -472,12 +473,21 @@ export class ParallelLoop {
   // Задача ушла со слота: сделана — встаёт в очередь слияния, заблокирована — ветка остаётся как есть
   private async release(slot: Slot, item: BacklogItemRecord | null): Promise<void> {
     slot.item = null;
+    await this.freePorts(slot);
     await this.detach(slot);
     if (item?.status === 'done' && item.merge === null) {
       await this.deps.backlog.update(item.id, { merge: 'pending' });
       await slot.context.log('info', t('journal:parallel.queued', { title: item.title }));
       this.main.publishMerges();
     }
+  }
+
+  // Серверы, которые агент слота оставил на его портах, гасятся, когда задача слота закончена и в конце запуска:
+  // иначе порт занят, и следующая задача получает другой
+  private async freePorts(slot: Slot): Promise<void> {
+    const stopped = await this.deps.pool.freePorts(slot.project);
+    if (stopped > 0)
+      await slot.context.log('info', t('journal:parallel.portsFreed', { count: stopped }));
   }
 
   private async perform(slot: Slot, job: Job): Promise<void> {
