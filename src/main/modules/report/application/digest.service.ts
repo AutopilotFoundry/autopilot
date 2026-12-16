@@ -1,5 +1,6 @@
 import type { ProjectReport } from '@shared/report';
 
+import { t } from '../../../shared/i18n';
 import type { ProjectService } from '../../project';
 
 import type { ReportService } from './report.service';
@@ -26,25 +27,36 @@ export class DigestService {
       sections.push(this.section(project.name, report));
     }
     if (sections.length === 0) return null;
-    return [`Autopilot · сводка за сутки`, '', ...sections].join('\n');
+    return [t('report:daily.title'), '', ...sections].join('\n');
   }
 
   private section(name: string, report: ProjectReport): string {
     const lines = [
       `■ ${name}`,
-      `${report.iterations} итер.: готово ${report.outcomes.committed}, откатов ${report.outcomes['rolled-back']}, план ${report.outcomes['backlog-updated']}${report.costUsd > 0 ? `, $${report.costUsd.toFixed(2)}` : ''}`,
+      t(report.costUsd > 0 ? 'report:daily.lineCost' : 'report:daily.line', {
+        count: report.iterations,
+        committed: report.outcomes.committed,
+        rolledBack: report.outcomes['rolled-back'],
+        plan: report.outcomes['backlog-updated'],
+        cost: report.costUsd.toFixed(2),
+      }),
     ];
     if (report.summary) {
       lines.push('', report.summary.text.replace(/\*\*/g, '').replace(/`/g, ''));
     } else {
       for (const task of report.doneTasks.slice(0, 6)) lines.push(`✓ ${task}`);
-      if (report.doneTasks.length > 6) lines.push(`…и ещё ${report.doneTasks.length - 6}`);
+      if (report.doneTasks.length > 6)
+        lines.push(t('report:daily.more', { count: report.doneTasks.length - 6 }));
       for (const rollback of report.rollbacks.slice(0, 3))
         lines.push(
-          `✗ №${rollback.number} ${rollback.task ?? ''}: ${rollback.reason.split('\n')[0] ?? ''}`,
+          t('report:daily.rollback', {
+            number: rollback.number,
+            task: rollback.task ?? '',
+            reason: rollback.reason.split('\n')[0] ?? '',
+          }),
         );
     }
-    lines.push(`Дальше: ${report.nextTask ?? 'бэклог пуст'}`, '');
+    lines.push(t('report:daily.next', { task: report.nextTask ?? t('report:backlogEmpty') }), '');
     return lines.join('\n');
   }
 }

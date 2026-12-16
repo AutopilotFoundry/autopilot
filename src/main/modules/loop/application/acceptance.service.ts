@@ -13,6 +13,7 @@ import type { AgentSetup, ModelProfiles, ProjectConfig } from '@shared/project-c
 import type { BacklogItemRecord } from '@shared/tasks';
 
 import type { GitClient } from '../../../platform/git/git.client';
+import { t } from '../../../shared/i18n';
 import type { BacklogService } from '../../backlog';
 import { Iteration } from '../../iteration';
 import type { IterationRepositoryPort } from '../../iteration';
@@ -104,7 +105,7 @@ export class AcceptanceService {
     const heads = await this.deps.review.captureHeads(project);
     const result = await this.pmSession(context, {
       kind: 'spec',
-      title: `Требования: ${item.title}`,
+      title: t('journal:acceptance.specTitle', { title: item.title }),
       item,
       browser: false,
       prompt: specPath =>
@@ -113,22 +114,25 @@ export class AcceptanceService {
         const spec = text === null ? null : this.deps.policy.spec(text);
         if (spec === null) {
           await this.deps.backlog.update(item.id, { specced: true });
-          await context.log(
-            'warn',
-            `Продакт-менеджер не оставил разборчивых требований: «${item.title}» идёт без них`,
-          );
-          return { outcome: 'empty', reason: 'Требований нет: задача идёт без них' };
+          await context.log('warn', t('journal:acceptance.specUnreadable', { title: item.title }));
+          return { outcome: 'empty', reason: t('journal:acceptance.specUnreadableReason') };
         }
         if (spec.decision === 'reject') {
           await this.deps.backlog.finish(
             item.id,
             'blocked',
-            `отклонено продакт-менеджером: ${spec.reason}`,
+            t('journal:acceptance.rejectedNote', { reason: spec.reason }),
             null,
             context.now(),
           );
-          await context.log('warn', `Продакт-менеджер отклонил «${item.title}»: ${spec.reason}`);
-          return { outcome: 'backlog-updated', reason: `Отклонено: ${spec.reason}` };
+          await context.log(
+            'warn',
+            t('journal:acceptance.rejected', { title: item.title, reason: spec.reason }),
+          );
+          return {
+            outcome: 'backlog-updated',
+            reason: t('journal:acceptance.rejectedReason', { reason: spec.reason }),
+          };
         }
         const requirements = this.deps.policy.requirements(spec);
         await this.deps.backlog.update(item.id, {
@@ -158,11 +162,20 @@ export class AcceptanceService {
         );
         await context.log(
           'info',
-          `Требования к «${item.title}»: ${requirements.length}${spec.subtasks.length > 0 ? `, подзадач добавлено ${spec.subtasks.length}` : ''}`,
+          spec.subtasks.length > 0
+            ? t('journal:acceptance.specDoneSubtasks', {
+                title: item.title,
+                count: requirements.length,
+                subtasks: spec.subtasks.length,
+              })
+            : t('journal:acceptance.specDone', { title: item.title, count: requirements.length }),
         );
         return {
           outcome: 'committed',
-          reason: `Требований ${requirements.length}: ${spec.goal}`,
+          reason: t('journal:acceptance.specReason', {
+            count: requirements.length,
+            goal: spec.goal,
+          }),
         };
       },
     });
@@ -176,7 +189,7 @@ export class AcceptanceService {
     let created = 0;
     const result = await this.pmSession(context, {
       kind: 'plan',
-      title: 'Планирование задач',
+      title: t('journal:acceptance.planTitle'),
       item: null,
       browser: false,
       tasks: { kind: 'plan', origin: 'pm' },
@@ -195,12 +208,15 @@ export class AcceptanceService {
         await context.log(
           created > 0 ? 'info' : 'warn',
           created > 0
-            ? `Продакт-менеджер завёл задач: ${created}`
-            : 'Продакт-менеджер не завёл задач',
+            ? t('journal:acceptance.planCreated', { count: created })
+            : t('journal:acceptance.planNone'),
         );
         return created > 0
-          ? { outcome: 'backlog-updated', reason: `Задач заведено: ${created}` }
-          : { outcome: 'empty', reason: 'Продакт-менеджер не завёл задач' };
+          ? {
+              outcome: 'backlog-updated',
+              reason: t('journal:acceptance.planReason', { count: created }),
+            }
+          : { outcome: 'empty', reason: t('journal:acceptance.planNone') };
       },
     });
     return { costUsd: result.costUsd, created };
@@ -243,7 +259,7 @@ export class AcceptanceService {
     const digest = await this.digest(reviewed, heads, repeat);
     const verdict = await this.pmSession(context, {
       kind: 'acceptance',
-      title: `Приёмка: ${reviewed.title}`,
+      title: t('journal:acceptance.verdictTitle', { title: reviewed.title }),
       item: reviewed,
       browser: live.browser,
       prompt: verdictPath =>
@@ -260,7 +276,7 @@ export class AcceptanceService {
         const parsed = text === null ? null : this.deps.policy.verdict(text);
         if (parsed === null) {
           decision.step = this.deps.policy.afterSilence(reviewed, acceptance);
-          return { outcome: 'empty', reason: 'Продакт-менеджер не оставил разборчивого решения' };
+          return { outcome: 'empty', reason: t('journal:acceptance.verdictSilent') };
         }
         decision.step = this.deps.policy.afterVerdict(parsed, reviewed, acceptance);
         return this.stepOutcome(decision.step, parsed.checked || reviewed.title);
@@ -320,7 +336,7 @@ export class AcceptanceService {
     );
     const settings = techReviewSettings(project.config);
     if (this.deps.review.isEmpty(ranges)) {
-      await context.log('info', `Техревью «${item.title}»: новых коммитов нет, пропущено`);
+      await context.log('info', t('journal:acceptance.techSkipped', { title: item.title }));
       return { costUsd: 0, item, step: { kind: 'pass' }, unresolved: [] };
     }
     const decision: Decision = { step: null, unresolved: [] };
@@ -329,7 +345,7 @@ export class AcceptanceService {
       {
         heads,
         ranges,
-        title: `Техревью: ${item.title}`,
+        title: t('journal:acceptance.techTitle', { title: item.title }),
         focus: this.deps.policy.reviewFocus(item),
         models: techReviewModels(project.config),
         settings,
@@ -346,8 +362,8 @@ export class AcceptanceService {
           outcome: 'committed',
           reason:
             relevant.length > 0
-              ? `Круги техревью исчерпаны, ${relevant.length} замечаний решит продакт-менеджер`
-              : 'Техревью чистое',
+              ? t('journal:acceptance.techExhausted', { count: relevant.length })
+              : t('journal:acceptance.techClean'),
         };
       },
     );
@@ -355,7 +371,7 @@ export class AcceptanceService {
       if (context.run.stopRequested)
         return { costUsd: result.costUsd, item: null, step: { kind: 'pass' }, unresolved: [] };
       // Ревьюер не ответил, но цикл идёт: решение остаётся за продакт-менеджером, без него — задача принята
-      await context.log('warn', `Техревью «${item.title}» без отчёта: дальше без него`);
+      await context.log('warn', t('journal:acceptance.techNoReport', { title: item.title }));
       return { costUsd: result.costUsd, item, step: { kind: 'pass' }, unresolved: [] };
     }
     const reviewed = {
@@ -392,33 +408,49 @@ export class AcceptanceService {
         pmReturns: item.pmReturns + (from === 'pm' ? 1 : 0),
         lastReturned: step.gaps.map(gap => gap.title),
       });
-      const who = from === 'review' ? 'техревью' : 'продакт-менеджер';
+      const who =
+        from === 'review' ? t('journal:acceptance.whoReview') : t('journal:acceptance.whoPm');
       await context.log(
         'warn',
         step.gaps.length > 0
-          ? `Приёмка «${item.title}»: ${who} вернул ${step.gaps.length} подзадач`
-          : `Приёмка «${item.title}»: ${who} не дал решения, круг засчитан, приёмка повторится`,
+          ? t('journal:acceptance.returned', { title: item.title, who, count: step.gaps.length })
+          : t('journal:acceptance.silent', { title: item.title, who }),
       );
       return;
     }
     if (step.kind === 'block') {
       await this.deps.backlog.finish(item.id, 'blocked', step.reason, null, context.now());
-      await context.log('warn', `Приёмка «${item.title}» передана человеку: ${step.reason}`);
+      await context.log(
+        'warn',
+        t('journal:acceptance.blocked', { title: item.title, reason: step.reason }),
+      );
       return;
     }
-    await this.deps.backlog.finish(item.id, 'done', 'принято', null, context.now());
-    await context.log('info', `Приёмка: «${item.title}» принята`);
+    await this.deps.backlog.finish(
+      item.id,
+      'done',
+      t('journal:acceptance.acceptedNote'),
+      null,
+      context.now(),
+    );
+    await context.log('info', t('journal:acceptance.accepted', { title: item.title }));
   }
 
   private stepOutcome(step: GateStep, accepted: string): Settled {
     if (step.kind === 'return')
       return {
         outcome: 'backlog-updated',
-        reason: `Возвращено на доработку: подзадач ${step.gaps.length}`,
+        reason: t('journal:acceptance.returnedReason', { count: step.gaps.length }),
       };
     if (step.kind === 'block')
-      return { outcome: 'backlog-updated', reason: `Передано человеку: ${step.reason}` };
-    return { outcome: 'committed', reason: `Принято: ${accepted}` };
+      return {
+        outcome: 'backlog-updated',
+        reason: t('journal:acceptance.blockedReason', { reason: step.reason }),
+      };
+    return {
+      outcome: 'committed',
+      reason: t('journal:acceptance.acceptedReason', { title: accepted }),
+    };
   }
 
   // Сессия продакт-менеджера: итерация своего вида, его очередь агентов, ответ JSON-файлом в logs. Код он не меняет:
@@ -443,7 +475,7 @@ export class AcceptanceService {
     const number = (await this.deps.iterations.maxNumber(project.id)) + 1;
     const chain = this.pmChain(project.config);
     const pm = chain[0];
-    if (!pm) throw new Error('В очереди нет агентов для продакт-менеджера');
+    if (!pm) throw new Error(t('journal:acceptance.noPm'));
     const { model, effort } = pm.models.plan;
     const [decisions, analysis] = await Promise.all(
       (['decisions', 'analysis'] as const).map(key => this.deps.files.length(project, key)),
@@ -465,13 +497,19 @@ export class AcceptanceService {
       },
       { decisions, analysis },
     );
-    context.run.beginIteration(number, request.title);
+    context.run.beginIteration(number, request.title, request.kind);
     context.beginIterationScope();
     await context.saveIteration(iteration);
     context.publishStatus();
     await context.log(
       'info',
-      `Итерация ${number}: ${request.title} · продакт-менеджер ${pm.provider}, ${model}, ${effort}${request.browser ? ', браузер' : ''}`,
+      t(request.browser ? 'journal:acceptance.startBrowser' : 'journal:acceptance.start', {
+        number,
+        title: request.title,
+        provider: pm.provider,
+        model,
+        effort,
+      }),
     );
     const answerPath = join(
       project.logsDir,
@@ -500,7 +538,7 @@ export class AcceptanceService {
       });
       if (outcome === 'stopped') {
         iteration.finish('interrupted', context.now(), {
-          reason: 'Цикл остановлен на лимите подписки во время работы продакт-менеджера',
+          reason: t('journal:acceptance.limitStopped'),
         });
         await context.saveIteration(iteration);
         return { costUsd: iteration.costUsd, settled: false };

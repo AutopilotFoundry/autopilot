@@ -1,6 +1,10 @@
 import { BrowserWindow, session, shell } from 'electron';
 import { join } from 'node:path';
 
+import { LOCALE_ARGUMENT } from '@shared/ipc';
+
+import { currentLocale } from '../../shared/i18n';
+
 const DEV_URL = process.env.ELECTRON_RENDERER_URL;
 
 // Окно — недоверенный слой: песочница, без Node, без навигации и без запросов разрешений.
@@ -26,6 +30,7 @@ export function createMainWindow(iconPath: string): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       webSecurity: true,
+      additionalArguments: [`${LOCALE_ARGUMENT}${currentLocale()}`],
     },
   });
   window.once('ready-to-show', () => window.show());

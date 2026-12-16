@@ -1,6 +1,8 @@
 import { parseBacklog } from '@shared/backlog';
 import type { BacklogItemRecord, TaskDraft } from '@shared/tasks';
 
+import { t } from '../../../shared/i18n';
+
 // Markdown там, где задачи пишет человек или модель текстом (мастер проекта, обсуждение, перенос старых файлов),
 // и где бэклог показывается модели коротким текстом. Хранится бэклог в базе
 export class BacklogMarkdownPolicy {
@@ -21,13 +23,15 @@ export class BacklogMarkdownPolicy {
 
   // Открытые задачи коротко: название, метки и ход подзадач, без тел. limit — сколько задач показать
   public outline(items: BacklogItemRecord[], limit: number): string {
-    if (items.length === 0) return '(бэклог пуст)';
+    if (items.length === 0) return t('journal:backlogOutline.empty');
     const lines = items.slice(0, limit).map(item => {
       const done = item.subtasks.filter(subtask => subtask.status === 'done').length;
       const progress = item.subtasks.length > 0 ? ` (${done}/${item.subtasks.length})` : '';
       return `- ${item.tags.map(tag => `[${tag}] `).join('')}${item.title}${progress}`;
     });
     const rest = items.length - limit;
-    return rest > 0 ? `${lines.join('\n')}\n… и ещё ${rest}` : lines.join('\n');
+    return rest > 0
+      ? `${lines.join('\n')}${t('journal:backlogOutline.more', { count: rest })}`
+      : lines.join('\n');
   }
 }

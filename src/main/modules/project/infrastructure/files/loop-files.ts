@@ -7,6 +7,7 @@ import { agentNoteSchema, ATTACHMENT_FILE, ATTACHMENTS_DIR, LOOP_FILE_KEYS } fro
 import type { AgentEvent, AgentNote, LoopFileKey, LoopLogLine } from '@shared/loop';
 
 import { isMissingFile, writeFileAtomic } from '../../../../platform/files/atomic-write';
+import { t } from '../../../../shared/i18n';
 import type {
   LoopFileContent,
   LoopFilesPort,
@@ -83,14 +84,15 @@ export class LoopFiles implements LoopFilesPort {
         .replace(/^[._]+/, '')
         .slice(-120) || 'file';
     const file = `${randomBytes(4).toString('hex')}-${safe}`;
-    if (!ATTACHMENT_FILE.test(file)) throw new Error(`Недопустимое имя вложения: ${name}`);
+    if (!ATTACHMENT_FILE.test(file)) throw new Error(t('journal:files.badAttachment', { name }));
     await mkdir(join(project.loopDir, ATTACHMENTS_DIR), { recursive: true });
     await writeFile(this.attachmentPath(project, file), data, { flag: 'wx' });
     return file;
   }
 
   public async readAttachment(project: Project, file: string): Promise<Buffer> {
-    if (!ATTACHMENT_FILE.test(file)) throw new Error(`Недопустимое имя вложения: ${file}`);
+    if (!ATTACHMENT_FILE.test(file))
+      throw new Error(t('journal:files.badAttachment', { name: file }));
     return readFile(this.attachmentPath(project, file));
   }
 
@@ -180,7 +182,7 @@ export class LoopFiles implements LoopFilesPort {
           seq: 0,
           at: '',
           kind: 'loop',
-          text: `Починка ${index}`,
+          text: t('journal:files.fixRound', { index }),
           tool: null,
           isError: false,
         });

@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+import { t } from './i18n/instance';
+import { v } from './i18n/validation';
+
 // Конфигурация проекта лежит в <корень>/.autopilot/config.json; папку цикла приложение скрывает от git проекта
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -42,7 +45,7 @@ export const repoConfigSchema = z.object({
     .string()
     .trim()
     .min(1)
-    .regex(/^[\w.-]+$/, 'Только буквы, цифры, точка, дефис и подчёркивание'),
+    .regex(/^[\w.-]+$/, v('fileName')),
   // Путь относительно корня проекта; "." — сам корень
   path: z.string().trim().min(1),
   // Библиотеки проверяются первыми и пересобираются после отката: потребители видят их сборку
@@ -66,9 +69,9 @@ export const subagentSchema = z.object({
   name: z
     .string()
     .trim()
-    .regex(/^[a-z][a-z0-9-]{1,40}$/, 'Имя субагента — латиница в нижнем регистре, цифры и дефис'),
-  description: z.string().trim().min(1, 'Опиши, когда звать субагента').max(500),
-  prompt: z.string().trim().min(1, 'У субагента должна быть инструкция'),
+    .regex(/^[a-z][a-z0-9-]{1,40}$/, v('subagentName')),
+  description: z.string().trim().min(1, v('subagentDescription')).max(500),
+  prompt: z.string().trim().min(1, v('subagentPrompt')),
   // Инструменты субагента (Read, Grep, Bash…); пусто — все инструменты агента
   tools: z.array(z.string().trim().min(1)).default([]),
   models: z
@@ -118,25 +121,14 @@ export type TagRule = z.infer<typeof tagRuleSchema>;
 // Виды задач, которые агент заводит сам. Фокус проекта ограничивает их: выключенный вид агент не заводит
 export const TASK_FOCUS_KINDS = ['features', 'polish', 'hardening', 'performance'] as const;
 export type TaskFocusKind = (typeof TASK_FOCUS_KINDS)[number];
-export const TASK_FOCUS_LABELS: Record<TaskFocusKind, { label: string; prompt: string }> = {
-  features: {
-    label: 'Новые возможности',
-    prompt: 'новые возможности и механики, которых в проекте ещё нет',
-  },
-  polish: {
-    label: 'Доработка существующего',
-    prompt:
-      'доработка и расширение уже существующих возможностей: недостающие детали, правила, крайние случаи',
-  },
-  hardening: {
-    label: 'Надёжность и безопасность',
-    prompt: 'укрепление: баги, гонки, дыры безопасности, устойчивость к сбоям',
-  },
-  performance: {
-    label: 'Производительность',
-    prompt: 'производительность: замеры, нагрузка, профилирование, оптимизация',
-  },
-};
+export function focusLabel(kind: TaskFocusKind): string {
+  return t(`config:focus.${kind}.label`);
+}
+
+// Вид задач словами для промпта агента
+export function focusPrompt(kind: TaskFocusKind): string {
+  return t(`config:focus.${kind}.prompt`);
+}
 
 // Как цикл ведёт работу. delivery: iterative — задача за задачей как есть; complete — возможность доводится
 // до конца во всех слоях из layers, прежде чем браться за следующую
@@ -144,36 +136,33 @@ export const DELIVERY_MODES = ['iterative', 'complete'] as const;
 export type DeliveryMode = (typeof DELIVERY_MODES)[number];
 export const CONTENT_SCOPES = ['none', 'sample', 'full'] as const;
 export type ContentScope = (typeof CONTENT_SCOPES)[number];
-export const CONTENT_SCOPE_LABELS: Record<ContentScope, { label: string; prompt: string }> = {
-  none: {
-    label: 'Не нужно',
-    prompt: 'наполнение не нужно: достаточно механики и пустых состояний интерфейса',
-  },
-  sample: {
-    label: 'Для проверки',
-    prompt:
-      'немного примеров данных и контента, чтобы возможность было видно и можно было проверить руками',
-  },
-  full: {
-    label: 'Как для релиза',
-    prompt:
-      'полное наполнение в разумных пределах: весь контент, данные и тексты, без которых возможность не готова к пользователям',
-  },
-};
-export const DEFAULT_DELIVERY_LAYERS = [
-  'Логика и данные на сервере',
-  'Контракты и API между частями',
-  'Интерфейс: окна, кнопки, пустые состояния, загрузка и ошибки',
-  'Наполнение данными',
-  'Проверка работы целиком (интерфейс — в браузере)',
-];
-export const DEFAULT_ACCEPTANCE_ASPECTS = [
-  'Интерфейс: всё доступно и протыкивается, понятно без подсказок, в едином стиле с остальным',
-  'Состояния интерфейса: пусто, загрузка, ошибка, нет прав',
-  'Логика: корректность, крайние случаи, ошибки ввода',
-  'Надёжность и безопасность: права, гонки, повторные действия, сохранение состояния',
-  'Производительность: без лишних запросов и тормозов на типичных объёмах',
-];
+export function contentScopeLabel(scope: ContentScope): string {
+  return t(`config:content.${scope}.label`);
+}
+
+export function contentScopePrompt(scope: ContentScope): string {
+  return t(`config:content.${scope}.prompt`);
+}
+// Значения по умолчанию с текстом создаются на языке интерфейса в момент вызова: они становятся данными
+// проекта, поэтому новый проект получает их на том языке, на котором его заводят
+export function defaultDeliveryLayers(): string[] {
+  return [
+    t('config:defaults.layers.server'),
+    t('config:defaults.layers.contracts'),
+    t('config:defaults.layers.ui'),
+    t('config:defaults.layers.content'),
+    t('config:defaults.layers.check'),
+  ];
+}
+export function defaultAcceptanceAspects(): string[] {
+  return [
+    t('config:defaults.aspects.ui'),
+    t('config:defaults.aspects.states'),
+    t('config:defaults.aspects.logic'),
+    t('config:defaults.aspects.reliability'),
+    t('config:defaults.aspects.performance'),
+  ];
+}
 // Порог находок ревью: critical — только критичное, minor — всё. Общий для ревью кода и техревью задачи
 export const REVIEW_SEVERITIES = ['critical', 'major', 'minor'] as const;
 export type ReviewSeverity = (typeof REVIEW_SEVERITIES)[number];
@@ -202,20 +191,22 @@ const pmObject = z.object({
   scope: z.enum(PM_SCOPES).default('task'),
   check: z.enum(PM_CHECKS).default('auto'),
   strictness: z.enum(PM_STRICTNESS).default('complete'),
-  aspects: z.array(z.string().trim().min(1).max(200)).max(12).default(DEFAULT_ACCEPTANCE_ASPECTS),
+  aspects: z.array(z.string().trim().min(1).max(200)).max(12).default(defaultAcceptanceAspects),
   criteria: z.string().max(4000).default(''),
 });
 export type AcceptancePmSettings = z.infer<typeof pmObject>;
-export const DEFAULT_ACCEPTANCE_PM: AcceptancePmSettings = {
-  enabled: true,
-  models: [],
-  maxReturns: 2,
-  scope: 'task',
-  check: 'auto',
-  strictness: 'complete',
-  aspects: DEFAULT_ACCEPTANCE_ASPECTS,
-  criteria: '',
-};
+export function defaultAcceptancePm(): AcceptancePmSettings {
+  return {
+    enabled: true,
+    models: [],
+    maxReturns: 2,
+    scope: 'task',
+    check: 'auto',
+    strictness: 'complete',
+    aspects: defaultAcceptanceAspects(),
+    criteria: '',
+  };
+}
 
 // Что техревьюер смотрит в повторном круге. round — только коммиты после прошлого круга; task — весь код задачи
 // каждый раз: дороже, но видит, как исправления легли на остальное
@@ -248,14 +239,13 @@ export const DEFAULT_ACCEPTANCE_TECH_REVIEW: AcceptanceTechReviewSettings = {
 // если включён хотя бы один. Прежний вид держал общий переключатель и аспекты с критериями на уровне приёмки:
 // выключенная приёмка читается как оба выключенных, аспекты и критерии переходят продакт-менеджеру
 const acceptanceObject = z.object({
-  pm: pmObject.default(DEFAULT_ACCEPTANCE_PM),
+  pm: pmObject.default(defaultAcceptancePm),
   techReview: techReviewObject.default(DEFAULT_ACCEPTANCE_TECH_REVIEW),
 });
 export type AcceptanceSettings = z.infer<typeof acceptanceObject>;
-export const DEFAULT_ACCEPTANCE: AcceptanceSettings = {
-  pm: DEFAULT_ACCEPTANCE_PM,
-  techReview: DEFAULT_ACCEPTANCE_TECH_REVIEW,
-};
+export function defaultAcceptance(): AcceptanceSettings {
+  return { pm: defaultAcceptancePm(), techReview: DEFAULT_ACCEPTANCE_TECH_REVIEW };
+}
 const legacyAcceptanceSchema = z.object({
   enabled: z.boolean(),
   aspects: z.array(z.string()).optional(),
@@ -270,7 +260,7 @@ export const acceptanceSchema = z
     const { enabled, aspects, criteria, pm, techReview } = legacy.data;
     return {
       pm: {
-        ...DEFAULT_ACCEPTANCE_PM,
+        ...defaultAcceptancePm(),
         ...pm,
         ...(aspects ? { aspects } : {}),
         ...(criteria !== undefined ? { criteria } : {}),
@@ -283,7 +273,7 @@ export const acceptanceSchema = z
       },
     };
   }, acceptanceObject)
-  .default(() => ({ ...DEFAULT_ACCEPTANCE }));
+  .default(defaultAcceptance);
 
 // Кто ставит новые задачи. agent — агент сам дописывает задачи и планирует на пустом бэклоге; pm — продакт-менеджер
 // планирует на пустом бэклоге, а агент только делит свою задачу; human — задачи ставит только человек, на пустом
@@ -291,13 +281,15 @@ export const acceptanceSchema = z
 export const NEW_TASK_SOURCES = ['agent', 'pm', 'human'] as const;
 export type NewTaskSource = (typeof NEW_TASK_SOURCES)[number];
 
-const DEFAULT_WORKFLOW_VALUE = {
-  delivery: 'iterative' as const,
-  layers: DEFAULT_DELIVERY_LAYERS,
-  content: 'sample' as const,
-  newTasks: 'agent' as const,
-  acceptance: DEFAULT_ACCEPTANCE,
-};
+function defaultWorkflowValue() {
+  return {
+    delivery: 'iterative' as const,
+    layers: defaultDeliveryLayers(),
+    content: 'sample' as const,
+    newTasks: 'agent' as const,
+    acceptance: defaultAcceptance(),
+  };
+}
 export const workflowSchema = z
   .object({
     delivery: z.enum(DELIVERY_MODES),
@@ -306,9 +298,11 @@ export const workflowSchema = z
     newTasks: z.enum(NEW_TASK_SOURCES),
     acceptance: acceptanceSchema,
   })
-  .default(() => ({ ...DEFAULT_WORKFLOW_VALUE }));
+  .default(defaultWorkflowValue);
 export type WorkflowSettings = z.infer<typeof workflowSchema>;
-export const DEFAULT_WORKFLOW: WorkflowSettings = DEFAULT_WORKFLOW_VALUE;
+export function defaultWorkflow(): WorkflowSettings {
+  return defaultWorkflowValue();
+}
 
 // Приёмка идёт, только если возможности доводятся до конца и есть кому принимать
 export function acceptanceActive(workflow: WorkflowSettings): boolean {
@@ -365,8 +359,9 @@ export const TASK_BRANCH_BASES = ['stack', 'start'] as const;
 export type TaskBranchBase = (typeof TASK_BRANCH_BASES)[number];
 export const TASK_BRANCH_PATTERN = '{type}/{slug}';
 // Пожелания к коммитам нового проекта: Conventional Commits. Человек правит их под свой проект или стирает
-export const DEFAULT_COMMIT_RULES = `Conventional Commits: type(scope): описание; type — feat, fix, refactor, perf, docs, test или chore, scope — затронутая часть проекта.
-Маленькие самостоятельные коммиты, по одному логическому изменению, описание коротко и по делу.`;
+export function defaultCommitRules(): string {
+  return t('config:defaults.commitRules');
+}
 
 const gitSettingsObject = z.object({
   // Шаблон ветки задачи: {type} — вид изменения (feat, fix, refactor…), {slug} — короткое имя задачи латиницей
@@ -374,17 +369,19 @@ const gitSettingsObject = z.object({
     .string()
     .trim()
     .regex(/^[\w./{}-]+$/)
-    .refine(pattern => pattern.includes('{slug}'), 'В шаблоне нужен {slug}'),
+    .refine(pattern => pattern.includes('{slug}'), v('branchSlug')),
   // stack — ветка задачи от ветки прошлой задачи (видит её код); start — от ветки, где начался запуск
   taskBranchBase: z.enum(TASK_BRANCH_BASES),
   // Пожелания человека к коммитам и веткам своими словами, попадают в промпт каждой сессии, которая коммитит
   commitRules: z.string().max(4000),
 });
-const DEFAULT_GIT_VALUE = {
-  taskBranchPattern: TASK_BRANCH_PATTERN,
-  taskBranchBase: 'stack' as const,
-  commitRules: DEFAULT_COMMIT_RULES,
-};
+function defaultGit() {
+  return {
+    taskBranchPattern: TASK_BRANCH_PATTERN,
+    taskBranchBase: 'stack' as const,
+    commitRules: defaultCommitRules(),
+  };
+}
 // Прежний переключатель Conventional Commits становится текстом пожеланий: включённый без своих пожеланий — правила
 // по умолчанию, выключенный — только свои пожелания
 export const gitSettingsSchema = z
@@ -396,10 +393,10 @@ export const gitSettingsSchema = z
       'commitRules' in rest && typeof rest.commitRules === 'string' ? rest.commitRules : '';
     return {
       ...rest,
-      commitRules: conventionalCommits === false || rules.trim() ? rules : DEFAULT_COMMIT_RULES,
+      commitRules: conventionalCommits === false || rules.trim() ? rules : defaultCommitRules(),
     };
   }, gitSettingsObject)
-  .default(() => ({ ...DEFAULT_GIT_VALUE }));
+  .default(defaultGit);
 export type GitSettings = z.infer<typeof gitSettingsSchema>;
 
 export const LIMIT_RETURN_MODES = ['probe', 'stay'] as const;
@@ -486,7 +483,7 @@ const loopSettingsObject = z.object({
         .string()
         .trim()
         .min(1)
-        .refine(pattern => isValidPattern(pattern), 'Неверное регулярное выражение'),
+        .refine(pattern => isValidPattern(pattern), v('regex')),
     )
     .default([]),
 });
@@ -528,7 +525,7 @@ export const customLimitFields = {
     .string()
     .trim()
     .max(400)
-    .refine(pattern => isValidPattern(pattern), 'Неверное регулярное выражение')
+    .refine(pattern => isValidPattern(pattern), v('regex'))
     .default(''),
   limitExitCodes: z.array(z.number().int().min(1).max(255)).max(10).default([]),
 };
@@ -640,7 +637,7 @@ const docsPathSchema = z
   .string()
   .trim()
   .min(1)
-  .regex(/^[\w./*-]+$/, 'Путь к документу — латиница, цифры, точки, дефисы, слэши и *');
+  .regex(/^[\w./*-]+$/, v('docPath'));
 export const DOCS_SCOPES = ['auto', 'listed'] as const;
 const docsObject = z.object({
   // auto — агент сам находит документацию проекта, файлы списка обязательны; listed — только файлы списка
@@ -688,10 +685,7 @@ export const protectedPathSchema = z.object({
     .trim()
     .min(1)
     .max(200)
-    .refine(
-      value => !value.split('/').includes('..') && !value.startsWith('/'),
-      'Путь от корня репозитория, без .. и /',
-    ),
+    .refine(value => !value.split('/').includes('..') && !value.startsWith('/'), v('repoPath')),
   access: z.enum(PROTECTED_ACCESS),
 });
 export type ProtectedPath = z.infer<typeof protectedPathSchema>;
@@ -824,7 +818,7 @@ export const projectConfigSchema = z.object({
     .min(1)
     .default([...TASK_FOCUS_KINDS]),
   variables: z
-    .record(z.string().regex(/^[a-zA-Z][\w]*$/, 'Имя: латиница, цифры и подчёркивание'), z.string())
+    .record(z.string().regex(/^[a-zA-Z][\w]*$/, v('variableName')), z.string())
     .default({}),
   loop: loopSettingsSchema,
   agent: z.preprocess(
@@ -853,41 +847,43 @@ export const projectConfigSchema = z.object({
 });
 export type ProjectConfig = z.infer<typeof projectConfigSchema>;
 
-export const DEFAULT_LOOP_SETTINGS: LoopSettings = {
-  iterationTimeoutMin: 90,
-  maxConsecutiveFails: 6,
-  fixAttempts: 2,
-  idlePauseMin: 15,
-  failPauseSec: 60,
-  limitProbeMin: 30,
-  branchPrefix: BRANCH_PREFIX,
-  branchMode: 'run',
-  preventSleep: true,
-  autoCompactTokens: 200_000,
-  maxIterationsPerRun: 0,
-  maxCostPerRunUsd: 0,
-  stopOnLimit: false,
-  limitReturn: 'probe',
-  maxSessionCostUsd: 0,
-  maxTaskRollbacks: 2,
-  schedule: { enabled: false, from: '23:00', to: '08:00', days: [0, 1, 2, 3, 4, 5, 6] },
-  pauseOnBattery: false,
-  costAlertFactor: 3,
-  durationAlertFactor: 3,
-  backlogReview: {
-    enabled: false,
-    action: 'block',
-    checkFocus: true,
-    checkBlocked: true,
-    rules: '',
-  },
-  pushBranch: false,
-  agentPush: false,
-  agentMerge: false,
-  git: DEFAULT_GIT_VALUE,
-  silenceAlertMin: 15,
-  bannedCommands: [],
-};
+export function defaultLoopSettings(): LoopSettings {
+  return {
+    iterationTimeoutMin: 90,
+    maxConsecutiveFails: 6,
+    fixAttempts: 2,
+    idlePauseMin: 15,
+    failPauseSec: 60,
+    limitProbeMin: 30,
+    branchPrefix: BRANCH_PREFIX,
+    branchMode: 'run',
+    preventSleep: true,
+    autoCompactTokens: 200_000,
+    maxIterationsPerRun: 0,
+    maxCostPerRunUsd: 0,
+    stopOnLimit: false,
+    limitReturn: 'probe',
+    maxSessionCostUsd: 0,
+    maxTaskRollbacks: 2,
+    schedule: { enabled: false, from: '23:00', to: '08:00', days: [0, 1, 2, 3, 4, 5, 6] },
+    pauseOnBattery: false,
+    costAlertFactor: 3,
+    durationAlertFactor: 3,
+    backlogReview: {
+      enabled: false,
+      action: 'block',
+      checkFocus: true,
+      checkBlocked: true,
+      rules: '',
+    },
+    pushBranch: false,
+    agentPush: false,
+    agentMerge: false,
+    git: defaultGit(),
+    silenceAlertMin: 15,
+    bannedCommands: [],
+  };
+}
 
 export const DEFAULT_MODELS: ProjectConfig['models'] = {
   task: { model: 'opus', effort: 'low' },

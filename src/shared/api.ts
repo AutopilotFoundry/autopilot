@@ -6,6 +6,7 @@ import type {
   AssistTarget,
 } from './assist';
 import type { ChatArchiveEntry, ChatState } from './chat';
+import type { LanguageSetting, Locale } from './i18n';
 import type {
   AgentEvent,
   AgentNote,
@@ -139,6 +140,9 @@ export interface AppSettings {
   keepRunningInTray: boolean;
   // autopilot — фирменная тёмная тема с огненным акцентом знака
   theme: ThemeId;
+  // Выбор языка и язык, который из него вышел (system раскрывается по языкам системы)
+  language: LanguageSetting;
+  locale: Locale;
   digest: DigestSettings;
   // Задан ли токен Telegram бота; сам токен в окно не отдаётся
   telegramTokenSet: boolean;
@@ -454,6 +458,8 @@ export type AppPlatform = 'darwin' | 'win32' | 'linux';
 export interface RendererBridge {
   // Платформа нужна окну для раскладки (кнопки окна macOS) и модификатора горячих клавиш
   platform: AppPlatform;
+  // Язык интерфейса на момент открытия окна; дальше он приходит событием locale
+  locale: Locale;
   invoke<C extends ApiChannel>(channel: C, input: ApiInput<C>): Promise<ApiResult<ApiOutput<C>>>;
   subscribe(listener: (event: LoopEvent) => void): () => void;
 }

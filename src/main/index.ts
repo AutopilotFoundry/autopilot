@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import 'reflect-metadata';
 
 import type { AppSettings, EnvironmentInfo } from '@shared/api';
+import type { Locale } from '@shared/i18n';
 import { API_INVOKE_CHANNEL, LOOP_EVENT_CHANNEL } from '@shared/ipc';
 import { themeScheme } from '@shared/themes';
 
@@ -31,6 +32,7 @@ import { ProjectSummaryQuery } from './presentation/ipc/project-summary.query';
 import { TelegramBot } from './presentation/telegram/telegram-bot';
 import { TelegramCommands } from './presentation/telegram/telegram-commands';
 import { TelegramEvents } from './presentation/telegram/telegram-events';
+import { currentLocale, setLocale, t } from './shared/i18n';
 
 app.setName('Autopilot');
 
@@ -58,6 +60,7 @@ function showWindow(projectId: string | null): void {
 async function bootstrap(): Promise<void> {
   denyPermissions();
   const autopilot = await createApp(showWindow);
+  void setLocale(autopilot.settings.get().locale);
   nativeTheme.themeSource = nativeThemeOf(autopilot.settings.get().theme);
   const mini = new MiniWindow(join(__dirname, '../preload/index.js'));
   const toggleMini = (): void => mini.toggle(autopilot.settings.get().miniWindow.alwaysOnTop);
@@ -103,7 +106,7 @@ async function bootstrap(): Promise<void> {
       toggleMini,
       sendDigestNow: () => digest.sendNow(),
       telegramLink: async () => {
-        if (!telegramBot) throw new Error('Бот ещё не запущен');
+        if (!telegramBot) throw new Error(t('errors:botNotStarted'));
         return telegramBot.createLink();
       },
       // Папка данных приложения: база, сокет CLI; открывается только она, путь не приходит из окна
@@ -117,12 +120,18 @@ async function bootstrap(): Promise<void> {
   // Вызовы API принимаются только от страницы самого приложения
   ipcMain.handle(API_INVOKE_CHANNEL, (event, channel: unknown, input: unknown) => {
     if (!event.senderFrame || !isAppUrl(event.senderFrame.url)) {
-      return { ok: false, error: { code: 'forbidden', message: 'Вызов не из окна приложения' } };
+      return { ok: false, error: { code: 'forbidden', message: t('errors:forbiddenCall') } };
     }
     return router.handle(typeof channel === 'string' ? channel : '', input);
   });
 
   const quit = createQuit(autopilot);
+  // Меню приложения — привычка macOS; на Windows и Linux окно обходится без строки меню.
+  // Пересобирается при смене языка
+  const setApplicationMenu = (): void =>
+    Menu.setApplicationMenu(
+      process.platform === 'darwin' || !app.isPackaged ? applicationMenu(quit) : null,
+    );
   const tray = new LoopTray(resourcesDir(), {
     open: showWindow,
     softStop: projectId => autopilot.loop.supervisor.stop(projectId, 'soft'),
@@ -136,6 +145,13 @@ async function bootstrap(): Promise<void> {
       if (!target.isDestroyed()) target.webContents.send(LOOP_EVENT_CHANNEL, event);
     }
     if (event.type === 'status') refreshTray();
+    if (event.type === 'locale') {
+      refreshTray();
+      setApplicationMenu();
+      void telegramBot
+        ?.refreshLocale()
+        .catch((error: unknown) => console.warn('[telegram]', error));
+    }
   });
 
   telegramBot = new TelegramBot(
@@ -155,10 +171,7 @@ async function bootstrap(): Promise<void> {
 
   const socket = new ControlSocket(controlSocketPath(app.getPath('userData')), router);
   socket.listen();
-  // Меню приложения — привычка macOS; на Windows и Linux окно обходится без строки меню
-  Menu.setApplicationMenu(
-    process.platform === 'darwin' || !app.isPackaged ? applicationMenu(quit) : null,
-  );
+  setApplicationMenu();
   if (!app.isPackaged)
     app.dock?.setIcon(nativeImage.createFromPath(join(resourcesDir(), 'icon.png')));
 
@@ -197,12 +210,11 @@ function createQuit(autopilot: AutopilotApp): () => Promise<void> {
     if (autopilot.loop.supervisor.activeCount() > 0) {
       const choice = await dialog.showMessageBox({
         type: 'warning',
-        buttons: ['Остановить и выйти', 'Отмена'],
+        buttons: [t('desktop:quit.stop'), t('desktop:quit.cancel')],
         defaultId: 1,
         cancelId: 1,
-        message: 'Циклы ещё работают',
-        detail:
-          'Выход немедленно остановит их: текущие итерации прервутся, правки останутся в рабочих папках.',
+        message: t('desktop:quit.message'),
+        detail: t('desktop:quit.detail'),
       });
       if (choice.response !== 0) return;
       autopilot.loop.supervisor.stopAll('now');
@@ -237,6 +249,12 @@ function desktopActions(autopilot: AutopilotApp) {
     // Тема окна и системных элементов (меню, диалоги, полосы прокрутки) из настроек
     applyTheme(theme: AppSettings['theme']): void {
       nativeTheme.themeSource = nativeThemeOf(theme);
+    },
+    // Язык главного процесса и всех окон; меню и трей пересобираются по событию locale
+    applyLocale(locale: Locale): void {
+      if (locale === currentLocale()) return;
+      void setLocale(locale);
+      autopilot.bus.publish({ type: 'locale', locale });
     },
     probeAgent(command: string): Promise<string | null> {
       return autopilot.loop.agents.probe(command);
@@ -285,26 +303,26 @@ function applicationMenu(quit: () => Promise<void>): Menu {
     {
       label: 'Autopilot',
       submenu: [
-        { role: 'about', label: 'О программе Autopilot' },
+        { role: 'about', label: t('desktop:menu.about') },
         { type: 'separator' },
-        { role: 'hide', label: 'Скрыть Autopilot' },
-        { label: 'Выйти из Autopilot', accelerator: 'Cmd+Q', click: () => void quit() },
+        { role: 'hide', label: t('desktop:menu.hide') },
+        { label: t('desktop:menu.quit'), accelerator: 'Cmd+Q', click: () => void quit() },
       ],
     },
-    { role: 'editMenu', label: 'Правка' },
+    { role: 'editMenu', label: t('desktop:menu.edit') },
     // Перезагрузка и инструменты разработчика только при разработке; ⌘0 и ⌘1…9 остаются окну для переходов
     {
-      label: 'Вид',
+      label: t('desktop:menu.view'),
       submenu: app.isPackaged
-        ? [{ role: 'togglefullscreen', label: 'Во весь экран' }]
+        ? [{ role: 'togglefullscreen', label: t('desktop:menu.fullscreen') }]
         : [
             { role: 'reload' },
             { role: 'toggleDevTools' },
             { type: 'separator' },
-            { role: 'togglefullscreen', label: 'Во весь экран' },
+            { role: 'togglefullscreen', label: t('desktop:menu.fullscreen') },
           ],
     },
-    { role: 'windowMenu', label: 'Окно' },
+    { role: 'windowMenu', label: t('desktop:menu.window') },
   ]);
 }
 
@@ -324,7 +342,7 @@ function fatal(error: unknown): void {
   // В консоль тоже: диалог не виден при запуске из терминала без экрана
   console.error('[fatal]', error);
   dialog.showErrorBox(
-    'Autopilot не запустился',
+    t('desktop:fatal'),
     error instanceof Error ? (error.stack ?? error.message) : String(error),
   );
   app.exit(1);

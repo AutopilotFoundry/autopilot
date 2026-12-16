@@ -2,6 +2,7 @@ import type { Check, RepoConfig } from '@shared/project-config';
 
 import type { GitClient } from '../../../platform/git/git.client';
 import type { ProcessRunner, RunResult } from '../../../platform/process/process-runner';
+import { t } from '../../../shared/i18n';
 import type { Project } from '../../project';
 
 const CHECK_TIMEOUT_MS = 30 * 60_000;
@@ -69,12 +70,17 @@ export class VerificationService {
           const result = await this.run(check.command, dir, signal);
           const count = countMatches(result.output, check.countPattern);
           baselines.setCount(key, count);
-          notes.push(`${repo.name}: ${check.name} — планка ${count}`);
+          notes.push(t('journal:verify.baseline', { repo: repo.name, check: check.name, count }));
         } else if (check.kind === 'progressive' && !baselines.isFullyClean(key)) {
           const result = await this.run(check.fullCommand, dir, signal);
           if (result.code === 0) baselines.markFullyClean(key);
           notes.push(
-            `${repo.name}: ${check.name} — ${result.code === 0 ? 'целиком' : 'по изменённым файлам'}`,
+            t(
+              result.code === 0
+                ? 'journal:verify.progressiveFull'
+                : 'journal:verify.progressiveChanged',
+              { repo: repo.name, check: check.name },
+            ),
           );
         }
       }
@@ -93,7 +99,10 @@ export class VerificationService {
       if (dirty.length > 0) {
         return {
           committedRepos,
-          reason: `${entry.repo.name}: остались незакоммиченные правки\n${dirty.slice(0, 20).join('\n')}`,
+          reason: t('journal:verify.uncommitted', {
+            repo: entry.repo.name,
+            files: dirty.slice(0, 20).join('\n'),
+          }),
         };
       }
       if ((await this.git.head(entry.dir)) !== entry.head) committedRepos.push(entry);
@@ -129,7 +138,7 @@ export class VerificationService {
         const count = countMatches(result.output, check.countPattern);
         const limit = baselines.count(key) ?? count;
         return count > limit
-          ? `${label}: ${count} ошибок, было ${limit}\n${tail(result.output)}`
+          ? `${t('journal:verify.ratchet', { label, count, limit })}\n${tail(result.output)}`
           : null;
       }
       case 'progressive': {
@@ -156,7 +165,7 @@ export class VerificationService {
 }
 
 function failure(label: string, result: RunResult): string {
-  return `${label}${result.timedOut ? ' (таймаут)' : ''}\n${tail(result.output)}`;
+  return `${label}${result.timedOut ? t('journal:verify.timeout') : ''}\n${tail(result.output)}`;
 }
 
 function tail(text: string): string {

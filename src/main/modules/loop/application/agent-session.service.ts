@@ -12,6 +12,7 @@ import type { AgentSetup, LoopSettings } from '@shared/project-config';
 
 import type { Notifier } from '../../../platform/desktop/desktop';
 import type { EventBus } from '../../../shared/event-bus';
+import { currentLocale, formatDate, t } from '../../../shared/i18n';
 import type { Iteration } from '../../iteration';
 import { CONFIG_FILE_NAME, LOOP_FILE_NAMES, NOTES_FILE_NAME } from '../../project';
 import type { AgentProfile } from '../domain/polices/agent-profile.policy';
@@ -42,7 +43,7 @@ const SILENCE_CHECK_MS = 30_000;
 const RESET_GRACE_MS = 60_000;
 
 function formatReset(at: Date): string {
-  return at.toLocaleString('ru-RU', {
+  return formatDate(at, {
     day: 'numeric',
     month: 'short',
     hour: '2-digit',
@@ -112,7 +113,8 @@ export class AgentSessionService {
       const index = chain.findIndex(item => !context.agentLimited(agentKey(item)));
       const setup = chain[index];
       if (setup === undefined) {
-        if (!(await this.waitOrStop(context, request, 'всех агентов очереди'))) return 'stopped';
+        if (!(await this.waitOrStop(context, request, t('journal:session.allAgents'))))
+          return 'stopped';
         continue;
       }
       // Каждый агент очереди берёт модель того же профиля или свою модель метки задачи
@@ -120,7 +122,9 @@ export class AgentSessionService {
       request.iteration.workedBy(runner.label);
       const hit = await this.runOnce(context, request, runner, setup);
       if (!hit) return 'done';
-      const limit = hit.resetsAt ? `${hit.text} (сброс ${formatReset(hit.resetsAt)})` : hit.text;
+      const limit = hit.resetsAt
+        ? t('journal:session.limitReset', { text: hit.text, at: formatReset(hit.resetsAt) })
+        : hit.text;
       context.markAgentLimited(agentKey(setup), this.limitedFor(config.loop, hit));
       const next = chain.slice(index + 1).find(item => !context.agentLimited(agentKey(item)));
       const nextLabel = next
@@ -141,7 +145,13 @@ export class AgentSessionService {
         );
         await context.log(
           'warn',
-          `Лимит ${runner.label}: ${limit}. Сессия продолжится запасным агентом (${next.provider}, ${model}, ${effort})`,
+          t('journal:session.fallback', {
+            agent: runner.label,
+            limit,
+            provider: next.provider,
+            model,
+            effort,
+          }),
         );
         continue;
       }
@@ -187,17 +197,19 @@ export class AgentSessionService {
     resetsAt: Date | null = null,
   ): Promise<boolean> {
     if (context.project.config.loop.stopOnLimit) {
-      context.run.requestStop(`Лимит подписки ${reason}`);
-      await context.log('warn', `Лимит подписки ${reason}. Цикл останавливается`);
+      context.run.requestStop(t('journal:session.limitStopReason', { reason }));
+      await context.log('warn', t('journal:session.limitStopping', { reason }));
       return false;
     }
     await context.log(
       'warn',
-      `Лимит подписки ${reason}. Жду сброса${resetsAt ? ` до ${formatReset(resetsAt)}` : ''}`,
+      resetsAt
+        ? t('journal:session.limitWaitingUntil', { reason, at: formatReset(resetsAt) })
+        : t('journal:session.limitWaiting', { reason }),
     );
     if (!(await this.waitForLimitReset(context, request.profile.model, resetsAt))) return false;
     context.clearAgentLimits();
-    await context.log('info', 'Лимит сброшен, продолжаю');
+    await context.log('info', t('journal:session.limitCleared'));
     return true;
   }
 
@@ -261,7 +273,12 @@ export class AgentSessionService {
           env: {
             ...this.sessionEnv(config, setup),
             ...(taskToken && this.agentCli
-              ? { AUTOPILOT_TASK_TOKEN: taskToken, AUTOPILOT_SOCKET: this.agentCli.socket }
+              ? {
+                  AUTOPILOT_TASK_TOKEN: taskToken,
+                  AUTOPILOT_SOCKET: this.agentCli.socket,
+                  // Язык ответов autopilot task — язык интерфейса, без лишнего запроса к приложению
+                  AUTOPILOT_LOCALE: currentLocale(),
+                }
               : {}),
           },
           pathPrefix: taskToken && this.agentCli ? this.agentCli.dir : null,
@@ -306,7 +323,7 @@ export class AgentSessionService {
           for (const note of report.notes) await context.log('info', note);
           resumeSessionId = null;
           input = base + steerRevertAddendum(steer.text);
-          await context.log('info', 'Правки итерации откатены, задача начата заново с поправкой');
+          await context.log('info', t('journal:session.steerReverted'));
           continue;
         }
         if (steer !== null && !context.signal.aborted) {
@@ -317,21 +334,17 @@ export class AgentSessionService {
           await context.log(
             'info',
             resumeSessionId
-              ? 'Сессия продолжается с поправкой'
-              : 'Агент не умеет продолжать сессию: она начата заново с поправкой',
+              ? t('journal:session.steerResumed')
+              : t('journal:session.steerRestarted'),
           );
           continue;
         }
         if (result.aborted) context.throwIfAborted();
-        if (result.hungOnExit)
-          await context.log(
-            'warn',
-            'Агент не вышел после итога сессии: процесс остановлен, итерация продолжается',
-          );
+        if (result.hungOnExit) await context.log('warn', t('journal:session.hungAfterResult'));
         if (result.timedOut)
           await context.log(
             'warn',
-            `Сессия прервана по таймауту ${config.loop.iterationTimeoutMin} мин`,
+            t('journal:session.timeout', { minutes: config.loop.iterationTimeoutMin }),
           );
         return this.limitOf(result, setup, activity);
       }
@@ -341,22 +354,26 @@ export class AgentSessionService {
       stopAccepting();
       const report = await guarded?.restore();
       if (report && report.restored.length > 0) {
-        const text = `Сессия меняла защищённые файлы: ${report.restored.join(', ')}. Правка отменена`;
+        const text = t('journal:session.protectedRestored', {
+          files: report.restored.join(', '),
+        });
         await context.log('warn', text);
-        this.notifier.notify(`${project.name}: защищённые файлы`, text, () =>
-          this.openProject(project.id),
+        this.notifier.notify(
+          t('journal:session.protectedTitle', { project: project.name }),
+          text,
+          () => this.openProject(project.id),
         );
       }
       if (report && report.unguarded.length > 0)
         await context.log(
           'warn',
-          `Не защищены, слишком большие для снимка: ${report.unguarded.join(', ')}`,
+          t('journal:session.unguarded', { files: report.unguarded.join(', ') }),
         );
       const restored = await snapshot.restore();
       if (restored.length > 0) {
         await context.log(
           'warn',
-          `Сессия меняла ${restored.join(', ')}: правка отменена, эти файлы меняет только человек`,
+          t('journal:session.loopFilesRestored', { files: restored.join(', ') }),
         );
       }
     }
@@ -393,7 +410,7 @@ export class AgentSessionService {
   private trackTool(context: RunContext, event: AgentEvent): void {
     if (event.kind === 'tool') {
       context.run.toolStarted({
-        tool: event.tool ?? 'инструмент',
+        tool: event.tool ?? t('journal:session.tool'),
         text: event.text,
         since: event.at,
       });
@@ -410,11 +427,10 @@ export class AgentSessionService {
     if (event.kind !== 'tool-result' || !BROWSER_DISCONNECTED.test(event.text)) return;
     if (this.browserWarned.has(context)) return;
     this.browserWarned.add(context);
-    const text =
-      'Браузер недоступен: расширение Claude in Chrome не подключено. Открой Chrome, войди в расширении в тот же аккаунт claude.ai, что и Claude Code, и проверь в настройках проекта → «Браузер»';
+    const text = t('journal:session.browserMissing');
     void context.log('warn', text);
     const project = context.project;
-    this.notifier.notify(`${project.name}: браузер не подключён`, text, () =>
+    this.notifier.notify(t('journal:session.browserTitle', { project: project.name }), text, () =>
       this.openProject(project.id),
     );
   }
@@ -427,10 +443,10 @@ export class AgentSessionService {
     const pattern = git ?? this.bans.match(event.text, loop.bannedCommands);
     if (pattern === null) return;
     const steer = git
-      ? `Команда «${event.text}» остановлена: пушить и вливать в основные ветки в этом проекте решает человек. Не делай этого ни этой командой, ни другой. Коммить в текущую ветку и продолжай задачу.`
-      : `Команда «${event.text}» запрещена правилом проекта (шаблон \`${pattern}\`) и остановлена. Не запускай её и похожие на неё, продолжи задачу без неё.`;
+      ? t('agent:ban.git', { command: event.text })
+      : t('agent:ban.pattern', { command: event.text, pattern });
     if (context.steer({ text: steer, mode: 'continue' }))
-      void context.log('warn', `Запрещённая команда остановлена: ${event.text}`);
+      void context.log('warn', t('journal:session.bannedStopped', { command: event.text }));
   }
 
   // Сторож тишины: агент долго не присылает событий — висит на долгой команде, ожидании или завис сам.
@@ -448,10 +464,12 @@ export class AgentSessionService {
       if (alerted || Date.now() - lastAt < limitMs) return;
       alerted = true;
       const minutes = Math.round((Date.now() - lastAt) / 60_000);
-      const text = `Агент молчит ${minutes} мин${lastAction ? `, последнее действие: ${lastAction}` : ''}`;
+      const text = lastAction
+        ? t('journal:session.silentLast', { minutes, action: lastAction })
+        : t('journal:session.silent', { minutes });
       void context.log('warn', text);
       const project = context.project;
-      this.notifier.notify(`${project.name}: агент молчит`, text, () =>
+      this.notifier.notify(t('journal:session.silentTitle', { project: project.name }), text, () =>
         this.openProject(project.id),
       );
     }, SILENCE_CHECK_MS);
@@ -460,7 +478,10 @@ export class AgentSessionService {
         lastAt = Date.now();
         alerted = false;
         if (event.kind === 'tool')
-          lastAction = `${event.tool ?? 'инструмент'} ${event.text}`.slice(0, MAX_ACTION_TEXT);
+          lastAction = `${event.tool ?? t('journal:session.tool')} ${event.text}`.slice(
+            0,
+            MAX_ACTION_TEXT,
+          );
       },
       stop: () => clearInterval(timer),
     };
@@ -490,7 +511,9 @@ export class AgentSessionService {
         : null;
       await context.log(
         'info',
-        `Лимит ещё действует${probe.resetsAt ? `, сброс ${formatReset(probe.resetsAt)}` : ''}`,
+        probe.resetsAt
+          ? t('journal:session.limitStillUntil', { at: formatReset(probe.resetsAt) })
+          : t('journal:session.limitStill'),
       );
     }
     return false;

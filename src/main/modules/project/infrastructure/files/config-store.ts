@@ -1,10 +1,12 @@
 import { access, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { issueWithPath } from '@shared/i18n';
 import { projectConfigSchema } from '@shared/project-config';
 import type { ProjectConfig } from '@shared/project-config';
 
 import { writeFileAtomic } from '../../../../platform/files/atomic-write';
+import { t } from '../../../../shared/i18n';
 import type { ConfigReadResult, ConfigStorePort } from '../../application/ports/config-store.port';
 import { LOOP_DIR_NAME } from '../../domain/project.entity';
 
@@ -23,7 +25,10 @@ export class ConfigStore implements ConfigStorePort {
     try {
       raw = await readFile(this.path(rootDir), 'utf8');
     } catch {
-      return { config: null, error: `нет файла ${LOOP_DIR_NAME}/${CONFIG_FILE_NAME}` };
+      return {
+        config: null,
+        error: t('journal:files.noConfig', { path: `${LOOP_DIR_NAME}/${CONFIG_FILE_NAME}` }),
+      };
     }
     let json: unknown;
     try {
@@ -31,7 +36,10 @@ export class ConfigStore implements ConfigStorePort {
     } catch (error) {
       return {
         config: null,
-        error: `${CONFIG_FILE_NAME} не является JSON: ${error instanceof Error ? error.message : ''}`,
+        error: t('journal:files.notJson', {
+          file: CONFIG_FILE_NAME,
+          error: error instanceof Error ? error.message : '',
+        }),
       };
     }
     const parsed = projectConfigSchema.safeParse(json);
@@ -39,7 +47,7 @@ export class ConfigStore implements ConfigStorePort {
       const issue = parsed.error.issues[0];
       return {
         config: null,
-        error: `${issue?.path.join('.') ?? ''}: ${issue?.message ?? 'неверная схема'}`,
+        error: issue ? issueWithPath(issue) : t('journal:files.badSchema'),
       };
     }
     return { config: parsed.data, error: null };

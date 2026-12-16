@@ -6,6 +6,7 @@ import { taskDraftSchema } from '@shared/tasks';
 import type { AgentTaskRequest, TaskDraft } from '@shared/tasks';
 
 import { DomainError } from '../../../shared/domain-error';
+import { t } from '../../../shared/i18n';
 import type { BacklogService } from '../../backlog';
 import type { AgentTaskViewPolicy } from '../domain/polices/agent-task-view.policy';
 
@@ -53,8 +54,7 @@ export class AgentTaskGateway {
 
   public async handle(request: AgentTaskRequest): Promise<string> {
     const binding = this.bindings.get(request.token);
-    if (!binding)
-      throw new DomainError('task-token', 'Сессия цикла закончилась: команды бэклога недоступны');
+    if (!binding) throw new DomainError('task-token', t('errors:taskToken'));
     const text = request.text.trim();
     switch (request.command) {
       case 'show':
@@ -62,7 +62,7 @@ export class AgentTaskGateway {
       case 'list':
         return this.backlog.outline(binding.projectId, LIST_LIMIT);
       case 'search':
-        if (!text) throw new DomainError('task-input', 'Нужны слова для поиска');
+        if (!text) throw new DomainError('task-input', t('errors:taskSearchWords'));
         return this.view.hits(await this.backlog.search(binding.projectId, text, SEARCH_LIMIT));
       case 'done':
         return this.done(binding, text);
@@ -83,9 +83,9 @@ export class AgentTaskGateway {
 
   private async done(binding: Binding, note: string): Promise<string> {
     const access = this.requireWork(binding);
-    if (!note) throw new DomainError('task-input', 'Опиши коротко, что сделано: done "…"');
+    if (!note) throw new DomainError('task-input', t('errors:taskDoneNote'));
     const { item, subtask } = await this.work(access);
-    if (subtask.status !== 'open') return 'Подзадача уже закрыта';
+    if (subtask.status !== 'open') return t('agent:gateway.subtaskClosed');
     await this.backlog.setSubtaskStatus(
       subtask.id,
       'done',
@@ -94,9 +94,7 @@ export class AgentTaskGateway {
       binding.now(),
     );
     const next = item.subtasks.find(entry => entry.status === 'open' && entry.id !== subtask.id);
-    return next
-      ? `Отмечено. Следующая подзадача — в следующей сессии: ${next.title}`
-      : 'Отмечено. Это была последняя подзадача: задачу примет приёмка';
+    return next ? t('agent:gateway.doneNext', { title: next.title }) : t('agent:gateway.doneLast');
   }
 
   private async split(binding: Binding, text: string): Promise<string> {
@@ -111,12 +109,12 @@ export class AgentTaskGateway {
       binding.iterationId,
       binding.now(),
     );
-    return `Добавлено подзадач: ${added.length}, сразу за текущей. Закоммить сделанное и отметь его через done`;
+    return t('agent:gateway.split', { count: added.length });
   }
 
   private async block(binding: Binding, reason: string): Promise<string> {
     const access = this.requireWork(binding);
-    if (!reason) throw new DomainError('task-input', 'Опиши, почему задачу не сделать: block "…"');
+    if (!reason) throw new DomainError('task-input', t('errors:taskBlockReason'));
     await this.backlog.finish(
       access.itemId,
       'blocked',
@@ -124,7 +122,7 @@ export class AgentTaskGateway {
       binding.iterationId,
       binding.now(),
     );
-    return 'Задача передана человеку. Заверши сессию';
+    return t('agent:gateway.blocked');
   }
 
   private async add(binding: Binding, text: string): Promise<string> {
@@ -137,13 +135,13 @@ export class AgentTaskGateway {
       binding.iterationId,
       binding.now(),
     );
-    return `Добавлено задач в конец бэклога: ${items.length}`;
+    return t('agent:gateway.added', { count: items.length });
   }
 
   // От чьего имени сессия заводит задачи: планирование — от своего, работа над подзадачей — только если задачи ставит агент
   private addOrigin(binding: Binding): 'agent' | 'pm' {
     if (binding.access.kind === 'read')
-      throw new DomainError('task-access', 'В этой сессии бэклог только для чтения');
+      throw new DomainError('task-access', t('errors:taskReadOnly'));
     if (binding.access.kind === 'plan') return binding.access.origin;
     const refusal = this.view.addRefusal(binding.author);
     if (refusal !== null) throw new DomainError('task-access', refusal);
@@ -152,14 +150,14 @@ export class AgentTaskGateway {
 
   private requireWork(binding: Binding): Extract<TaskAccess, { kind: 'work' }> {
     if (binding.access.kind !== 'work')
-      throw new DomainError('task-access', 'Эта команда — для сессии над подзадачей');
+      throw new DomainError('task-access', t('errors:taskWorkOnly'));
     return binding.access;
   }
 
   private async work(access: Extract<TaskAccess, { kind: 'work' }>) {
     const item = await this.backlog.require(access.itemId);
     const subtask = item.subtasks.find(entry => entry.id === access.subtaskId);
-    if (!subtask) throw new DomainError('task-missing', 'Подзадача удалена человеком');
+    if (!subtask) throw new DomainError('task-missing', t('errors:subtaskDeleted'));
     return { item, subtask };
   }
 
@@ -169,14 +167,11 @@ export class AgentTaskGateway {
     try {
       json = JSON.parse(text);
     } catch {
-      throw new DomainError('task-input', 'Ожидается JSON: [{"title":"…","body":"…"}]');
+      throw new DomainError('task-input', t('errors:taskJsonExpected'));
     }
     const parsed = draftsSchema.safeParse(Array.isArray(json) ? json : [json]);
     if (!parsed.success)
-      throw new DomainError(
-        'task-input',
-        `JSON задач не подходит: нужен список из 1–${MAX_NEW} объектов с title (body и tags необязательны)`,
-      );
+      throw new DomainError('task-input', t('errors:taskJsonInvalid', { max: MAX_NEW }));
     return parsed.data;
   }
 }

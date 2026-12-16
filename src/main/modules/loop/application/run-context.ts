@@ -2,6 +2,7 @@ import type { LoopFileKey, LoopLogLine, SteerMode } from '@shared/loop';
 
 import type { Clock } from '../../../shared/clock';
 import type { EventBus } from '../../../shared/event-bus';
+import { t } from '../../../shared/i18n';
 import type { Iteration, IterationRepositoryPort } from '../../iteration';
 import type { LoopFilesPort, Project } from '../../project';
 import type { LoopRun } from '../domain/loop-run.entity';
@@ -16,7 +17,7 @@ export interface SteerRequest {
 // Жёсткий стоп обрывает сессию агента и проверки. Итерация получает итог «оборвано», правки остаются на месте
 export class RunAborted extends Error {
   public constructor() {
-    super('Цикл остановлен немедленно');
+    super(t('journal:aborted.run'));
     this.name = 'RunAborted';
   }
 }
@@ -24,7 +25,7 @@ export class RunAborted extends Error {
 // Человек прервал одну итерацию: её правки откатываются, цикл идёт дальше
 export class IterationAborted extends Error {
   public constructor() {
-    super('Итерация прервана человеком');
+    super(t('journal:aborted.iteration'));
     this.name = 'IterationAborted';
   }
 }

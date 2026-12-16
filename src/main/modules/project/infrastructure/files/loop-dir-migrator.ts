@@ -25,7 +25,7 @@ export class LoopDirMigrator {
       await rename(legacy, current);
     } catch (error) {
       console.warn(
-        `[loop-dir] ${legacy} не переименована:`,
+        `[loop-dir] ${legacy} was not renamed:`,
         error instanceof Error ? error.message : error,
       );
       return;

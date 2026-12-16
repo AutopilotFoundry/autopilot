@@ -1,7 +1,9 @@
+import { issueText } from '@shared/i18n';
 import type { ProjectConfig } from '@shared/project-config';
 import { projectConfigSchema } from '@shared/project-config';
 
 import { DomainError } from '../../../shared/domain-error';
+import { t } from '../../../shared/i18n';
 
 // Конфигурация проекта: схема плюс правила целостности, которые схемой не выразить
 export class ProjectConfigPolicy {
@@ -11,7 +13,10 @@ export class ProjectConfigPolicy {
       const issue = parsed.error.issues[0];
       throw new DomainError(
         'config-invalid',
-        `${issue?.path.join('.') || 'конфигурация'}: ${issue?.message ?? 'ошибка'}`,
+        t('errors:configIssue', {
+          path: issue?.path.join('.') || t('errors:configIssuePath'),
+          message: issue ? issueText(issue) : t('errors:configIssueMessage'),
+        }),
       );
     }
     this.assertConsistent(parsed.data);
@@ -23,9 +28,9 @@ export class ProjectConfigPolicy {
     const paths = new Set<string>();
     for (const repo of config.repos) {
       if (names.has(repo.name))
-        throw new DomainError('repo-duplicate', `Репозиторий ${repo.name} указан дважды`);
+        throw new DomainError('repo-duplicate', t('errors:repoDuplicateName', { name: repo.name }));
       if (paths.has(repo.path))
-        throw new DomainError('repo-duplicate', `Папка ${repo.path} указана дважды`);
+        throw new DomainError('repo-duplicate', t('errors:repoDuplicatePath', { path: repo.path }));
       names.add(repo.name);
       paths.add(repo.path);
       for (const check of repo.checks) {
@@ -34,21 +39,21 @@ export class ProjectConfigPolicy {
       }
     }
     if (!config.repos.some(repo => repo.path === config.workDir) && config.workDir !== '.') {
-      throw new DomainError(
-        'workdir-unknown',
-        `Рабочая папка ${config.workDir} не входит в список репозиториев`,
-      );
+      throw new DomainError('workdir-unknown', t('errors:workdirUnknown', { dir: config.workDir }));
     }
     const tags = new Set<string>();
     for (const rule of config.tagRules) {
       if (tags.has(rule.tag))
-        throw new DomainError('tag-duplicate', `Метка [${rule.tag}] описана дважды`);
+        throw new DomainError('tag-duplicate', t('errors:tagDuplicate', { tag: rule.tag }));
       tags.add(rule.tag);
     }
     const subagents = new Set<string>();
     for (const subagent of config.subagents) {
       if (subagents.has(subagent.name))
-        throw new DomainError('subagent-duplicate', `Субагент ${subagent.name} описан дважды`);
+        throw new DomainError(
+          'subagent-duplicate',
+          t('errors:subagentDuplicate', { name: subagent.name }),
+        );
       subagents.add(subagent.name);
     }
   }
@@ -57,10 +62,7 @@ export class ProjectConfigPolicy {
     try {
       new RegExp(pattern);
     } catch {
-      throw new DomainError(
-        'pattern-invalid',
-        `${where}: «${pattern}» не является регулярным выражением`,
-      );
+      throw new DomainError('pattern-invalid', t('errors:patternInvalid', { where, pattern }));
     }
   }
 }

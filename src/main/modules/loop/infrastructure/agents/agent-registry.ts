@@ -4,6 +4,7 @@ import type { AgentSetup, ProjectConfig } from '@shared/project-config';
 
 import type { ProcessRunner } from '../../../../platform/process/process-runner';
 import { DomainError } from '../../../../shared/domain-error';
+import { t } from '../../../../shared/i18n';
 import type { SettingsRepository } from '../../../settings';
 import type { AgentRegistryPort, AgentRunnerPort } from '../../application/ports/agent-runner.port';
 
@@ -37,7 +38,7 @@ export class AgentRegistry implements AgentRegistryPort {
         return this.opencode;
       case 'custom':
         if (!agent.custom)
-          throw new DomainError('agent-custom-missing', 'Для своего агента не указана команда');
+          throw new DomainError('agent-custom-missing', t('errors:agentCustomMissing'));
         return new CustomRunner(this.processes, agent.custom);
     }
   }

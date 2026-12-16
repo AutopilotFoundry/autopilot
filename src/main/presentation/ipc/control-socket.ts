@@ -5,6 +5,8 @@ import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 
+import { t } from '../../shared/i18n';
+
 import type { ApiRouter } from './api-router';
 
 const requestSchema = z.object({ channel: z.string(), input: z.unknown() });
@@ -70,14 +72,14 @@ export class ControlSocket {
     } catch {
       return JSON.stringify({
         ok: false,
-        error: { code: 'invalid-json', message: 'Запрос не JSON' },
+        error: { code: 'invalid-json', message: t('errors:invalidJson') },
       });
     }
     const request = requestSchema.safeParse(json);
     if (!request.success)
       return JSON.stringify({
         ok: false,
-        error: { code: 'invalid-request', message: 'Нужны поля channel и input' },
+        error: { code: 'invalid-request', message: t('errors:invalidRequest') },
       });
     return JSON.stringify(await this.router.handle(request.data.channel, request.data.input));
   }

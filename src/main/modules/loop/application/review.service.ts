@@ -3,6 +3,7 @@ import type { IterationRecord } from '@shared/loop';
 import type { GitClient } from '../../../platform/git/git.client';
 import type { Clock } from '../../../shared/clock';
 import { DomainError } from '../../../shared/domain-error';
+import { t } from '../../../shared/i18n';
 import type { BacklogService } from '../../backlog';
 import type { IterationRepositoryPort } from '../../iteration';
 import type { Project, ProjectService } from '../../project';
@@ -31,7 +32,7 @@ export class ReviewService {
   ): Promise<{ patch: string; truncated: boolean }> {
     const { project, record } = await this.load(iterationId);
     const commit = record.commits.find(item => item.sha === sha);
-    if (!commit) throw new DomainError('commit-unknown', 'Этого коммита нет в итерации');
+    if (!commit) throw new DomainError('commit-unknown', t('errors:commitUnknown'));
     return this.git.patch(this.repoDir(project, commit.repo), sha, PATCH_LIMIT);
   }
 
@@ -42,34 +43,42 @@ export class ReviewService {
   ): Promise<{ record: IterationRecord; note: string }> {
     const { project, record } = await this.load(iterationId);
     if (record.outcome === 'running')
-      throw new DomainError('iteration-running', 'Итерация ещё идёт: ревью — после итога');
-    const title = record.task ?? `итерация №${record.number}`;
+      throw new DomainError('iteration-running', t('errors:iterationRunning'));
+    const title = record.task ?? t('journal:review.iterationTitle', { number: record.number });
     const commits = record.commits.filter(commit => commit.sha);
     const commitList = commits.map(commit => `${commit.repo} ${commit.sha.slice(0, 8)}`).join(', ');
     let note: string;
     switch (action) {
       case 'accepted':
-        note = 'Итерация принята';
+        note = t('journal:review.accepted');
         break;
       case 'changes':
         await this.prependTask(
           project,
-          `Доработай итерацию №${record.number} «${title}»: ${comment ?? 'см. ревью'}${commitList ? `. Коммиты: ${commitList}` : ''}`,
+          t('agent:review.rework', {
+            number: record.number,
+            title,
+            comment: comment ?? t('agent:review.seeReview'),
+            commits: commitList ? t('agent:review.commits', { commits: commitList }) : '',
+          }),
         );
-        note = 'Задача на доработку поставлена первой в бэклог';
+        note = t('journal:review.reworkQueued');
         break;
       case 'resume-failed': {
         if (record.outcome !== 'rolled-back' || !record.failedBranch)
-          throw new DomainError(
-            'review-not-failed',
-            'Довести можно только откатенную итерацию с веткой',
-          );
+          throw new DomainError('review-not-failed', t('errors:reviewNotFailed'));
         const reason = (record.reason ?? '').split('\n')[0] ?? '';
         await this.prependTask(
           project,
-          `Доведи работу итерации №${record.number} «${title}» из ветки ${record.failedBranch}: перенеси нужное и исправь причину отката (${reason})${comment ? `. ${comment}` : ''}`,
+          t('agent:review.finish', {
+            number: record.number,
+            title,
+            branch: record.failedBranch,
+            reason,
+            comment: comment ? `. ${comment}` : '',
+          }),
         );
-        note = 'Задача довести работу из ветки поставлена первой в бэклог';
+        note = t('journal:review.finishQueued');
         break;
       }
       case 'reverted':
@@ -92,31 +101,37 @@ export class ReviewService {
     comment: string | null,
   ): Promise<string> {
     if (commits.length === 0)
-      throw new DomainError('review-no-commits', 'У итерации нет коммитов для отмены');
+      throw new DomainError('review-no-commits', t('errors:reviewNoCommits'));
     const reason = comment ? `: ${comment}` : '';
     if (this.loops().isActive(project.id)) {
       await this.prependTask(
         project,
-        `Отмени коммиты итерации №${record.number} (${commits.map(c => `${c.repo} ${c.sha.slice(0, 8)}`).join(', ')}) через git revert${reason}`,
+        t('agent:review.revertAll', {
+          number: record.number,
+          commits: commits.map(c => `${c.repo} ${c.sha.slice(0, 8)}`).join(', '),
+          reason,
+        }),
       );
-      return 'Цикл идёт: отмена поставлена агенту первой задачей';
+      return t('journal:review.revertQueued');
     }
     for (const commit of [...commits].reverse()) {
       const dir = this.repoDir(project, commit.repo);
       if ((await this.git.dirtyFiles(dir)).length > 0)
-        throw new DomainError(
-          'repo-dirty',
-          `В ${commit.repo} есть незакоммиченные правки: отмена не сделана`,
-        );
+        throw new DomainError('repo-dirty', t('errors:repoDirtyRevert', { repo: commit.repo }));
       if (!(await this.git.revert(dir, commit.sha))) {
         await this.prependTask(
           project,
-          `Отмени коммит ${commit.repo} ${commit.sha.slice(0, 8)} итерации №${record.number}: git revert дал конфликт${reason}`,
+          t('agent:review.revertConflict', {
+            repo: commit.repo,
+            sha: commit.sha.slice(0, 8),
+            number: record.number,
+            reason,
+          }),
         );
-        return `Коммит ${commit.sha.slice(0, 8)} не отменился без конфликта: отмена поставлена агенту задачей`;
+        return t('journal:review.revertConflict', { sha: commit.sha.slice(0, 8) });
       }
     }
-    return `Отменено коммитов: ${commits.length}`;
+    return t('journal:review.reverted', { count: commits.length });
   }
 
   // Новая задача встаёт перед первой: цикл возьмёт её следующей
@@ -133,17 +148,13 @@ export class ReviewService {
 
   private async load(iterationId: string): Promise<{ project: Project; record: IterationRecord }> {
     const record = await this.iterations.findById(iterationId);
-    if (!record) throw new DomainError('iteration-not-found', 'Итерация не найдена');
+    if (!record) throw new DomainError('iteration-not-found', t('errors:iterationNotFound'));
     return { project: await this.projects.get(record.projectId), record };
   }
 
   private repoDir(project: Project, repoName: string): string {
     const repo = project.config.repos.find(item => item.name === repoName);
-    if (!repo)
-      throw new DomainError(
-        'repo-unknown',
-        `Репозитория ${repoName} больше нет в настройках проекта`,
-      );
+    if (!repo) throw new DomainError('repo-unknown', t('errors:repoUnknown', { name: repoName }));
     return project.repoDir(repo);
   }
 }

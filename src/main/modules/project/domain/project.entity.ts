@@ -4,6 +4,7 @@ import { LOOP_DIR_NAME } from '@shared/loop';
 import type { ProjectConfig, RepoConfig } from '@shared/project-config';
 
 import { DomainError } from '../../../shared/domain-error';
+import { t } from '../../../shared/i18n';
 
 export { LOOP_DIR_NAME };
 // Прежнее имя папки цикла: такие проекты переезжают в LOOP_DIR_NAME при первом обращении
@@ -39,7 +40,9 @@ export class Project {
     if (!this.loadedConfig) {
       throw new DomainError(
         'config-invalid',
-        `Конфигурация проекта не читается: ${this.configError ?? 'нет файла'}`,
+        t('errors:projectConfigUnreadable', {
+          error: this.configError ?? t('errors:projectConfigNoFile'),
+        }),
       );
     }
     return this.loadedConfig;
@@ -62,7 +65,7 @@ export class Project {
   private inside(path: string): string {
     const full = resolve(this.rootDir, path);
     if (!this.contains(full))
-      throw new DomainError('path-outside', `Путь ${path} выходит за папку проекта`);
+      throw new DomainError('path-outside', t('errors:pathOutside', { path }));
     return full;
   }
 }

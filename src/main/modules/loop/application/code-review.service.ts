@@ -7,6 +7,7 @@ import type { CodeReviewSettings, ReviewScopeKind, TagModel } from '@shared/proj
 import type { BacklogItemRecord } from '@shared/tasks';
 
 import type { GitClient } from '../../../platform/git/git.client';
+import { t } from '../../../shared/i18n';
 import type { BacklogService } from '../../backlog';
 import { Iteration } from '../../iteration';
 import type { IterationRepositoryPort } from '../../iteration';
@@ -85,8 +86,8 @@ export class CodeReviewService {
           // Всё до начала диапазона уже проверено: отметкой обычного ревью или потому, что это ответвление ветки
           const checked = mark ?? (await this.sinceReview(entry, undefined))?.base;
           const label = feature.reviewed[name]
-            ? 'после прошлого круга техревью'
-            : 'от начала задачи';
+            ? t('review:base.afterRound')
+            : t('review:base.fromStart');
           return {
             range: await this.rangeFrom(entry, own, label),
             advance:
@@ -96,7 +97,11 @@ export class CodeReviewService {
         const since = await this.sinceReview(entry, mark);
         if (!since)
           return {
-            range: { ...this.wholeRange(entry), base: entry.head, baseLabel: 'в этой задаче' },
+            range: {
+              ...this.wholeRange(entry),
+              base: entry.head,
+              baseLabel: t('review:base.inTask'),
+            },
             advance: false,
           };
         return { range: await this.rangeFrom(entry, since.base, since.label), advance: true };
@@ -114,12 +119,12 @@ export class CodeReviewService {
     mark: string | undefined,
   ): Promise<{ base: string; label: string } | null> {
     if (mark && (await this.deps.git.isAncestor(entry.dir, mark, entry.head)))
-      return { base: mark, label: 'после прошлого ревью' };
+      return { base: mark, label: t('review:base.afterReview') };
     const main = await this.deps.git.mainBranch(entry.dir);
     const current = await this.deps.git.currentBranch(entry.dir);
     const fork =
       main && current !== main ? await this.deps.git.mergeBase(entry.dir, entry.head, main) : null;
-    return fork ? { base: fork, label: `от ответвления от ${main ?? ''}` } : null;
+    return fork ? { base: fork, label: t('review:base.fromFork', { branch: main ?? '' }) } : null;
   }
 
   private wholeRange(entry: RepoHead): RepoReviewRange {
@@ -127,7 +132,7 @@ export class CodeReviewService {
       name: entry.repo.name,
       dir: entry.dir,
       base: null,
-      baseLabel: 'весь репозиторий',
+      baseLabel: t('review:base.whole'),
       commits: [],
       truncated: false,
     };
@@ -156,14 +161,16 @@ export class CodeReviewService {
     const heads = await this.captureHeads(project);
     const ranges = await this.ranges(project, heads, scope);
     if (this.isEmpty(ranges)) {
-      await context.log('info', 'Ревью: новых коммитов после прошлого ревью нет, проверять нечего');
+      await context.log('info', t('journal:codeReview.nothing'));
       return { costUsd: 0 };
     }
     const commitCount = ranges.reduce((sum, range) => sum + range.commits.length, 0);
     const title =
       scope === 'project' || ranges.some(range => range.base === null)
-        ? `Ревью проекта${commitCount > 0 ? ` и ${commitCount} новых коммитов` : ''}`
-        : `Ревью ${commitCount} новых коммитов`;
+        ? commitCount > 0
+          ? t('journal:codeReview.titleProjectCommits', { count: commitCount })
+          : t('journal:codeReview.titleProject')
+        : t('journal:codeReview.titleCommits', { count: commitCount });
     const { costUsd } = await this.session(
       context,
       { heads, ranges, title, focus: '' },
@@ -198,15 +205,20 @@ export class CodeReviewService {
         await context.log(
           relevant.length > 0 ? 'warn' : 'info',
           relevant.length > 0
-            ? `Ревью: ${relevant.length} находок — подзадачи задачи [review] первой в бэклоге`
-            : 'Ревью: замечаний для исправления нет',
+            ? t('journal:codeReview.findings', { count: relevant.length })
+            : t('journal:codeReview.clean'),
         );
         return {
           outcome: relevant.length > 0 ? 'backlog-updated' : 'committed',
           reason:
             relevant.length > 0
-              ? `Находок ревью: ${relevant.length} из ${findings.length}, задача в начале бэклога`
-              : `Ревью чистое${findings.length > 0 ? `: ${findings.length} мелких замечаний ниже порога` : ''}`,
+              ? t('journal:codeReview.findingsReason', {
+                  count: relevant.length,
+                  total: findings.length,
+                })
+              : findings.length > 0
+                ? t('journal:codeReview.cleanReasonMinor', { count: findings.length })
+                : t('journal:codeReview.cleanReason'),
         };
       },
     );
@@ -245,7 +257,7 @@ export class CodeReviewService {
     const number = (await this.deps.iterations.maxNumber(project.id)) + 1;
     const chain = this.deps.policy.reviewers(project.config, request.models);
     const reviewer = chain[0];
-    if (!reviewer) throw new Error('В очереди нет агентов для ревью');
+    if (!reviewer) throw new Error(t('journal:codeReview.noReviewers'));
     const { model, effort } = reviewer.models.plan;
     const [decisions, analysis] = await Promise.all(
       (['decisions', 'analysis'] as const).map(key => this.deps.files.length(project, key)),
@@ -265,20 +277,31 @@ export class CodeReviewService {
       },
       { decisions, analysis },
     );
-    context.run.beginIteration(number, iteration.snapshot().task);
+    context.run.beginIteration(number, iteration.snapshot().task, 'review');
     context.beginIterationScope();
     await context.saveIteration(iteration);
     context.publishStatus();
     await context.log(
       'info',
-      `Итерация ${number}: ${title.toLowerCase()} · ${reviewer.provider}, ${model}, ${effort}${
-        chain.length > 1
-          ? `; при лимите — ${chain
+      chain.length > 1
+        ? t('journal:codeReview.startFallback', {
+            number,
+            title: title.toLowerCase(),
+            provider: reviewer.provider,
+            model,
+            effort,
+            fallbacks: chain
               .slice(1)
               .map(item => `${item.provider} ${item.models.plan.model}`)
-              .join(', ')}`
-          : ''
-      }`,
+              .join(', '),
+          })
+        : t('journal:codeReview.start', {
+            number,
+            title: title.toLowerCase(),
+            provider: reviewer.provider,
+            model,
+            effort,
+          }),
     );
     const findingsPath = join(project.logsDir, `review-${String(number).padStart(3, '0')}.json`);
     await rm(findingsPath, { force: true });
@@ -312,7 +335,7 @@ export class CodeReviewService {
       });
       if (outcome === 'stopped') {
         iteration.finish('interrupted', context.now(), {
-          reason: 'Цикл остановлен на лимите подписки во время ревью',
+          reason: t('journal:codeReview.limitStopped'),
         });
         await context.saveIteration(iteration);
         return { costUsd: iteration.costUsd, findings: null };
@@ -322,10 +345,10 @@ export class CodeReviewService {
       const findings = text === null ? null : this.deps.policy.parse(text);
       if (findings === null) {
         iteration.finish('empty', context.now(), {
-          reason: `Ревьюер не оставил разборчивого отчёта ${findingsPath}`,
+          reason: t('journal:codeReview.noReportReason', { path: findingsPath }),
         });
         await context.saveIteration(iteration);
-        await context.log('warn', 'Ревью без отчёта: находки не получены');
+        await context.log('warn', t('journal:codeReview.noReport'));
         return { costUsd: iteration.costUsd, findings: null };
       }
       const settled = await settle(findings);
@@ -364,7 +387,7 @@ export class CodeReviewService {
     if (!touched) return;
     const report = await this.deps.rollback.rollback(heads, context.run.branch, number, 'review');
     for (const note of report.notes) await context.log('warn', note);
-    await context.log('warn', 'Ревьюер менял код: правки откатены, ревью только сообщает');
+    await context.log('warn', t('journal:codeReview.reverted'));
   }
 
   public async captureHeads(project: Project): Promise<RepoHead[]> {

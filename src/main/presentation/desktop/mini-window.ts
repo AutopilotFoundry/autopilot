@@ -1,6 +1,10 @@
 import { BrowserWindow } from 'electron';
 import { join } from 'node:path';
 
+import { LOCALE_ARGUMENT } from '@shared/ipc';
+
+import { currentLocale } from '../../shared/i18n';
+
 const DEV_URL = process.env.ELECTRON_RENDERER_URL;
 
 // Мини-окно со статусом циклов: маленькое, по настройке поверх остальных окон. Тот же интерфейс, маршрут /mini
@@ -43,6 +47,7 @@ export class MiniWindow {
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
+        additionalArguments: [`${LOCALE_ARGUMENT}${currentLocale()}`],
       },
     });
     if (alwaysOnTop) window.setAlwaysOnTop(true, 'floating');

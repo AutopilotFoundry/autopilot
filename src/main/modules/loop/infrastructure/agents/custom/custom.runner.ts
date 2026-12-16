@@ -2,6 +2,7 @@ import type { AgentEvent } from '@shared/loop';
 import type { CustomAgent } from '@shared/project-config';
 
 import type { ProcessRunner } from '../../../../../platform/process/process-runner';
+import { t } from '../../../../../shared/i18n';
 import type {
   AgentRunnerPort,
   AgentSessionRequest,
@@ -48,7 +49,7 @@ export class CustomRunner implements AgentRunnerPort {
     const args = this.agent.args.map(arg => this.substitute(arg, model, 'low', cwd));
     const result = await this.processes.run(this.agent.command, args, {
       cwd,
-      input: 'Ответь одним словом: ok',
+      input: t('agent:probe'),
       timeoutMs: 120_000,
     });
     return result.output;
@@ -64,7 +65,9 @@ export class CustomRunner implements AgentRunnerPort {
       timeoutMs: request.timeoutMs,
     });
     if (result.timedOut)
-      throw new Error(`${this.label} не ответил за ${request.timeoutMs / 1000} с`);
+      throw new Error(
+        t('journal:agent.noAnswer', { agent: this.label, seconds: request.timeoutMs / 1000 }),
+      );
     return { text: result.output.trim(), costUsd: null };
   }
 

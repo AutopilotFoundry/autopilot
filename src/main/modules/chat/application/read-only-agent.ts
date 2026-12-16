@@ -1,6 +1,7 @@
 import type { AgentEvent } from '@shared/loop';
 import type { AgentSetup, Effort } from '@shared/project-config';
 
+import { t } from '../../../shared/i18n';
 import type { AgentRegistryPort, LimitPolicy } from '../../loop';
 
 // Где агент читает: рабочая папка, остальные папки проекта и окружение; лог сессии — для разбора
@@ -96,15 +97,17 @@ export class ReadOnlyAgent {
         ...base,
         answer: '',
         aborted: false,
-        failure: `${runner.label}: лимит подписки, ${limit}`,
+        failure: t('journal:chat.limit', { agent: runner.label, limit }),
         limited: true,
       };
     // Полный ответ из итога сессии: тексты событий обрезаны для журнала, а блок предложения в хвосте ответа
     const answer: string = result.answer ?? final ?? texts.join('\n\n');
     if (!answer.trim()) {
       const reason = result.timedOut
-        ? `не ответил за ${Math.round(request.timeoutMs / 60_000)} мин`
-        : `пустой ответ${result.errorText ? ` — ${result.errorText.split('\n').pop() ?? ''}` : ''}`;
+        ? t('journal:chat.timeout', { minutes: Math.round(request.timeoutMs / 60_000) })
+        : result.errorText
+          ? t('journal:chat.emptyWith', { error: result.errorText.split('\n').pop() ?? '' })
+          : t('journal:chat.empty');
       return {
         ...base,
         answer: '',

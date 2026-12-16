@@ -3,6 +3,7 @@ import { DEFAULT_MEMORY } from '@shared/project-config';
 
 import type { Clock } from '../../../shared/clock';
 import { DomainError } from '../../../shared/domain-error';
+import { t } from '../../../shared/i18n';
 import type { IterationRepositoryPort } from '../../iteration';
 import type { LoopFilesPort, MemoryKey, ProjectService } from '../../project';
 import type { AnalyticsBuilder } from '../domain/analytics-builder';
@@ -79,16 +80,9 @@ export class InsightsService {
     const limit = project.maybeConfig?.memory.compactTokens || DEFAULT_MEMORY.compactTokens;
     const keep = this.rotation.keepChars(Math.round(limit * CHARS_PER_TOKEN));
     const cut = this.rotation.cut(current.content, keep);
-    if (cut === 0)
-      throw new DomainError(
-        'rotate-small',
-        'Переносить в архив нечего: в файле только свежие записи',
-      );
+    if (cut === 0) throw new DomainError('rotate-small', t('errors:rotateSmall'));
     if (!(await this.files.rotate(project, key, current.content, cut)))
-      throw new DomainError(
-        'file-changed',
-        'Файл переписан, пока шёл перенос: архив не тронут, перенос повторится после следующей итерации',
-      );
+      throw new DomainError('file-changed', t('errors:fileRewritten'));
     const after = (await this.files.read(project, key)).content.length;
     return { before: current.content.length, after, archive: this.files.archivePath(project, key) };
   }

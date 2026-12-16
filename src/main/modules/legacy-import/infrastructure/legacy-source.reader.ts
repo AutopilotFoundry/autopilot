@@ -2,6 +2,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { DomainError } from '../../../shared/domain-error';
+import { t } from '../../../shared/i18n';
 import type { LegacySource, LegacySourcePort } from '../application/ports/legacy-source.port';
 
 const TEXT_FILES = [
@@ -32,7 +33,7 @@ export class LegacySourceReader implements LegacySourcePort {
       }),
     );
     if (texts['loop.bash'] === undefined)
-      throw new DomainError('legacy-missing', `В ${dir} нет loop.bash`);
+      throw new DomainError('legacy-missing', t('errors:legacyMissing', { dir }));
     let names: string[];
     try {
       names = await readdir(join(dir, 'logs'));

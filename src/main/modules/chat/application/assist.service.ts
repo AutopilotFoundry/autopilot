@@ -12,6 +12,7 @@ import { agentChain, agentKey, projectConfigSchema } from '@shared/project-confi
 
 import type { Clock } from '../../../shared/clock';
 import { DomainError } from '../../../shared/domain-error';
+import { t } from '../../../shared/i18n';
 import { Project } from '../../project';
 import type { ProjectService } from '../../project';
 import type { AssistPolicy } from '../domain/assist.policy';
@@ -70,11 +71,7 @@ export class AssistService {
       this.deps.policy.setupPrompt({ config: project.config, repos, wish: input.wish }),
     );
     const setup = this.deps.policy.parseSetup(reply.answer);
-    if (setup === null)
-      throw new DomainError(
-        'assist-unreadable',
-        'Агент ответил не в том виде, который можно применить. Попробуй ещё раз или другую модель',
-      );
+    if (setup === null) throw new DomainError('assist-unreadable', t('errors:assistUnreadable'));
     return { setup, agent: reply.agent, costUsd: reply.costUsd };
   }
 
@@ -90,8 +87,7 @@ export class AssistService {
     prompt: (repos: { name: string; dir: string }[]) => string,
   ): Promise<ReadOnlyAnswer> {
     const setup = agentChain(project.config).find(item => agentKey(item) === choice.agent);
-    if (!setup)
-      throw new DomainError('assist-agent', 'Этого агента нет в очереди проекта: выбери другого');
+    if (!setup) throw new DomainError('assist-agent', t('errors:assistAgent'));
     const repos = project.config.repos.map(repo => ({
       name: repo.name,
       dir: project.repoDir(repo),
@@ -109,7 +105,7 @@ export class AssistService {
         timeoutMs: ASSIST_TIMEOUT_MS,
         onEvent: () => undefined,
       });
-      if (reply.aborted) throw new DomainError('assist-stopped', 'Остановлено');
+      if (reply.aborted) throw new DomainError('assist-stopped', t('errors:assistStopped'));
       if (reply.failure !== null) throw new DomainError('assist-failed', reply.failure);
       return reply;
     } finally {

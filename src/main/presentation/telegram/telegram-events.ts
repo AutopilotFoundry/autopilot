@@ -6,6 +6,7 @@ import type { SettingsRepository } from '../../modules/settings';
 import { escapeHtml } from '../../platform/telegram/telegram-client';
 import type { OutgoingMessage, TelegramClient } from '../../platform/telegram/telegram-client';
 import type { EventBus } from '../../shared/event-bus';
+import { t } from '../../shared/i18n';
 
 import { iterationMessage, reportText } from './telegram-format';
 
@@ -58,11 +59,16 @@ export class TelegramEvents {
       if (!events.limits) return;
       const name = escapeHtml(await this.projectName(event.projectId));
       const next = event.next
-        ? `→ продолжает <b>${escapeHtml(event.next)}</b>`
-        : 'Запасных без лимита нет: цикл ждёт сброса или останавливается по настройке';
+        ? t('telegram:events.fallback', { agent: escapeHtml(event.next) })
+        : t('telegram:events.noFallback');
       await this.deliver({
-        text: `⏳ <b>${name}</b> · лимит ${escapeHtml(event.agent)}\n${next}\n<i>${escapeHtml(event.limit)}</i>`,
-        buttons: [[{ text: '📋 Открыть проект', data: `open:${event.projectId}` }]],
+        text: t('telegram:events.limit', {
+          project: name,
+          agent: escapeHtml(event.agent),
+          next,
+          limit: escapeHtml(event.limit),
+        }),
+        buttons: [[{ text: t('telegram:buttons.openProject'), data: `open:${event.projectId}` }]],
       });
       return;
     }
@@ -74,15 +80,15 @@ export class TelegramEvents {
         return;
       const name = await this.projectName(projectId);
       const report = await this.reports.build(projectId, 'last-run').catch(() => null);
-      const lines = [`⏹ <b>${escapeHtml(name)}</b> · цикл остановлен`];
+      const lines = [t('telegram:events.stopped', { project: escapeHtml(name) })];
       if (message) lines.push(`<i>${escapeHtml(message)}</i>`);
       if (report && report.iterations > 0) lines.push('', reportText(name, report));
       await this.deliver({
         text: lines.join('\n'),
         buttons: [
           [
-            { text: '▶️ Запустить снова', data: `run:${projectId}` },
-            { text: '📋 Проект', data: `open:${projectId}` },
+            { text: t('telegram:buttons.runAgain'), data: `run:${projectId}` },
+            { text: t('telegram:buttons.projectShort'), data: `open:${projectId}` },
           ],
         ],
       });
@@ -102,6 +108,8 @@ export class TelegramEvents {
   }
 
   private async projectName(projectId: string): Promise<string> {
-    return (await this.projects.get(projectId).catch(() => null))?.name ?? 'Проект';
+    return (
+      (await this.projects.get(projectId).catch(() => null))?.name ?? t('telegram:events.project')
+    );
   }
 }

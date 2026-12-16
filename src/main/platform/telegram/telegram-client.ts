@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { t } from '../../shared/i18n';
+
 // Клиент Telegram Bot API: только нужные боту вызовы, ответы проверяются схемами.
 // Токен приходит на каждый вызов: человек может сменить или удалить его, пока бот работает
 const API = 'https://api.telegram.org';
@@ -84,7 +86,7 @@ export class TelegramApiError extends Error {
 export class TelegramClient {
   public async me(token: string): Promise<{ username: string }> {
     const user = await this.call(token, 'getMe', {}, userSchema);
-    if (!user.username) throw new TelegramApiError(0, 'У бота нет имени пользователя');
+    if (!user.username) throw new TelegramApiError(0, t('errors:telegramNoUsername'));
     return { username: user.username };
   }
 
@@ -150,11 +152,11 @@ export class TelegramClient {
       { file_id: fileId },
       z.object({ file_path: z.string().optional() }),
     );
-    if (!file.file_path) throw new TelegramApiError(0, 'Telegram не отдал файл: он больше 20 МБ');
+    if (!file.file_path) throw new TelegramApiError(0, t('errors:telegramFileTooBig'));
     const response = await fetch(`${API}/file/bot${token}/${file.file_path}`, {
       signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
     });
-    if (!response.ok) throw new TelegramApiError(response.status, 'Telegram не отдал файл');
+    if (!response.ok) throw new TelegramApiError(response.status, t('errors:telegramFileFailed'));
     return Buffer.from(await response.arrayBuffer());
   }
 
@@ -219,7 +221,7 @@ export class TelegramClient {
     });
     const parsed = envelope(result).safeParse(await response.json().catch(() => null));
     if (!parsed.success)
-      throw new TelegramApiError(response.status, `Telegram ${method}: неожиданный ответ`);
+      throw new TelegramApiError(response.status, t('errors:telegramUnexpected', { method }));
     if (!parsed.data.ok)
       throw new TelegramApiError(
         response.status,

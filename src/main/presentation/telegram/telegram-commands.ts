@@ -1,4 +1,5 @@
 import type { ApiResult, ProjectSummary, TelegramIterationEvents } from '@shared/api';
+import { LOCALES } from '@shared/i18n';
 import { isImageFile } from '@shared/loop';
 import type { AgentNote, NoteScope, SteerMode } from '@shared/loop';
 import { reportRangeSchema } from '@shared/report';
@@ -6,6 +7,7 @@ import { reportRangeSchema } from '@shared/report';
 import type { SettingsRepository } from '../../modules/settings';
 import { escapeHtml } from '../../platform/telegram/telegram-client';
 import type { OutgoingMessage } from '../../platform/telegram/telegram-client';
+import { formatTime, t, translatorFor } from '../../shared/i18n';
 import type { ApiRouter } from '../ipc/api-router';
 
 import { fingerprint, isTaskOp, TelegramBacklog } from './telegram-backlog';
@@ -31,120 +33,106 @@ export interface Reply {
   toast(text: string): Promise<void>;
 }
 
-export const BOT_COMMANDS = [
-  { command: 'status', description: 'Проекты и что они делают' },
-  { command: 'run', description: 'Запустить цикл' },
-  { command: 'stop', description: 'Остановить после текущей итерации' },
-  { command: 'skip', description: 'Прервать итерацию, цикл продолжится' },
-  { command: 'plan', description: 'Одна сессия планирования' },
-  { command: 'review', description: 'Ревью новых коммитов' },
-  { command: 'backlog', description: 'Бэклог: задачи, отметки, порядок' },
-  { command: 'task', description: 'Добавить задачу в бэклог' },
-  { command: 'note', description: 'Указание агенту на следующую итерацию' },
-  { command: 'steer', description: 'Поправить агента прямо сейчас' },
-  { command: 'log', description: 'Последние строки журнала' },
-  { command: 'report', description: 'Отчёт за запуск, сутки или неделю' },
-  { command: 'notify', description: 'Какие события присылать' },
-  { command: 'help', description: 'Как управлять' },
-];
+const COMMANDS = [
+  'status',
+  'run',
+  'stop',
+  'skip',
+  'plan',
+  'review',
+  'backlog',
+  'task',
+  'note',
+  'steer',
+  'log',
+  'report',
+  'notify',
+  'help',
+] as const;
+
+// Команды бота с описанием на языке интерфейса; при смене языка бот обновляет их в Telegram
+export function botCommands(): { command: string; description: string }[] {
+  return COMMANDS.map(command => ({ command, description: t(`telegram:commands.${command}`) }));
+}
 
 // Кнопки внизу чата: один невысокий ряд, главные разделы всегда под рукой, команды помнить не нужно
-export const MENU = { projects: '📋 Проекты', backlog: '🗺 Бэклог', more: '⚙️ Ещё' } as const;
-// Подписи прежних версий: у кого клавиатура ещё старая, кнопки продолжают работать
-const LEGACY_MENU = { notify: '🔔 Уведомления', help: '❓ Как пользоваться' } as const;
-const MENU_TEXTS: readonly string[] = [...Object.values(MENU), ...Object.values(LEGACY_MENU)];
-export const MENU_KEYBOARD: OutgoingMessage = {
-  text: '',
-  keyboard: [[MENU.projects, MENU.backlog, MENU.more]],
-  placeholder: 'Указание агенту или задача…',
-};
+type MenuAction = 'projects' | 'backlog' | 'more' | 'help';
+
+// Нажатая кнопка меню. Клавиатура остаётся в чате после смены языка, а у кого-то — с подписями прежних версий
+// (уведомления, справка), поэтому подписи сверяются на всех языках
+function menuAction(text: string): MenuAction | null {
+  for (const locale of LOCALES) {
+    const tr = translatorFor(locale);
+    if (text === tr('telegram:menu.projects')) return 'projects';
+    if (text === tr('telegram:menu.backlog')) return 'backlog';
+    if (text === tr('telegram:menu.more') || text === tr('telegram:legacyMenu.notify'))
+      return 'more';
+    if (text === tr('telegram:legacyMenu.help')) return 'help';
+  }
+  return null;
+}
+
+export function menuKeyboard(): OutgoingMessage {
+  return {
+    text: '',
+    keyboard: [[t('telegram:menu.projects'), t('telegram:menu.backlog'), t('telegram:menu.more')]],
+    placeholder: t('telegram:placeholder'),
+  };
+}
 
 export function isMenuText(text: string): boolean {
-  return MENU_TEXTS.includes(text);
+  return menuAction(text) !== null;
 }
 
-export const HELP_TEXT = [
-  '<b>Как пользоваться</b>',
-  '',
-  '📋 <b>Проекты</b> — карточка проекта и есть пульт: запустить, остановить, пропустить итерацию, журнал, отчёт. Она обновляется на месте.',
-  '',
-  '🗺 <b>Бэклог</b> — очередь задач агента. Открой задачу номером: отметь готовой, отправь в блок, сделай следующей или удали. «➕ Задача» добавляет новую.',
-  '',
-  '✍️ <b>Указание агенту</b> — просто напиши текст в чат. Бот спросит, что с ним сделать: поправить агента сейчас (с текущими правками или откатив их), учесть на следующей итерации, держать всегда или добавить задачей.',
-  '',
-  '📎 <b>Фото и файлы</b> — пришли скриншот, альбом или документ с подписью: бот предложит то же, что и для текста, а вложения получит агент.',
-  '',
-  '📌 <b>Указания</b> — в карточке проекта: все действующие указания, каждое снимается кнопкой.',
-  '',
-  '🔔 <b>Уведомления</b> — итоги итераций, остановки и лимиты приходят сами. Что присылать — в «⚙️ Ещё».',
-  '',
-  '<i>Бот работает, пока Автопилот запущен на компьютере.</i>',
-  expandableHelp(),
-].join('\n');
-
-function expandableHelp(): string {
-  return `<blockquote expandable><b>Команды для тех, кто любит печатать</b>
-/run, /stop, /skip, /plan — запустить, остановить после итерации, пропустить итерацию, спланировать
-/backlog — бэклог, /task текст — новая задача
-/note текст — указание на следующую итерацию
-/steer текст — поправить агента прямо сейчас
-/log, /report — журнал и отчёт
-Если проектов несколько, имя проекта — первым словом: /run royalis</blockquote>`;
+export function welcomeText(): string {
+  return t('telegram:welcome');
 }
 
-export const WELCOME_TEXT = [
-  '✅ <b>Чат подключён к Автопилоту</b>',
-  '',
-  'Сюда будут приходить итоги итераций, остановки и лимиты. Отсюда же можно управлять циклами.',
-  '',
-  'Начни с кнопки <b>📋 Проекты</b> внизу. Любой текст в чат — указание агенту или новая задача.',
-].join('\n');
+function noteKind(kind: NoteScope | 'steer' | 'revert'): string {
+  return t(`telegram:noteKind.${kind}`);
+}
 
-const NOTE_TEXT: Record<NoteScope | 'steer' | 'revert', string> = {
-  next: 'указание следующей итерации',
-  always: 'постоянное указание',
-  plan: 'указание для планирования',
-  steer: 'поправка агенту, правки итерации остаются',
-  revert: 'поправка агенту, правки итерации откатываются, задача начнётся заново',
-};
-
-const SCOPE_LABEL: Record<NoteScope, string> = {
-  next: '📝 следующей итерации',
-  always: '📌 всегда',
-  plan: '🧭 при планировании',
-};
+function scopeLabel(scope: NoteScope): string {
+  return t(`telegram:scope.${scope}`);
+}
 
 // Подтверждения решающих кнопок: что именно сделает действие
-const CONFIRM_TEXT: Partial<
-  Record<string, { title: string; yes: string; about: (project: ProjectSummary) => string }>
-> = {
-  run: {
-    title: 'запустить цикл?',
-    yes: '▶️ Да, запустить',
-    about: project =>
-      `Агент будет брать задачи из бэклога одну за другой: правки и коммиты, затем проверки — итерация принимается или откатывается. Пустой бэклог он допишет сам.\n\n🗺 ${tasksCount(project.openTasks)}`,
-  },
-  plan: {
-    title: 'спланировать бэклог?',
-    yes: '🧭 Да, спланировать',
-    about: () =>
-      'Одна сессия: агент изучит проект и допишет задачи в бэклог. Код он не меняет, после сессии цикл остановится.',
-  },
-  stop: {
-    title: 'остановить после итерации?',
-    yes: '⏸ Да, остановить',
-    about: project =>
-      project.status.iteration !== null
-        ? `Итерация №${project.status.iteration} доработает до конца и пройдёт проверки, затем цикл остановится.`
-        : 'Цикл остановится, не начиная следующую итерацию.',
-  },
-  skip: {
-    title: 'пропустить итерацию?',
-    yes: '⏭ Да, пропустить',
-    about: () =>
-      'Текущая итерация оборвётся, её правки откатятся: коммиты — в отдельную ветку, правки — в git stash. Цикл возьмёт следующую задачу.',
-  },
-};
+function confirmText(
+  action: string,
+  project: ProjectSummary,
+): { title: string; yes: string; about: string } | null {
+  switch (action) {
+    case 'run':
+      return {
+        title: t('telegram:confirm.run.title'),
+        yes: t('telegram:confirm.run.yes'),
+        about: t('telegram:confirm.run.about', { tasks: tasksCount(project.openTasks) }),
+      };
+    case 'plan':
+      return {
+        title: t('telegram:confirm.plan.title'),
+        yes: t('telegram:confirm.plan.yes'),
+        about: t('telegram:confirm.plan.about'),
+      };
+    case 'stop':
+      return {
+        title: t('telegram:confirm.stop.title'),
+        yes: t('telegram:confirm.stop.yes'),
+        about:
+          project.status.iteration !== null
+            ? t('telegram:confirm.stop.aboutIteration', { number: project.status.iteration })
+            : t('telegram:confirm.stop.about'),
+      };
+    case 'skip':
+      return {
+        title: t('telegram:confirm.skip.title'),
+        yes: t('telegram:confirm.skip.yes'),
+        about: t('telegram:confirm.skip.about'),
+      };
+    default:
+      return null;
+  }
+}
 
 // Файл из сообщения Telegram, ещё не сохранённый в проект
 export interface IncomingFile {
@@ -154,7 +142,7 @@ export interface IncomingFile {
 
 function filesLine(count: number): string {
   if (count === 0) return '';
-  return `\n📎 вложений: ${count}`;
+  return t('telegram:files', { count });
 }
 
 // Чего бот ждёт следующим сообщением после кнопки «➕ Задача» или «✍️ Указание»
@@ -210,17 +198,18 @@ export class TelegramCommands {
         return;
       }
       default:
-        return reply.open({ text: `Не знаю команду /${escapeHtml(name)}. Все команды — в /help` });
+        return reply.open({ text: t('telegram:unknownCommand', { name: escapeHtml(name) }) });
     }
   }
 
   // Текст без команды: кнопка меню, ответ на «➕ Задача» / «✍️ Указание» или свободный текст — что с ним сделать, решает человек
   // files — фото и документы сообщения (альбом целиком); они сохраняются в проект, когда ясно, куда их отдать
   public async text(text: string, reply: Reply, files: IncomingFile[] = []): Promise<void> {
-    if (text === MENU.projects) return this.status('', reply);
-    if (text === MENU.backlog) return this.command('backlog', '', reply);
-    if (text === MENU.more || text === LEGACY_MENU.notify) return reply.open(this.moreMessage());
-    if (text === LEGACY_MENU.help) return this.help(reply);
+    const menu = menuAction(text);
+    if (menu === 'projects') return this.status('', reply);
+    if (menu === 'backlog') return this.command('backlog', '', reply);
+    if (menu === 'more') return reply.open(this.moreMessage());
+    if (menu === 'help') return this.help(reply);
     const awaiting = this.awaiting;
     this.awaiting = null;
     if (awaiting) {
@@ -231,16 +220,18 @@ export class TelegramCommands {
         return reply.open(this.textChoice(project, this.remember(text, files), text, files.length));
     }
     const projects = await this.projects();
-    if (!projects) return reply.open({ text: 'Приложение не ответило, попробуй ещё раз' });
-    if (projects.length === 0)
-      return reply.open({ text: 'Проектов пока нет: заведи первый в приложении.' });
+    if (!projects) return reply.open({ text: t('telegram:noAnswer') });
+    if (projects.length === 0) return reply.open({ text: t('telegram:noProjects') });
     const id = this.remember(text, files);
     const project =
       projects.find(item => item.id === this.current) ??
       (projects.length === 1 ? projects[0] : undefined);
     if (!project) {
       return reply.open({
-        text: `✍️ Для какого проекта?${filesLine(files.length)}\n<blockquote>${escapeHtml(cut(text || 'без подписи', 300))}</blockquote>`,
+        text: t('telegram:whichProject', {
+          files: filesLine(files.length),
+          text: escapeHtml(cut(text || t('telegram:noCaption'), 300)),
+        }),
         buttons: projects.map(item => [{ text: item.name, data: `tp:${item.id}:${id}` }]),
       });
     }
@@ -255,10 +246,13 @@ export class TelegramCommands {
     if (action === 'list') return this.listUpdate(reply);
     if (action === 'more') return reply.update(this.moreMessage());
     if (action === 'help')
-      return reply.update({ text: HELP_TEXT, buttons: [[{ text: '‹ Назад', data: 'more' }]] });
+      return reply.update({
+        text: t('telegram:help'),
+        buttons: [[{ text: t('telegram:buttons.back'), data: 'more' }]],
+      });
     if (action === 'ev') return this.toggleEvent(projectId, arg, reply);
     const project = await this.project(projectId);
-    if (!project) return reply.toast('Проект не найден');
+    if (!project) return reply.toast(t('telegram:projectNotFound'));
     this.current = project.id;
     switch (action) {
       case 'open':
@@ -279,7 +273,7 @@ export class TelegramCommands {
         );
       case 'bx': {
         const op = args[3] ?? '';
-        if (!isTaskOp(op)) return reply.toast('Кнопка устарела');
+        if (!isTaskOp(op)) return reply.toast(t('telegram:staleButton'));
         return reply.update(
           await this.backlog.apply(project, Number(arg), args[1] ?? '', args[2] ?? 'o0', op),
         );
@@ -311,7 +305,7 @@ export class TelegramCommands {
   }
 
   private help(reply: Reply): Promise<void> {
-    return reply.open({ ...MENU_KEYBOARD, text: HELP_TEXT });
+    return reply.open({ ...menuKeyboard(), text: t('telegram:help') });
   }
 
   private remember(text: string, files: IncomingFile[] = []): number {
@@ -327,7 +321,7 @@ export class TelegramCommands {
       return;
     }
     const projects = await this.projects();
-    if (!projects) return reply.open({ text: 'Приложение не ответило, попробуй ещё раз' });
+    if (!projects) return reply.open({ text: t('telegram:noAnswer') });
     if (projects.length === 1 && projects[0]) {
       this.current = projects[0].id;
       return reply.open(projectCard(projects[0], undefined, true));
@@ -353,13 +347,13 @@ export class TelegramCommands {
     confirmed: boolean,
   ): Promise<void> {
     const projectId = project.id;
-    const question = CONFIRM_TEXT[action];
+    const question = confirmText(action, project);
     if (question && !confirmed) {
       return reply.update({
-        text: `<b>${escapeHtml(project.name)}</b> · ${question.title}\n\n${question.about(project)}`,
+        text: `<b>${escapeHtml(project.name)}</b> · ${question.title}\n\n${question.about}`,
         buttons: [
           [{ text: question.yes, data: `${action}:${projectId}:y` }],
-          [{ text: '‹ Назад', data: `card:${projectId}` }],
+          [{ text: t('telegram:buttons.back'), data: `card:${projectId}` }],
         ],
       });
     }
@@ -369,30 +363,35 @@ export class TelegramCommands {
       if (result.ok) return reply.update(projectCard(fresh, done, single));
       if (result.error.code === 'repo-dirty') {
         return reply.update({
-          text: `⚠️ <b>${escapeHtml(project.name)}</b>\n${escapeHtml(result.error.message)}.\n\nЗапустить поверх этих правок? Агент увидит их как часть рабочего дерева.`,
+          text: t('telegram:dirty', {
+            project: escapeHtml(project.name),
+            error: escapeHtml(result.error.message),
+          }),
           buttons: [
-            [{ text: '▶️ Запустить с правками', data: `rund:${projectId}` }],
-            [{ text: '‹ Назад', data: `card:${projectId}` }],
+            [{ text: t('telegram:buttons.runDirty'), data: `rund:${projectId}` }],
+            [{ text: t('telegram:buttons.back'), data: `card:${projectId}` }],
           ],
         });
       }
-      return reply.update(projectCard(fresh, `Не вышло: ${result.error.message}`, single));
+      return reply.update(
+        projectCard(fresh, t('telegram:failed', { error: result.error.message }), single),
+      );
     };
     switch (action) {
       case 'run':
         return after(
           await this.router.invoke('loop.start', { projectId, allowDirty: false }),
-          'Цикл запущен',
+          t('telegram:done.run'),
         );
       case 'rund':
         return after(
           await this.router.invoke('loop.start', { projectId, allowDirty: true }),
-          'Цикл запущен поверх незакоммиченных правок',
+          t('telegram:done.runDirty'),
         );
       case 'plan':
         return after(
           await this.router.invoke('loop.planOnce', { projectId, allowDirty: false }),
-          'Идёт сессия планирования',
+          t('telegram:done.plan'),
         );
       case 'review':
         return after(
@@ -401,44 +400,44 @@ export class TelegramCommands {
             allowDirty: false,
             scope: 'new',
           }),
-          'Ревью запущено или пройдёт перед следующей итерацией',
+          t('telegram:done.review'),
         );
       case 'stop':
         return after(
           await this.router.invoke('loop.stop', { projectId, mode: 'soft' }),
-          'Остановится после текущей итерации',
+          t('telegram:done.stop'),
         );
       case 'now':
         return after(
           await this.router.invoke('loop.stop', { projectId, mode: 'now' }),
-          'Остановлен, правки итерации остались в рабочих папках',
+          t('telegram:done.now'),
         );
       case 'rev':
         return after(
           await this.router.invoke('loop.stop', { projectId, mode: 'revert' }),
-          'Остановлен, правки итерации откатываются',
+          t('telegram:done.revert'),
         );
       case 'keep':
         return after(
           await this.router.invoke('loop.cancelStop', { projectId }),
-          'Остановка отменена, цикл продолжает',
+          t('telegram:done.keep'),
         );
       case 'wake':
         return after(
           await this.router.invoke('loop.skipPause', { projectId }),
-          'Ожидание пропущено',
+          t('telegram:done.wake'),
         );
       case 'skip':
         return after(
           await this.router.invoke('loop.abortIteration', { projectId }),
-          'Итерация прерывается, её правки откатятся',
+          t('telegram:done.skip'),
         );
       case 'log':
         return this.log(project, reply);
       case 'report':
         return reply.update(reportRanges(project));
       default:
-        return reply.toast('Кнопка устарела');
+        return reply.toast(t('telegram:staleButton'));
     }
   }
 
@@ -448,23 +447,22 @@ export class TelegramCommands {
     if (!result.ok) return reply.toast(result.error.message);
     const icons = { info: '·', warn: '⚠️', error: '❌' };
     const lines = result.value.map(
-      line =>
-        `${new Date(line.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })} ${icons[line.level]} ${cut(line.text, 160)}`,
+      line => `${formatTime(new Date(line.at))} ${icons[line.level]} ${cut(line.text, 160)}`,
     );
     const recent = lines.slice(-5);
     const earlier = lines.slice(0, -5);
     await reply.update({
       text: [
-        `📜 <b>${escapeHtml(project.name)}</b> · журнал`,
+        t('telegram:journal', { project: escapeHtml(project.name) }),
         ...(earlier.length > 0 ? [expandable(earlier.join('\n'))] : []),
         recent.length > 0
           ? `<blockquote>${escapeHtml(recent.join('\n'))}</blockquote>`
-          : '<i>Журнал пуст</i>',
+          : t('telegram:journalEmpty'),
       ].join('\n'),
       buttons: [
         [
-          { text: '‹ Проект', data: `card:${project.id}` },
-          { text: '🔄 Обновить', data: `log:${project.id}` },
+          { text: t('telegram:buttons.project'), data: `card:${project.id}` },
+          { text: t('telegram:buttons.refresh'), data: `log:${project.id}` },
         ],
       ],
     });
@@ -472,8 +470,8 @@ export class TelegramCommands {
 
   private async report(project: ProjectSummary, range: string, reply: Reply): Promise<void> {
     const parsed = reportRangeSchema.safeParse(range);
-    if (!parsed.success) return reply.toast('Кнопка устарела');
-    await reply.toast('Собираю отчёт…');
+    if (!parsed.success) return reply.toast(t('telegram:staleButton'));
+    await reply.toast(t('telegram:buildingReport'));
     const result = await this.router.invoke('reports.build', {
       projectId: project.id,
       range: parsed.data,
@@ -481,14 +479,14 @@ export class TelegramCommands {
     if (!result.ok)
       return reply.update({
         text: escapeHtml(result.error.message),
-        buttons: [[{ text: '‹ Назад', data: `rep:${project.id}` }]],
+        buttons: [[{ text: t('telegram:buttons.back'), data: `rep:${project.id}` }]],
       });
     await reply.update({
       text: reportText(project.name, result.value),
       buttons: [
         [
-          { text: '‹ Периоды', data: `rep:${project.id}` },
-          { text: '‹ Проект', data: `card:${project.id}` },
+          { text: t('telegram:buttons.periods'), data: `rep:${project.id}` },
+          { text: t('telegram:buttons.project'), data: `card:${project.id}` },
         ],
       ],
     });
@@ -519,7 +517,7 @@ export class TelegramCommands {
         ? await this.router.invoke('notes.add', { projectId: project.id, text, scope: 'next' })
         : await this.router.invoke('loop.steer', { projectId: project.id, text, mode: 'continue' });
     await reply.open(
-      this.noteDone(project, result, NOTE_TEXT[name === 'note' ? 'next' : 'steer'], text),
+      this.noteDone(project, result, noteKind(name === 'note' ? 'next' : 'steer'), text),
     );
   }
 
@@ -530,7 +528,7 @@ export class TelegramCommands {
   ): Promise<{ project: ProjectSummary; text: string } | null> {
     const projects = await this.projects();
     if (!projects) {
-      await reply.open({ text: 'Приложение не ответило, попробуй ещё раз' });
+      await reply.open({ text: t('telegram:noAnswer') });
       return null;
     }
     const [first = '', ...rest] = args.trim().split(/\s+/);
@@ -541,7 +539,10 @@ export class TelegramCommands {
       (projects.length === 1 ? projects[0] : undefined);
     if (!project) {
       await reply.open({
-        text: `Укажи проект первым словом: /${name} <i>проект текст</i>\nПроекты: ${projects.map(item => escapeHtml(item.name)).join(', ')}`,
+        text: t('telegram:nameFirst', {
+          command: name,
+          projects: projects.map(item => escapeHtml(item.name)).join(', '),
+        }),
       });
       return null;
     }
@@ -551,8 +552,8 @@ export class TelegramCommands {
 
   private notePrompt(project: ProjectSummary): OutgoingMessage {
     return {
-      text: `✍️ <b>${escapeHtml(project.name)}</b> · указание агенту\n\nНапиши его одним сообщением — потом выберешь, когда применить.`,
-      buttons: [[{ text: 'Отмена', data: `card:${project.id}` }]],
+      text: t('telegram:notePrompt', { project: escapeHtml(project.name) }),
+      buttons: [[{ text: t('telegram:buttons.cancel'), data: `card:${project.id}` }]],
     };
   }
 
@@ -563,18 +564,23 @@ export class TelegramCommands {
     files = 0,
   ): OutgoingMessage {
     const rows = [
-      [{ text: '📝 На следующей итерации', data: `tn:${project.id}:${id}` }],
+      [{ text: t('telegram:buttons.noteNext'), data: `tn:${project.id}:${id}` }],
       [
-        { text: '📌 Всегда', data: `ta:${project.id}:${id}` },
-        { text: '🧭 При планировании', data: `tl:${project.id}:${id}` },
+        { text: t('telegram:buttons.noteAlways'), data: `ta:${project.id}:${id}` },
+        { text: t('telegram:buttons.notePlan'), data: `tl:${project.id}:${id}` },
       ],
-      [{ text: '🗺 Добавить задачей в бэклог', data: `tk:${project.id}:${id}` }],
+      [{ text: t('telegram:buttons.noteTask'), data: `tk:${project.id}:${id}` }],
     ];
     if (project.status.phase !== 'stopped')
-      rows.unshift([{ text: '⚡️ Поправить агента сейчас', data: `sc:${project.id}:${id}` }]);
+      rows.unshift([{ text: t('telegram:buttons.steerNow'), data: `sc:${project.id}:${id}` }]);
     return {
-      text: `✍️ <b>${escapeHtml(project.name)}</b> · что сделать с ${files > 0 ? 'сообщением' : 'текстом'}?${filesLine(files)}\n<blockquote expandable>${escapeHtml(cut(text || 'без подписи', 1500))}</blockquote>`,
-      buttons: [...rows, [{ text: 'Отмена', data: `card:${project.id}` }]],
+      text: t('telegram:textChoice', {
+        project: escapeHtml(project.name),
+        what: files > 0 ? t('telegram:message') : t('telegram:text'),
+        files: filesLine(files),
+        text: escapeHtml(cut(text || t('telegram:noCaption'), 1500)),
+      }),
+      buttons: [...rows, [{ text: t('telegram:buttons.cancel'), data: `card:${project.id}` }]],
     };
   }
 
@@ -586,17 +592,21 @@ export class TelegramCommands {
   ): OutgoingMessage {
     if (!result.ok)
       return {
-        text: `Не вышло: ${escapeHtml(result.error.message)}`,
-        buttons: [[{ text: '‹ Проект', data: `card:${project.id}` }]],
+        text: t('telegram:failed', { error: escapeHtml(result.error.message) }),
+        buttons: [[{ text: t('telegram:buttons.project'), data: `card:${project.id}` }]],
       };
     return {
-      text: `✅ <b>${escapeHtml(project.name)}</b> · ${what}\n<blockquote expandable>${escapeHtml(cut(text, 1500))}</blockquote>`,
-      buttons: [[{ text: '‹ Проект', data: `card:${project.id}` }]],
+      text: t('telegram:noteDone', {
+        project: escapeHtml(project.name),
+        what,
+        text: escapeHtml(cut(text, 1500)),
+      }),
+      buttons: [[{ text: t('telegram:buttons.project'), data: `card:${project.id}` }]],
     };
   }
 
   private async pendingFor(project: ProjectSummary, id: number, reply: Reply): Promise<void> {
-    if (!this.pending || this.pending.id !== id) return reply.toast('Этот текст уже обработан');
+    if (!this.pending || this.pending.id !== id) return reply.toast(t('telegram:processed'));
     await reply.update(this.textChoice(project, id, this.pending.text, this.pending.files.length));
   }
 
@@ -606,19 +616,19 @@ export class TelegramCommands {
     id: number,
     reply: Reply,
   ): Promise<void> {
-    if (!this.pending || this.pending.id !== id) return reply.toast('Этот текст уже обработан');
+    if (!this.pending || this.pending.id !== id) return reply.toast(t('telegram:processed'));
     const pending = this.pending;
     const text = pending.text;
     this.pending = null;
     if (action === 'tk') return reply.update(await this.addTask(project, text, pending.files));
-    if (pending.files.length > 0) await reply.toast('Сохраняю вложения…');
+    if (pending.files.length > 0) await reply.toast(t('telegram:savingFiles'));
     const saved = await this.saveFiles(project, pending.files);
     if (!saved.ok) {
       this.pending = pending;
       return reply.update(this.noteDone(project, saved, '', text));
     }
     const attachments = saved.value.map(item => item.file);
-    const body = text || 'Смотри вложения';
+    const body = text || t('telegram:seeAttachments');
     if (action === 'ts' || action === 'tr') {
       const mode: SteerMode = action === 'tr' ? 'revert' : 'continue';
       const result = await this.router.invoke('loop.steer', {
@@ -629,7 +639,7 @@ export class TelegramCommands {
       });
       if (!result.ok) this.pending = pending;
       return reply.update(
-        this.noteDone(project, result, NOTE_TEXT[action === 'tr' ? 'revert' : 'steer'], text),
+        this.noteDone(project, result, noteKind(action === 'tr' ? 'revert' : 'steer'), text),
       );
     }
     const scopes = { tn: 'next', ta: 'always', tl: 'plan' } as const satisfies Record<
@@ -643,7 +653,7 @@ export class TelegramCommands {
       attachments,
     });
     if (!result.ok) this.pending = pending;
-    await reply.update(this.noteDone(project, result, NOTE_TEXT[scopes[action]], text));
+    await reply.update(this.noteDone(project, result, noteKind(scopes[action]), text));
   }
 
   // Файлы из чата — во вложения проекта; первая ошибка останавливает сохранение
@@ -676,29 +686,25 @@ export class TelegramCommands {
       item =>
         `${isImageFile(item.file) ? '!' : ''}[${item.name.replace(/[[\]]/g, '')}](${item.ref})`,
     );
-    const [title = '', ...rest] = (text.trim() || 'Задача по вложениям').split('\n');
+    const [title = '', ...rest] = (text.trim() || t('telegram:attachmentsTask')).split('\n');
     return this.backlog.add(project, [title, ...rest, ...lines].join('\n'));
   }
 
   // Поправка на ходу: продолжить с правками итерации или откатить их и начать задачу заново — как в окне приложения
   private async steerChoice(project: ProjectSummary, id: number, reply: Reply): Promise<void> {
-    if (!this.pending || this.pending.id !== id) return reply.toast('Этот текст уже обработан');
-    const rows = [[{ text: '▶️ Продолжить с текущими правками', data: `ts:${project.id}:${id}` }]];
+    if (!this.pending || this.pending.id !== id) return reply.toast(t('telegram:processed'));
+    const rows = [[{ text: t('telegram:buttons.steerContinue'), data: `ts:${project.id}:${id}` }]];
     if (project.status.phase === 'working')
-      rows.push([{ text: '↩️ Откатить правки и начать заново', data: `tr:${project.id}:${id}` }]);
+      rows.push([{ text: t('telegram:buttons.steerRevert'), data: `tr:${project.id}:${id}` }]);
     await reply.update({
       text: [
-        `⚡️ <b>${escapeHtml(project.name)}</b> · поправить агента сейчас`,
+        t('telegram:steer.title', { project: escapeHtml(project.name) }),
         `<blockquote expandable>${escapeHtml(cut(this.pending.text, 1500))}</blockquote>`,
-        'Что делать с правками текущей итерации?',
-        '<i>Откат ничего не теряет: коммиты попытки уйдут в отдельную ветку, правки — в git stash.</i>',
-        ...(project.status.phase === 'working'
-          ? []
-          : [
-              '<i>Откатить можно, только пока агент работает над задачей, а не чинит проверку.</i>',
-            ]),
+        t('telegram:steer.question'),
+        t('telegram:steer.safe'),
+        ...(project.status.phase === 'working' ? [] : [t('telegram:steer.working')]),
       ].join('\n'),
-      buttons: [...rows, [{ text: '‹ Назад', data: `tp:${project.id}:${id}` }]],
+      buttons: [...rows, [{ text: t('telegram:buttons.back'), data: `tp:${project.id}:${id}` }]],
     });
   }
 
@@ -706,21 +712,20 @@ export class TelegramCommands {
   private async notesMessage(project: ProjectSummary, notice?: string): Promise<OutgoingMessage> {
     const result = await this.router.invoke('notes.list', { projectId: project.id });
     const back = [
-      { text: '‹ Проект', data: `card:${project.id}` },
-      { text: '✍️ Новое', data: `note:${project.id}` },
+      { text: t('telegram:buttons.project'), data: `card:${project.id}` },
+      { text: t('telegram:buttons.newNote'), data: `note:${project.id}` },
     ];
     if (!result.ok)
       return {
-        text: `Не удалось прочитать указания: ${escapeHtml(result.error.message)}`,
+        text: t('telegram:notes.failed', { error: escapeHtml(result.error.message) }),
         buttons: [back],
       };
     const notes = result.value;
-    const lines = [`📌 <b>${escapeHtml(project.name)}</b> · указания агенту`, ''];
-    if (notes.length === 0)
-      lines.push('Указаний нет. Любой текст в чат или «✍️ Новое» добавят его.');
+    const lines = [t('telegram:notes.title', { project: escapeHtml(project.name) }), ''];
+    if (notes.length === 0) lines.push(t('telegram:notes.empty'));
     notes.forEach((note, index) =>
       lines.push(
-        `<b>${index + 1}.</b> <i>${SCOPE_LABEL[note.scope]}</i>\n${escapeHtml(cut(note.text, 300))}`,
+        `<b>${index + 1}.</b> <i>${scopeLabel(note.scope)}</i>\n${escapeHtml(cut(note.text, 300))}`,
       ),
     );
     if (notice) lines.push('', `✔︎ ${escapeHtml(notice)}`);
@@ -749,7 +754,7 @@ export class TelegramCommands {
     const list = await this.router.invoke('notes.list', { projectId: project.id });
     const note = list.ok ? list.value[index] : undefined;
     if (!note || noteFingerprint(note) !== print)
-      return reply.update(await this.notesMessage(project, 'Список успел измениться — вот свежий'));
+      return reply.update(await this.notesMessage(project, t('telegram:notes.changed')));
     const result = await this.router.invoke('notes.remove', {
       projectId: project.id,
       noteId: note.id,
@@ -757,7 +762,9 @@ export class TelegramCommands {
     await reply.update(
       await this.notesMessage(
         project,
-        result.ok ? `Указание ${index + 1} снято` : `Не вышло: ${result.error.message}`,
+        result.ok
+          ? t('telegram:notes.removed', { index: index + 1 })
+          : t('telegram:failed', { error: result.error.message }),
       ),
     );
   }
@@ -767,7 +774,7 @@ export class TelegramCommands {
     const notify = this.notifyMessage();
     return {
       ...notify,
-      buttons: [...(notify.buttons ?? []), [{ text: '❓ Как пользоваться', data: 'help' }]],
+      buttons: [...(notify.buttons ?? []), [{ text: t('telegram:buttons.help'), data: 'help' }]],
     };
   }
 
@@ -775,20 +782,20 @@ export class TelegramCommands {
     const events = this.settings.get().telegram.events;
     const mark = (on: boolean): string => (on ? '✅' : '▫️');
     const iterations: { value: TelegramIterationEvents; text: string }[] = [
-      { value: 'all', text: 'Все' },
-      { value: 'failures', text: 'Откаты' },
-      { value: 'off', text: 'Нет' },
+      { value: 'all', text: t('telegram:buttons.eventsAll') },
+      { value: 'failures', text: t('telegram:buttons.eventsFailures') },
+      { value: 'off', text: t('telegram:buttons.eventsOff') },
     ];
     return {
-      text: '🔔 <b>Уведомления</b>\nЧто присылать в этот чат.\n\n<b>Итоги итераций</b>\n<i>Ежедневная сводка и остальное — в настройках приложения.</i>',
+      text: t('telegram:notify'),
       buttons: [
         iterations.map(option => ({
           text: `${events.iterations === option.value ? '● ' : ''}${option.text}`,
           data: `ev:it:${option.value}`,
         })),
         [
-          { text: `${mark(events.stops)} Остановки`, data: 'ev:stops:' },
-          { text: `${mark(events.limits)} Лимиты`, data: 'ev:limits:' },
+          { text: `${mark(events.stops)} ${t('telegram:buttons.stops')}`, data: 'ev:stops:' },
+          { text: `${mark(events.limits)} ${t('telegram:buttons.limits')}`, data: 'ev:limits:' },
         ],
       ],
     };
@@ -801,7 +808,7 @@ export class TelegramCommands {
       events.iterations = value;
     else if (kind === 'stops') events.stops = !events.stops;
     else if (kind === 'limits') events.limits = !events.limits;
-    else return reply.toast('Кнопка устарела');
+    else return reply.toast(t('telegram:staleButton'));
     await this.settings.save({ ...current, telegram: { ...current.telegram, events } });
     await reply.update(this.moreMessage());
   }
@@ -814,11 +821,11 @@ export class TelegramCommands {
   ): Promise<ProjectSummary | null> {
     const projects = await this.projects();
     if (!projects) {
-      await reply.open({ text: 'Приложение не ответило, попробуй ещё раз' });
+      await reply.open({ text: t('telegram:noAnswer') });
       return null;
     }
     if (projects.length === 0) {
-      await reply.open({ text: 'Проектов пока нет: заведи первый в приложении.' });
+      await reply.open({ text: t('telegram:noProjects') });
       return null;
     }
     const target = action === 'backlog' ? 'backlog' : 'card';
@@ -838,8 +845,8 @@ export class TelegramCommands {
         ...choice,
         text:
           matches.length === 0
-            ? `Проект «${escapeHtml(args.trim())}» не найден. Выбери:`
-            : 'Подходит несколько проектов, выбери:',
+            ? t('telegram:resolve.notFound', { name: escapeHtml(args.trim()) })
+            : t('telegram:resolve.several'),
       });
       return null;
     }

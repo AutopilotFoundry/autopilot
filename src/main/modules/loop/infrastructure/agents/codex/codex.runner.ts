@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { ProcessRunner } from '../../../../../platform/process/process-runner';
+import { t } from '../../../../../shared/i18n';
 import type {
   AgentRunnerPort,
   AgentSessionRequest,
@@ -70,7 +71,7 @@ export class CodexRunner implements AgentRunnerPort {
       ['exec', '--model', model, '--skip-git-repo-check', '-'],
       {
         cwd,
-        input: 'Ответь одним словом: ok',
+        input: t('agent:probe'),
         timeoutMs: 120_000,
       },
     );
@@ -100,7 +101,10 @@ export class CodexRunner implements AgentRunnerPort {
         input: request.prompt,
         timeoutMs: request.timeoutMs,
       });
-      if (result.timedOut) throw new Error(`Codex не ответил за ${request.timeoutMs / 1000} с`);
+      if (result.timedOut)
+        throw new Error(
+          t('journal:agent.noAnswer', { agent: 'Codex', seconds: request.timeoutMs / 1000 }),
+        );
       // Ответ — только последнее сообщение модели; общий вывод с ходом работы и stderr — для разбора ошибки и лимита
       const answer = await readFile(answerPath, 'utf8').catch(() => '');
       if (result.code !== 0 || !answer.trim()) return { text: result.output.trim(), costUsd: null };
