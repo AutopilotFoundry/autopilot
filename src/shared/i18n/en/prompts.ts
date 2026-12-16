@@ -342,6 +342,8 @@ check in a browser, do the rest and write in analysis.md what to check and where
     slot: 'You work in a separate copy of the repositories (slot {{slot}}); other agents work in parallel in their own copies:\n{{dirs}}\nWork and commit only here. Do not switch branches and do not touch other copies or the project folder itself: when the task is done, the loop merges your branch into the main one.',
     slotPorts:
       'Ports of this copy: {{ports}}. Start dev servers and open the browser only on them: the default ports belong to other copies.',
+    slotEnvironment:
+      'The loop has already started this copy’s environment and keeps it until the run ends: the servers on the ports above run from your copy, check your code on them. Do not start them again or stop them. Changed server code that does not reload by itself — restart the environment from the folder {{dir}}:\n```\n{{restart}}\n```',
   },
   subagents: {
     role: '### {{name}}\nWhen: {{description}}\n\n{{prompt}}',

@@ -254,6 +254,18 @@ export function gitRulesAddendum(project: Project, branch: string | null): strin
           }),
         ]
       : []),
+    ...(slot !== null && project.config.parallel.start.trim()
+      ? [
+          t('prompts:git.slotEnvironment', {
+            dir: project.workDir,
+            restart: [project.config.parallel.stop, project.config.parallel.start]
+              .map(command => command.trim())
+              .filter(command => command !== '')
+              .map(command => project.expand(command))
+              .join('\n'),
+          }),
+        ]
+      : []),
     ...(loop.git.commitRules.trim()
       ? [t('prompts:git.rules', { rules: loop.git.commitRules.trim() })]
       : []),
