@@ -18,6 +18,9 @@ export interface RunOptions {
   onSpawn?: (pid: number) => void;
   // Текст на stdin: так передаётся промпт агенту, командная строка Windows ограничена по длине
   input?: string;
+  // Итог — по выходу самого процесса, а не по закрытию вывода: серверы, которые команда оставила в фоне
+  // с унаследованным выводом, не задерживают её
+  settleOnExit?: boolean;
 }
 
 export interface RunResult {
@@ -30,6 +33,7 @@ export interface RunResult {
 
 const MAX_OUTPUT = 2_000_000;
 const KILL_GRACE_MS = 5_000;
+const EXIT_DRAIN_MS = 200;
 
 // Запуск процессов: таймаут и остановка убирают и всех потомков (npx, tsc, node)
 export class ProcessRunner {
@@ -126,6 +130,15 @@ export class ProcessRunner {
         finish(null);
       });
       child.on('close', code => finish(code));
+      child.on('exit', code => {
+        if (!options.settleOnExit) return;
+        // Хвост вывода успевает дойти, затем каналы закрываются: фоновым процессам писать больше некуда
+        setTimeout(() => {
+          finish(code);
+          child.stdout?.destroy();
+          child.stderr?.destroy();
+        }, EXIT_DRAIN_MS);
+      });
     });
   }
 }
