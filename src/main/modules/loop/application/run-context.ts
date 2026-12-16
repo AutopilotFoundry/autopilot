@@ -149,6 +149,7 @@ export class RunContext {
   private pause: AbortController | null = null;
   // Стоп текущей итерации и общий сигнал «итерация или весь цикл», которым обрываются сессии и проверки
   private iterationStop: AbortController | null = null;
+  private waitingLive = false;
   private iterationSignal: AbortSignal | null = null;
   // Текущая сессия агента и поправка человека, ради которой её остановили
   private sessionStop: AbortController | null = null;
@@ -173,13 +174,28 @@ export class RunContext {
 
   // Занять живое приложение на сессию с браузером: при параллельной работе ждёт, пока его освободит другой слот.
   // Возвращает освобождение; без очереди — пустое
+  // Место в очереди к живому приложению. Прерванная итерация уходит из очереди как прерванная (откат, без сбоя),
+  // жёсткий стоп — как стоп запуска
   public async holdLiveApp(): Promise<() => void> {
     const live = this.shared.live;
     if (!live) return () => undefined;
     const label = this.shared.logPrefix || this.project.name;
     if (live.holder !== null)
       await this.log('info', t('journal:parallel.liveWait', { holder: live.holder }));
-    return live.acquire(label, this.signal);
+    this.waitingLive = true;
+    try {
+      return await live.acquire(label, this.signal);
+    } catch (error) {
+      this.throwIfAborted();
+      throw error;
+    } finally {
+      this.waitingLive = false;
+    }
+  }
+
+  // Итерация ещё ждёт живое приложение: агент не начинал, мягкий стоп может её отменить
+  public get waitsForLiveApp(): boolean {
+    return this.waitingLive;
   }
 
   public agentLimited(key: string): boolean {
