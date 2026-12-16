@@ -1,5 +1,6 @@
 import { effectiveTagRules, primaryAgent, sessionModel } from '@shared/project-config';
 import type { ModelProfileKey, ProjectConfig, TagModel } from '@shared/project-config';
+import { NO_BROWSER_TAG } from '@shared/tasks';
 
 // review — сессия независимого ревьюера: модель профиля «Планирование» или своя модель ревью; docs — сверка
 // документации с кодом моделью профиля «Задача»
@@ -27,7 +28,9 @@ export interface SessionTask {
 // Браузер решает режим проекта: tagged — по меткам, always — задачам и починкам, never — никогда
 export class AgentProfilePolicy {
   // Нужен ли браузер работе над задачей с такими метками: always — всегда, tagged — если метка включает браузер
+  // Метка [nobrowser] важнее остальных и режима «всегда»: человек явно сказал, что браузер задаче не нужен
   public usesBrowser(config: ProjectConfig, tags: string[]): boolean {
+    if (tags.includes(NO_BROWSER_TAG)) return false;
     if (config.browser.mode === 'always') return true;
     if (config.browser.mode === 'never') return false;
     return effectiveTagRules(config.tagRules).some(rule => rule.chrome && tags.includes(rule.tag));
@@ -52,7 +55,7 @@ export class AgentProfilePolicy {
       }
     }
     if (mode === 'task') chrome = this.usesBrowser(config, tags);
-    if (config.browser.mode === 'always' && mode === 'fix') chrome = true;
+    if (config.browser.mode === 'always' && mode === 'fix') chrome = !tags.includes(NO_BROWSER_TAG);
     const models = [...tagModels.values()];
     const { model, effort } = sessionModel(primaryAgent(config), profile, models);
     return {

@@ -266,6 +266,8 @@ split your subtask into parts (split). Briefly write ideas for new tasks in anal
     authorPmNote: ': the product manager will read them when planning',
   },
   sizing: {
+    noBrowser:
+      'no browser even if other tags give one: the change is checked by code and tests, the task runs in parallel with browser ones',
     browser: 'needs a check in the browser',
     body: `
 
