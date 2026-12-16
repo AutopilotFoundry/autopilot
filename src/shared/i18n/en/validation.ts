@@ -17,6 +17,7 @@ export const validation = {
   required: 'required',
   invalid: 'invalid value',
   issue: '{{path}} — {{message}}',
+  copyDir: 'Folder: a path inside the repository, without .. or a leading /',
   portName: 'Port name: Latin letters, digits, - and _',
   envName: 'Variable name: Latin letters, digits and _',
   portUnique: 'Port names must be unique',

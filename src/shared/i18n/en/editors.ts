@@ -166,7 +166,7 @@ export const editors = {
       about:
         'Several agents work on different tasks at once, each in its own copy of the repositories; finished branches merge one at a time',
       keywords:
-        'parallel slots worktree copies merge queue rebase ports concurrent agents at once exclusive',
+        'parallel slots worktree copies merge queue rebase ports concurrent agents at once exclusive node_modules dependencies clone',
     },
   },
   screen: {
@@ -803,9 +803,12 @@ export const editors = {
     },
     mergeSafety:
       'Always, whatever the choice: branches merge one at a time, each is rebased onto the fresh main branch and checked again on the result, and the main branch only moves forward, without merge commits. A conflict or a red check gets a short agent session; if that fails, the branch stays untouched and waits for you.',
+    copyDirs: 'Folders from the project',
+    copyDirsHint:
+      'A new copy takes these folders of each repository from the project folder instead of installing them again: dependencies and build caches. On macOS and Linux files are cloned — almost instantly and without extra disk space. Links inside are copied as they are, so a link to a neighbouring repository leads to the neighbour within the same copy. Python virtual environments (.venv) store their own path — install them with the setup command.',
     setup: 'Preparing a copy',
     setupHint:
-      'Runs in a new copy before its first task: installing dependencies and the like. Ports of the slot are in its environment and in {port:name}. Copies are kept between runs, so this runs rarely.',
+      'Runs in a new copy before its first task, after the folders from the project: installing what is missing, building libraries and the like. Ports of the slot are in its environment and in {port:name}. Copies are kept between runs, so this runs rarely.',
     setupEveryTask: 'Prepare before every task',
     setupEveryTaskAbout:
       'For projects where dependencies change often. Slower: the command runs before each task of the slot.',

@@ -194,7 +194,9 @@ bin/autopilot.mjs      # CLI: list, status, start, stop [--now|--revert], note [
 - `config.parallel.slots > 1` — `ParallelLoop` (`loop/application/parallel`) вместо цикла в самих репозиториях. Слот —
   копии репозиториев (`WorktreePool`, папка `worktrees/<проект>/slot-N` в данных приложения, та же раскладка) и
   `SlotProject`: `repoDir`/`workDir` — копия, `sourceDir` — папка проекта, `env`/`ports`/`expand` — порты слота
-  (`{port:имя}` в командах проверок и подготовки). Контекст слота — свой `RunContext` с `SlotRun` (стоп общий с
+  (`{port:имя}` в командах проверок и подготовки). Папки `parallel.copyDirs` (по умолчанию `node_modules`) новая копия
+  клонирует из папки проекта (`platform/files/clone-dir.ts`: `cp -c` на macOS, reflink на Linux) до команды подготовки;
+  относительные ссылки ведут к соседям той же копии. Контекст слота — свой `RunContext` с `SlotRun` (стоп общий с
   запуском), лимиты агентов и номера итераций — общие (`AgentLimits`, `IterationNumbers`). Слот ведёт задачу до конца
   в её ветке от основной; ревью, сверка документации и планирование — по одному слоту за раз, их коммиты становятся
   сделанной задачей в очереди (`BacklogService.addMerge`). Эксклюзивные метки и `solo` — `SlotSchedulingPolicy`.

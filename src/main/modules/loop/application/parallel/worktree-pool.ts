@@ -1,9 +1,10 @@
-import { realpath, rm, stat } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { mkdir, realpath, rm, stat } from 'node:fs/promises';
+import { dirname, join, relative, sep } from 'node:path';
 
 import type { SlotPortLease } from '@shared/loop';
 import { MAX_SLOTS } from '@shared/project-config';
 
+import { cloneDir } from '../../../../platform/files/clone-dir';
 import type { GitClient } from '../../../../platform/git/git.client';
 import { isPortFree } from '../../../../platform/net/port-probe';
 import type { ProcessRunner } from '../../../../platform/process/process-runner';
@@ -56,14 +57,27 @@ export class WorktreePool {
         if ((await this.git.dirtyFiles(copy)).length > 0)
           await this.git.stash(copy, t('journal:parallel.leftoversStash', { name }));
         await this.git.checkoutDetached(copy, target);
-        continue;
+      } else {
+        // Папка, оставшаяся от удалённой копии, мешает git: она внутри папки копий приложения и удаляется
+        if (await exists(copy)) await this.removeInside(copy);
+        await this.git.addWorktree(source, copy, target);
+        created = true;
       }
-      // Папка, оставшаяся от удалённой копии, мешает git: она внутри папки копий приложения и удаляется
-      if (await exists(copy)) await this.removeInside(copy);
-      await this.git.addWorktree(source, copy, target);
-      created = true;
+      await this.copyDirs(project, source, copy);
     }
     return { project: slot, created };
+  }
+
+  // Папки из настроек (зависимости, кэши), которых в копии нет: берутся из папки проекта до команды подготовки.
+  // Есть в копии — не трогаются: их могла обновить подготовка или работа слота
+  private async copyDirs(project: Project, source: string, copy: string): Promise<void> {
+    for (const dir of project.config.parallel.copyDirs) {
+      const from = join(source, dir);
+      const to = join(copy, dir);
+      if (!(await exists(from)) || (await exists(to))) continue;
+      await mkdir(dirname(to), { recursive: true });
+      await cloneDir(this.processes, from, to);
+    }
   }
 
   // Подготовка копии командой из настроек; сбой — ошибка с хвостом вывода
