@@ -1,4 +1,12 @@
-import { BadgeCheck, BookOpen, ClipboardList, Compass, Hammer, ScanSearch } from 'lucide-react';
+import {
+  BadgeCheck,
+  BookOpen,
+  ClipboardList,
+  Compass,
+  GitMerge,
+  Hammer,
+  ScanSearch,
+} from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 import { kindLabel } from '@shared/iteration-labels';
@@ -89,7 +97,7 @@ export function PhaseDot({ phase, className = '' }: { phase: LoopPhase; classNam
 }
 
 // Вид итерации иконкой: работа над задачей, требования и приёмка продакт-менеджера, ревью, планирование,
-// документация. Тот же набор, что значки в Telegram (KIND_EMOJI)
+// документация, слияние ветки. Тот же набор, что значки в Telegram (KIND_EMOJI)
 const KIND_ICONS: Record<IterationKind, LucideIcon> = {
   task: Hammer,
   spec: ClipboardList,
@@ -97,6 +105,7 @@ const KIND_ICONS: Record<IterationKind, LucideIcon> = {
   review: ScanSearch,
   plan: Compass,
   docs: BookOpen,
+  merge: GitMerge,
 };
 
 // Цвет вида работы: постоянный оттенок на всех темах, чтобы вид узнавался с первого взгляда. Итог задачи
@@ -108,6 +117,7 @@ const KIND_COLORS: Record<IterationKind, string> = {
   review: '#f59e0b',
   plan: '#ec4899',
   docs: '#64748b',
+  merge: '#22c55e',
 };
 
 // Отметка итерации в списке: иконка и её цвет — вид работы, фигура в углу — итог формой и цветом

@@ -15,16 +15,16 @@ import { useState } from 'react';
 
 import type { ProjectDetails } from '@shared/api';
 import { kindLabel } from '@shared/iteration-labels';
-import type { LoopStatus, SteerMode } from '@shared/loop';
+import type { LoopStatus } from '@shared/loop';
 import { reviewerQueue, taskAuthor } from '@shared/project-config';
 import type { ReviewScopeKind } from '@shared/project-config';
 
-import { AttachBar, AttachDropZone, useAttachments } from '../components/attachments';
 import { agentTitle } from '../components/config-editors';
 import { ConfirmDialog } from '../components/confirm';
 import { JournalDock } from '../components/journal-dock';
 import { OutcomeMark, PhaseDot } from '../components/marks';
-import { Banner, Button, IconButton, Textarea } from '../components/ui';
+import { AbortDialog, SteerDialog } from '../components/slot-actions';
+import { Banner, Button, IconButton } from '../components/ui';
 import { ApiError, call, errorText } from '../lib/api';
 import { duration, shortPath, time } from '../lib/format';
 import { t } from '../lib/i18n';
@@ -341,8 +341,6 @@ function ActionDescription({
   );
 }
 
-const STEER_OPTIONS: SteerMode[] = ['continue', 'revert'];
-
 function LoopControls({
   projectId,
   status,
@@ -357,9 +355,6 @@ function LoopControls({
   const [dirtyPrompt, setDirtyPrompt] = useState<'start' | 'plan' | 'review' | null>(null);
   const [abortConfirm, setAbortConfirm] = useState(false);
   const [steerOpen, setSteerOpen] = useState(false);
-  const [steerText, setSteerText] = useState('');
-  const [steerMode, setSteerMode] = useState<SteerMode>('continue');
-  const steerAttachments = useAttachments(projectId);
   const [stashConfirm, setStashConfirm] = useState(false);
   // Решающие действия сначала описываются в диалоге: что именно произойдёт и когда цикл остановится
   const [confirm, setConfirm] = useState<'start' | 'plan' | 'review' | 'stop' | null>(null);
@@ -371,12 +366,9 @@ function LoopControls({
   const stop = useAction('loop.stop');
   const cancel = useAction('loop.cancelStop');
   const skip = useAction('loop.skipPause');
-  const abortIteration = useAction('loop.abortIteration');
-  const steer = useAction('loop.steer');
   const stash = useAction('loop.discardDirty', () => [keys.tree(projectId)]);
   const tree = useWorkingTree(projectId, dirtyPrompt !== null);
-  const startError =
-    start.error ?? plan.error ?? review.error ?? abortIteration.error ?? steer.error;
+  const startError = start.error ?? plan.error ?? review.error;
 
   const launch = (kind: 'start' | 'plan' | 'review', allowDirty: boolean): void => {
     const options = {
@@ -594,85 +586,18 @@ function LoopControls({
         }>
         {t('layout:stashAbout', { repos: dirtyRepos.map(repo => repo.repo).join(', ') })}
       </ConfirmDialog>
-      <ConfirmDialog
+      <SteerDialog
+        projectId={projectId}
+        status={status}
         open={steerOpen}
         onOpenChange={setSteerOpen}
-        title={t('layout:steerDialog')}
-        confirmLabel={t('layout:send')}
-        tone="primary"
-        busy={steer.isPending}
-        confirmDisabled={
-          (!steerText.trim() && steerAttachments.items.length === 0) || steerAttachments.uploading
-        }
-        onConfirm={() =>
-          steer.mutate(
-            {
-              projectId,
-              text: steerText.trim() || t('layout:seeAttachments'),
-              mode: steerMode,
-              attachments: steerAttachments.items.map(item => item.file),
-            },
-            {
-              onSettled: () => setSteerOpen(false),
-              onSuccess: () => {
-                setSteerText('');
-                setSteerMode('continue');
-                steerAttachments.clear();
-              },
-            },
-          )
-        }>
-        <p>{t('layout:steerAbout')}</p>
-        <AttachDropZone attachments={steerAttachments}>
-          <Textarea
-            aria-label={t('layout:instruction')}
-            className="mt-3"
-            rows={4}
-            autoFocus
-            placeholder={t('layout:steerPlaceholder')}
-            value={steerText}
-            onChange={event => setSteerText(event.target.value)}
-          />
-        </AttachDropZone>
-        <div className="mt-2">
-          <AttachBar projectId={projectId} attachments={steerAttachments} />
-        </div>
-        <div
-          className="mt-3 flex flex-col gap-2"
-          role="radiogroup"
-          aria-label={t('layout:steerModeLabel')}>
-          {STEER_OPTIONS.map(option => (
-            <button
-              key={option}
-              type="button"
-              role="radio"
-              aria-checked={steerMode === option}
-              disabled={option === 'revert' && status.phase !== 'working'}
-              onClick={() => setSteerMode(option)}
-              className="flex flex-col gap-0.5 rounded-lg border border-line bg-raised px-3 py-2 text-left transition-colors hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-50 aria-checked:border-ink aria-checked:bg-ink-soft">
-              <span className="text-[13px] font-medium">
-                {t(`layout:steerMode.${option}.title`)}
-              </span>
-              <span className="text-[12px] text-text-3">
-                {option === 'revert' && status.phase !== 'working'
-                  ? t('layout:revertOnlyWorking')
-                  : t(`layout:steerMode.${option}.about`)}
-              </span>
-            </button>
-          ))}
-        </div>
-      </ConfirmDialog>
-      <ConfirmDialog
+      />
+      <AbortDialog
+        projectId={projectId}
+        status={status}
         open={abortConfirm}
         onOpenChange={setAbortConfirm}
-        title={t('layout:abortDialog')}
-        confirmLabel={t('layout:abort')}
-        busy={abortIteration.isPending}
-        onConfirm={() =>
-          abortIteration.mutate({ projectId }, { onSettled: () => setAbortConfirm(false) })
-        }>
-        {t('layout:abortAbout')}
-      </ConfirmDialog>
+      />
     </div>
   );
 }

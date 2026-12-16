@@ -1,0 +1,295 @@
+import { Link } from '@tanstack/react-router';
+import {
+  Check,
+  CircleAlert,
+  GitBranch,
+  GitMerge,
+  Hourglass,
+  LoaderCircle,
+  MessageSquareReply,
+  RotateCcw,
+  SkipForward,
+  Trash2,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import { useState } from 'react';
+
+import type { LoopStatus, MergeEntryView, MergeStep, SlotStatus } from '@shared/loop';
+
+import { errorText } from '../lib/api';
+import { t } from '../lib/i18n';
+import { useAction, useMerges } from '../lib/queries';
+import { phaseMeta, TONE_TEXT } from '../lib/vocabulary';
+
+import { useConfirm } from './confirm';
+import { KindMark, PhaseDot } from './marks';
+import { AbortDialog, SteerDialog } from './slot-actions';
+import { Button, IconButton, SectionTitle } from './ui';
+
+// Шаги очереди, которые идут сами: показываются вращающейся отметкой
+const ACTIVE_STEPS: MergeStep[] = ['rebasing', 'resolving', 'verifying', 'merging'];
+
+const STEP_ICONS: Record<MergeStep, LucideIcon> = {
+  queued: Hourglass,
+  rebasing: GitBranch,
+  resolving: GitBranch,
+  verifying: LoaderCircle,
+  awaiting: GitMerge,
+  merging: GitMerge,
+  failed: CircleAlert,
+};
+
+// Параллельная работа в «Ходе»: слоты — что делает каждый агент, и очередь слияния — какие ветки ждут попадания
+// в основную. При одном слоте и пустой очереди панели нет
+export function ParallelBoard({ projectId, status }: { projectId: string; status: LoopStatus }) {
+  const merges = useMerges(projectId);
+  const entries = merges.data ?? [];
+  if (status.slots.length === 0 && entries.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-3">
+      {status.slots.length > 0 ? (
+        <section aria-labelledby="slots-title" className="flex flex-col gap-2">
+          <SectionTitle>
+            <span id="slots-title">{t('progress:slot.heading')}</span>
+          </SectionTitle>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-2">
+            {status.slots.map(slot => (
+              <SlotCard key={slot.slot} projectId={projectId} status={status} slot={slot} />
+            ))}
+          </div>
+        </section>
+      ) : null}
+      {entries.length > 0 ? <MergeQueue projectId={projectId} entries={entries} /> : null}
+    </div>
+  );
+}
+
+function SlotCard({
+  projectId,
+  status,
+  slot,
+}: {
+  projectId: string;
+  status: LoopStatus;
+  slot: SlotStatus;
+}) {
+  const [dialog, setDialog] = useState<'steer' | 'abort' | null>(null);
+  const idle = slot.iteration === null;
+  const meta = phaseMeta(slot.phase);
+  const steerable = slot.phase === 'working' || slot.phase === 'fixing';
+  return (
+    <article
+      className={`flex min-w-0 flex-col gap-2 rounded-lg border bg-raised p-3 shadow-card ${idle ? 'border-dashed border-line' : 'border-line'}`}>
+      <header className="flex items-center justify-between gap-2">
+        <span className="text-[12px] font-semibold text-text-2">
+          {t('progress:slot.title', { slot: slot.slot })}
+        </span>
+        <span className={`inline-flex items-center gap-1.5 text-[12px] ${TONE_TEXT[meta.tone]}`}>
+          <PhaseDot phase={slot.phase} />
+          {idle ? t('progress:slot.idle') : meta.label}
+        </span>
+      </header>
+      {idle ? (
+        <p className="text-[12.5px] leading-relaxed text-text-3">{t('progress:slot.idleAbout')}</p>
+      ) : (
+        <div className="flex min-w-0 items-start gap-2">
+          {slot.kind ? <KindMark kind={slot.kind} outcome="running" /> : null}
+          {slot.itemId ? (
+            <Link
+              to="/projects/$projectId/backlog"
+              params={{ projectId }}
+              search={{ item: slot.itemId }}
+              className="line-clamp-2 min-w-0 text-[13px] leading-snug font-medium hover:underline">
+              {slot.task ?? '—'}
+            </Link>
+          ) : (
+            <span className="line-clamp-2 min-w-0 text-[13px] leading-snug font-medium">
+              {slot.task ?? '—'}
+            </span>
+          )}
+        </div>
+      )}
+      {!idle && slot.activeTool ? (
+        <p className="truncate font-mono text-[11.5px] text-text-3" title={slot.activeTool.text}>
+          {slot.activeTool.tool}: {slot.activeTool.text}
+        </p>
+      ) : null}
+      <footer className="mt-auto flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {slot.branch ? (
+            <span className="truncate font-mono text-[11.5px] text-text-3" title={slot.branch}>
+              {slot.branch}
+            </span>
+          ) : null}
+          {slot.ports.map(port => (
+            <PortChip key={port.name} name={port.name} port={port.port} />
+          ))}
+        </div>
+        {!idle ? (
+          <div className="flex shrink-0 items-center">
+            {steerable && !status.stopRequested ? (
+              <IconButton
+                icon={MessageSquareReply}
+                label={t('layout:steer')}
+                onClick={() => setDialog('steer')}
+              />
+            ) : null}
+            <IconButton
+              icon={SkipForward}
+              label={t('layout:abort')}
+              onClick={() => setDialog('abort')}
+            />
+          </div>
+        ) : null}
+      </footer>
+      <SteerDialog
+        projectId={projectId}
+        status={status}
+        slot={slot.slot}
+        open={dialog === 'steer'}
+        onOpenChange={open => setDialog(open ? 'steer' : null)}
+      />
+      <AbortDialog
+        projectId={projectId}
+        status={status}
+        slot={slot.slot}
+        open={dialog === 'abort'}
+        onOpenChange={open => setDialog(open ? 'abort' : null)}
+      />
+    </article>
+  );
+}
+
+// Порт слота: нажатие копирует адрес, чтобы открыть его в браузере самому
+function PortChip({ name, port }: { name: string; port: number }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      title={t('progress:slot.copyPort', { url: `http://localhost:${port}` })}
+      onClick={() => {
+        void navigator.clipboard.writeText(`http://localhost:${port}`).then(() => {
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1200);
+        });
+      }}
+      className="rounded border border-line px-1.5 font-mono text-[11px] text-text-2 hover:border-line-strong hover:text-text">
+      {copied ? <Check className="inline size-3" aria-hidden /> : `${name}:${port}`}
+    </button>
+  );
+}
+
+function MergeQueue({ projectId, entries }: { projectId: string; entries: MergeEntryView[] }) {
+  const target = entries.find(entry => entry.target)?.target ?? '';
+  return (
+    <section aria-labelledby="merges-title" className="flex flex-col gap-2">
+      <SectionTitle
+        aside={
+          target ? <span className="font-mono text-[12px] text-text-3">→ {target}</span> : undefined
+        }>
+        <span id="merges-title">{t('progress:merge.heading', { count: entries.length })}</span>
+      </SectionTitle>
+      <ol className="flex flex-col divide-y divide-line rounded-lg border border-line bg-raised shadow-card">
+        {entries.map((entry, index) => (
+          <MergeRow key={entry.id} projectId={projectId} entry={entry} position={index + 1} />
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function MergeRow({
+  projectId,
+  entry,
+  position,
+}: {
+  projectId: string;
+  entry: MergeEntryView;
+  position: number;
+}) {
+  const action = useAction('loop.mergeAction');
+  const { ask, dialog } = useConfirm();
+  const Icon = STEP_ICONS[entry.step];
+  const active = ACTIVE_STEPS.includes(entry.step);
+  const failed = entry.step === 'failed';
+  const run = (kind: 'merge' | 'retry' | 'drop'): void =>
+    action.mutate({ projectId, itemId: entry.itemId ?? entry.id, action: kind });
+  return (
+    <li className="flex flex-col gap-1.5 px-3 py-2.5">
+      <div className="flex items-center gap-3">
+        <span className="w-4 shrink-0 text-right font-mono text-[12px] text-text-3 tabular">
+          {position}
+        </span>
+        <Icon
+          aria-hidden
+          className={`size-4 shrink-0 ${failed ? 'text-fail' : entry.step === 'awaiting' ? 'text-warn' : 'text-text-2'} ${active && entry.step === 'verifying' ? 'animate-spin' : ''}`}
+        />
+        <div className="flex min-w-0 flex-1 flex-col">
+          {entry.itemId ? (
+            <Link
+              to="/projects/$projectId/backlog"
+              params={{ projectId }}
+              search={{ item: entry.itemId }}
+              className="truncate text-[13px] font-medium hover:underline">
+              {entry.title}
+            </Link>
+          ) : (
+            <span className="truncate text-[13px] font-medium">{entry.title}</span>
+          )}
+          <span className="truncate font-mono text-[11.5px] text-text-3">
+            {entry.branch}
+            {entry.commits > 0 ? ` · ${t('progress:merge.commits', { count: entry.commits })}` : ''}
+          </span>
+        </div>
+        <span
+          className={`shrink-0 text-[12px] ${failed ? 'text-fail' : entry.step === 'awaiting' ? 'text-warn' : 'text-text-2'}`}>
+          {t(`progress:merge.step.${entry.step}`)}
+        </span>
+        <div className="flex shrink-0 items-center gap-1">
+          {entry.step === 'awaiting' ? (
+            <Button
+              size="sm"
+              variant="primary"
+              icon={GitMerge}
+              busy={action.isPending && action.variables.action === 'merge'}
+              onClick={() => run('merge')}>
+              {t('progress:merge.merge')}
+            </Button>
+          ) : null}
+          {failed ? (
+            <Button
+              size="sm"
+              icon={RotateCcw}
+              busy={action.isPending && action.variables.action === 'retry'}
+              onClick={() => run('retry')}>
+              {t('progress:merge.retry')}
+            </Button>
+          ) : null}
+          {!active ? (
+            <IconButton
+              icon={Trash2}
+              label={t('progress:merge.drop')}
+              onClick={() =>
+                ask({
+                  title: t('progress:merge.dropTitle'),
+                  body: t('progress:merge.dropAbout', { branch: entry.branch }),
+                  confirmLabel: t('progress:merge.drop'),
+                  onConfirm: () => run('drop'),
+                })
+              }
+            />
+          ) : null}
+        </div>
+      </div>
+      {entry.reason && failed ? (
+        <p className="ml-7 line-clamp-3 text-[12px] leading-relaxed whitespace-pre-wrap text-fail">
+          {entry.reason}
+        </p>
+      ) : null}
+      {action.error ? (
+        <p className="ml-7 text-[12px] text-fail">{errorText(action.error)}</p>
+      ) : null}
+      {dialog}
+    </li>
+  );
+}
