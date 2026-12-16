@@ -1,6 +1,6 @@
 export { createProjectModule } from './project.module';
 export type { ProjectModule } from './project.module';
-export { Project, LOOP_DIR_NAME } from './domain/project.entity';
+export { Project, SlotProject, LOOP_DIR_NAME } from './domain/project.entity';
 export type { LoopActivity } from './application/project.service';
 export type { ProjectService } from './application/project.service';
 export { MEMORY_KEYS } from './application/ports/loop-files.port';

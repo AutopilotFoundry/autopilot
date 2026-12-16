@@ -22,8 +22,10 @@ import type { LoopFileContent, LoopFilesPort } from './ports/loop-files.port';
 import type { ProjectRepositoryPort } from './ports/project-repository.port';
 
 // Цикл проекта может работать: пока он идёт, проект нельзя отключить
+// Копии репозиториев параллельной работы удаляются вместе с проектом
 export interface LoopActivity {
   isActive(projectId: string): boolean;
+  removeWorktrees(projectId: string): Promise<number>;
 }
 
 // Проекты: подключение папок, конфигурация и файлы цикла
@@ -105,12 +107,14 @@ export class ProjectService {
 
   // Отключение убирает проект из приложения; папка .autopilot остаётся на диске, если не просили удалить всё
   // С purge папка .autopilot (бэклог, промпты, память, логи) уходит в системную корзину. Записи в базе — итерации,
-  // отчёты, журнал запусков — удаляются каскадом вместе с проектом. Код и git ветки репозиториев не трогаются
+  // отчёты, журнал запусков — удаляются каскадом вместе с проектом, копии параллельной работы — с диска. Код и git ветки
+  // репозиториев не трогаются
   public async remove(projectId: string, purge: boolean): Promise<void> {
     if (this.loops.isActive(projectId))
       throw new DomainError('loop-active', t('errors:loopActiveStopFirst'));
     const project = await this.get(projectId);
     if (purge) await this.trash.move(project.loopDir);
+    await this.loops.removeWorktrees(projectId);
     await this.projects.remove(projectId);
   }
 
