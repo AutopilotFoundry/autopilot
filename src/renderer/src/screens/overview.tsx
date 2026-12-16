@@ -142,7 +142,13 @@ export function OverviewScreen() {
       </div>
 
       <AwaitingChecks projectId={projectId} />
-      {project.data ? <ParallelBoard projectId={projectId} status={project.data.status} /> : null}
+      {project.data ? (
+        <ParallelBoard
+          projectId={projectId}
+          status={project.data.status}
+          slotCount={project.data.config?.parallel.slots ?? 1}
+        />
+      ) : null}
 
       <SplitView
         pane={historyPane}

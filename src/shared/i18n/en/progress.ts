@@ -141,6 +141,8 @@ export const progress = {
     abortTitle: 'Interrupt the iteration of slot {{slot}}?',
     copyPort: 'Copy {{url}}',
     pause: 'Turn off after the task',
+    resting: 'not running',
+    restingAbout: 'The loop is stopped. On start the slot takes a ready task',
     resume: 'Turn the slot on',
     paused: 'off',
     pausedAbout: 'Takes no new tasks. Turn it on to make the slot work again',
