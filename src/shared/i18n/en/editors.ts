@@ -891,6 +891,10 @@ export const editors = {
         'Order “after task X” (in the task card) says what comes first; a tag here says that nothing runs at the same time.',
     },
     singleNote: 'Only with two slots or more: choose them in “Slots and merging”.',
+    refill: 'Refill a free slot through the product manager',
+    refillAbout:
+      'When ready tasks wait for the busy browser and a slot has nothing to take, it asks the product manager for up to two tasks without the browser, away from the running ones. Such tasks get the nobrowser tag. An empty answer pauses refills until some task leaves its slot. Works when the product manager creates tasks; every refill is one product manager session.',
+    refillMax: 'Refills per run, at most',
     liveAlone: 'Browser and app — one slot at a time',
     liveAloneAbout:
       'A session that opens the browser (a task with a browser tag, acceptance in the live app) waits until another slot finishes its own. The other slots keep writing code. Needed when the project app runs on a shared database, queues and ports: two launches get in each other’s way. Turn it off only if each slot’s app is fully separate (its own ports below, its own database).',

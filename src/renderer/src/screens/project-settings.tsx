@@ -200,6 +200,8 @@ const VIEWS: Record<string, SectionView> = {
       parallel: {
         ...config.parallel,
         liveAlone: DEFAULT_PARALLEL.liveAlone,
+        refill: DEFAULT_PARALLEL.refill,
+        refillMax: DEFAULT_PARALLEL.refillMax,
         ports: DEFAULT_PARALLEL.ports,
         portStep: DEFAULT_PARALLEL.portStep,
         start: DEFAULT_PARALLEL.start,
