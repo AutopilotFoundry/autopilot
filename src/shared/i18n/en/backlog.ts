@@ -146,6 +146,9 @@ export const backlog = {
     how2: 'Until the audit is done (with parallel slots, also merged), the fixes are not taken, while other tasks go on as usual.',
     how3: 'The audit is done — the fixes are taken, and the agent gets the audit result in its task: what was found and decided.',
     how4: 'A task after several waits for all of them. Cycles are refused: A after B and B after A will not save.',
+    noBrowser: 'No browser',
+    noBrowserAbout:
+      'The task needs no browser even if its tags give one: it does not wait in the browser queue and runs beside tasks that hold it. For changes checked by code and tests. This is the [nobrowser] tag.',
     solo: 'Runs alone',
     soloAbout:
       'With parallel slots the task waits until the other slots are free and runs without neighbours. For migrations and wide changes that conflict with everything. This is the [solo] tag.',

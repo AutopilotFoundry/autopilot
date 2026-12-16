@@ -19,6 +19,7 @@ import type {
   TaskFocusKind,
   WorkflowSettings,
 } from '@shared/project-config';
+import { NO_BROWSER_TAG } from '@shared/tasks';
 
 import { t } from '../../../shared/i18n';
 import type { Project } from '../../project';
@@ -176,7 +177,9 @@ export function taskSizingAddendum(rules: TagRule[]): string {
         : null;
     return meaning ? [`- [${rule.tag}] — ${meaning}`] : [];
   });
-  return t('prompts:sizing.body', { marks: marks.join('\n') });
+  return t('prompts:sizing.body', {
+    marks: [...marks, `- [${NO_BROWSER_TAG}] — ${t('prompts:sizing.noBrowser')}`].join('\n'),
+  });
 }
 
 function tagProfileMeaning(profile: ModelProfileKey): string | null {

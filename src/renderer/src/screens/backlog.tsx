@@ -29,7 +29,7 @@ import type {
   TaskPlace,
   TaskStatus,
 } from '@shared/tasks';
-import { CHECK_TAG, itemSearchTexts, matchesQuery, SOLO_TAG } from '@shared/tasks';
+import { CHECK_TAG, itemSearchTexts, matchesQuery, NO_BROWSER_TAG, SOLO_TAG } from '@shared/tasks';
 
 import {
   AttachBar,
@@ -750,6 +750,15 @@ function OrderSection({
             onChange={value => toggleTag(SOLO_TAG, value)}
             label={t('backlog:order.solo')}
             description={t('backlog:order.soloAbout')}
+          />
+        ) : null}
+        {!readOnly ? (
+          <Switch
+            id={`${id}-no-browser`}
+            checked={item.tags.includes(NO_BROWSER_TAG)}
+            onChange={value => toggleTag(NO_BROWSER_TAG, value)}
+            label={t('backlog:order.noBrowser')}
+            description={t('backlog:order.noBrowserAbout')}
           />
         ) : null}
         {readOnly ? null : checkScope === 'all' ? (
