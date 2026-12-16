@@ -116,6 +116,7 @@ export const errors = {
   checkMerging: 'The task branch is merging right now: return it once the merge ends',
   taskOrderRemoved: 'Task "{{title}}" would wait for a task this same edit removes',
   taskOrderUnknown: 'No open task with id or title "{{ref}}"',
+  slotStartFailed: 'The environment of slot {{slot}} did not start:\n{{output}}',
   slotSetupFailed: 'Preparing the copy of slot {{slot}} failed:\n{{output}}',
   slotPortBusy:
     'No free port "{{name}}" for slot {{lane}}: change the base port or the step in Parallel work settings',

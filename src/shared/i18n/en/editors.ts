@@ -918,6 +918,12 @@ export const editors = {
     setupEveryTask: 'Prepare before every task',
     setupEveryTaskAbout:
       'For projects where dependencies change often. Slower: the command runs before each task of the slot.',
+    envStart: 'Start the slot environment',
+    envStartHint:
+      'The slot’s own servers on its ports: database and queue containers, API, client — from its copy, so the agent checks its own code, not the shared one. Runs at the start of a run in every slot and must return once everything is ready: containers with -d and --wait, background servers with output to a file (… > app.log 2>&1 &). Slot ports are in the environment and in {port:name}, the slot number in {slot}. Empty — servers are shared.',
+    envStop: 'Stop the slot environment',
+    envStopHint:
+      'Runs at the end of a run in every slot where the environment was started. Servers left on the slot’s ports from its copy are stopped after it anyway.',
     ports: 'Ports',
     addPort: 'Add a port',
     portsHint:

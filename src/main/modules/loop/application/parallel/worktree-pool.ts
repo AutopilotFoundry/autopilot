@@ -16,6 +16,7 @@ import type { Project } from '../../../project';
 
 const SETUP_TIMEOUT_MS = 30 * 60_000;
 const SETUP_TAIL_LINES = 30;
+const STOP_TIMEOUT_MS = 5 * 60_000;
 // Сколько раз искать свободный порт слоту, прежде чем сдаться
 const PORT_ATTEMPTS = 20;
 
@@ -121,6 +122,35 @@ export class WorktreePool {
     return stopped;
   }
 
+  // Поднять окружение слота командой из настроек; сбой — ошибка с хвостом вывода. false — команды нет
+  public async start(slot: SlotProject, signal: AbortSignal): Promise<boolean> {
+    const command = slot.config.parallel.start.trim();
+    if (!command) return false;
+    const result = await this.processes.shell(slot.expand(command), {
+      cwd: slot.workDir,
+      env: slot.env,
+      timeoutMs: SETUP_TIMEOUT_MS,
+      signal,
+    });
+    if (result.code === 0) return true;
+    throw new DomainError(
+      'slot-start',
+      t('errors:slotStartFailed', { slot: slot.slot, output: tail(result.output) }),
+    );
+  }
+
+  // Погасить окружение слота; null — погасло или команды нет, иначе код и хвост вывода для журнала
+  public async stop(slot: SlotProject): Promise<{ code: number | null; output: string } | null> {
+    const command = slot.config.parallel.stop.trim();
+    if (!command) return null;
+    const result = await this.processes.shell(slot.expand(command), {
+      cwd: slot.workDir,
+      env: slot.env,
+      timeoutMs: STOP_TIMEOUT_MS,
+    });
+    return result.code === 0 ? null : { code: result.code, output: tail(result.output) };
+  }
+
   // Удалить все копии проекта: git забывает их, папка удаляется. Ветки и коммиты остаются в репозиториях
   public async removeAll(project: Project): Promise<number> {
     const dir = this.projectDir(project.id);
@@ -168,6 +198,10 @@ export class WorktreePool {
       throw new DomainError('path-outside', t('errors:pathOutside', { path }));
     await rm(path, { recursive: true, force: true });
   }
+}
+
+function tail(output: string): string {
+  return output.trimEnd().split('\n').slice(-SETUP_TAIL_LINES).join('\n');
 }
 
 function depth(path: string): number {
