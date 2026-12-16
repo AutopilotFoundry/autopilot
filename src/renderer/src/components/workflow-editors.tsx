@@ -7,6 +7,8 @@ import {
   contentScopeLabel,
   defaultAcceptanceAspects,
   defaultDeliveryLayers,
+  HUMAN_CHECK_SCOPES,
+  HUMAN_CHECK_WAITS,
   PLAN_EDIT_MODES,
   pmActive,
   REVIEW_SEVERITIES,
@@ -18,6 +20,8 @@ import type {
   AcceptanceTechReviewSettings,
   BrowserMode,
   DeliveryMode,
+  HumanCheckScope,
+  HumanCheckWait,
   NewTaskSource,
   PlanEditMode,
   PmCheck,
@@ -33,6 +37,7 @@ import { t } from '../lib/i18n';
 import { severityLabel } from '../lib/vocabulary';
 
 import { QueueModelsEditor } from './config-editors';
+import { HowItWorks } from './how-it-works';
 import { Button, ChoiceCards, Field, IconButton, Input, Select, Switch, Textarea } from './ui';
 
 type Patch = (change: (config: ProjectConfig) => ProjectConfig) => void;
@@ -578,6 +583,63 @@ export function BrowserEditor({ config, patch }: { config: ProjectConfig; patch:
           </ol>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+// Проверка сделанных задач человеком: каким задачам она нужна и что цикл делает, пока задача ждёт решения
+export function HumanCheckEditor({
+  config,
+  patch,
+}: {
+  config: ProjectConfig;
+  patch: (change: (config: ProjectConfig) => ProjectConfig) => void;
+}) {
+  const settings = config.workflow.humanCheck;
+  const set = (change: Partial<typeof settings>): void =>
+    patch(current => ({
+      ...current,
+      workflow: {
+        ...current.workflow,
+        humanCheck: { ...current.workflow.humanCheck, ...change },
+      },
+    }));
+  return (
+    <div className="flex flex-col gap-6">
+      <HowItWorks
+        storageKey="human-check"
+        title={t('editors:humanCheck.howTitle')}
+        steps={[
+          t('editors:humanCheck.how1'),
+          t('editors:humanCheck.how2'),
+          t('editors:humanCheck.how3'),
+          t('editors:humanCheck.how4'),
+        ]}
+      />
+      <Field label={t('editors:humanCheck.scope')}>
+        <ChoiceCards<HumanCheckScope>
+          label={t('editors:humanCheck.scope')}
+          value={settings.scope}
+          options={HUMAN_CHECK_SCOPES.map(scope => ({
+            value: scope,
+            title: t(`editors:humanCheck.scopes.${scope}.title`),
+            about: t(`editors:humanCheck.scopes.${scope}.about`),
+          }))}
+          onChange={scope => set({ scope })}
+        />
+      </Field>
+      <Field label={t('editors:humanCheck.wait')}>
+        <ChoiceCards<HumanCheckWait>
+          label={t('editors:humanCheck.wait')}
+          value={settings.wait}
+          options={HUMAN_CHECK_WAITS.map(wait => ({
+            value: wait,
+            title: t(`editors:humanCheck.waits.${wait}.title`),
+            about: t(`editors:humanCheck.waits.${wait}.about`),
+          }))}
+          onChange={wait => set({ wait })}
+        />
+      </Field>
     </div>
   );
 }

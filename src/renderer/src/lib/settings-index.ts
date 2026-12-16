@@ -34,6 +34,7 @@ const SECTIONS: { id: SectionId; tab: ProjectSettingsTab }[] = [
   { id: 'subagents', tab: 'agents' },
   { id: 'agent', tab: 'agents' },
   { id: 'workflow', tab: 'work' },
+  { id: 'human-check', tab: 'work' },
   { id: 'parallel', tab: 'parallel' },
   { id: 'parallel-copies', tab: 'parallel' },
   { id: 'parallel-app', tab: 'parallel' },
@@ -63,6 +64,7 @@ type SectionId =
   | 'subagents'
   | 'agent'
   | 'workflow'
+  | 'human-check'
   | 'parallel'
   | 'parallel-copies'
   | 'parallel-app'
