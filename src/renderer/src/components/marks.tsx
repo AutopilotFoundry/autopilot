@@ -99,7 +99,18 @@ const KIND_ICONS: Record<IterationKind, LucideIcon> = {
   docs: BookOpen,
 };
 
-// Отметка итерации в списке: иконка — вид работы, цвет — итог, маленькая фигура в углу повторяет итог формой
+// Цвет вида работы: постоянный оттенок на всех темах, чтобы вид узнавался с первого взгляда. Итог задачи
+// цвет вида не меняет — его несёт фигура в углу
+const KIND_COLORS: Record<IterationKind, string> = {
+  task: '#3b82f6',
+  spec: '#a855f7',
+  acceptance: '#14b8a6',
+  review: '#f59e0b',
+  plan: '#ec4899',
+  docs: '#64748b',
+};
+
+// Отметка итерации в списке: иконка и её цвет — вид работы, фигура в углу — итог формой и цветом
 export function KindMark({
   kind,
   outcome,
@@ -119,7 +130,7 @@ export function KindMark({
       <Icon
         aria-hidden
         className={outcome === 'running' ? 'animate-pulse' : undefined}
-        style={{ width: size, height: size, color: TONE_VAR[meta.tone] }}
+        style={{ width: size, height: size, color: KIND_COLORS[kind] }}
         strokeWidth={2}
       />
       <span className="absolute -right-1 -bottom-1 rounded-full bg-surface p-px">
