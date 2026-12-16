@@ -274,6 +274,26 @@ Do not bypass the ban with tools or shell commands. If the task requires such an
 describe in analysis.md what needs to change and why, and continue with the rest. Any edit of these files will be undone.
 `,
   },
+  browser: {
+    given: `
+
+## Browser
+
+This session's browser is the human's Chrome through the mcp__claude-in-chrome__* tools. While the session runs it is
+given to you alone: other agents wait in the queue. Check pages, sign-in and window sizes only in it, in your own tab;
+open your copy's client in it at its address. Do not launch your own Chromium, Chrome or Playwright (headless too, with
+--remote-debugging-port, via npm i playwright) and do not kill processes you did not start.
+If the browser tools are missing or fail, do not look for a workaround: write in analysis.md what could not be checked.
+`,
+    none: `
+
+## Browser
+
+This session has no browser: it is given in turn to tasks with a browser tag. Do not launch your own Chromium, Chrome
+or Playwright (headless too, via npm i playwright) and do not kill processes you did not start. If the work needs a
+check in a browser, do the rest and write in analysis.md what to check and where.
+`,
+  },
   archive:
     '\n\n## Loop memory archive\n\nThe loop moves older entries of decisions.md and analysis.md to {{dir}}. Do not read the archive in full: when a task touches an old decision or mechanic, search it by keywords (grep -n -i) and read what you find in pieces.\n',
   git: {
