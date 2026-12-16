@@ -16,7 +16,7 @@ import type { BusySlot, SlotSchedulingPolicy } from '../../domain/polices/slot-s
 import type { AcceptanceService } from '../acceptance.service';
 import type { CodeReviewService } from '../code-review.service';
 import type { IterationRunner } from '../iteration-runner.service';
-import { AgentLimits, IterationNumbers, RunAborted, RunContext } from '../run-context';
+import { AgentLimits, IterationNumbers, LiveAppLock, RunAborted, RunContext } from '../run-context';
 import type { RunContextDeps } from '../run-context';
 import type { VerificationService } from '../verification.service';
 
@@ -99,6 +99,8 @@ export class ParallelLoop {
   private lane: { run: SlotRun; context: RunContext; project: SlotProject } | null = null;
   private readonly waker = new Waker();
   private readonly limits = new AgentLimits();
+  // Очередь к живому приложению на весь запуск; null — настройка выключена
+  private readonly live: LiveAppLock | null;
   private readonly numbers: IterationNumbers;
   // Взятие работы идёт по одному слоту: иначе два слота возьмут одну задачу
   private claiming: Promise<unknown> = Promise.resolve();
@@ -115,6 +117,7 @@ export class ParallelLoop {
     private readonly host: ParallelHost,
   ) {
     this.numbers = new IterationNumbers(deps.iterations, main.project.id);
+    this.live = main.project.config.parallel.liveAlone ? new LiveAppLock() : null;
   }
 
   private get run(): LoopRun {
@@ -241,6 +244,7 @@ export class ParallelLoop {
       {
         limits: this.limits,
         numbers: this.numbers,
+        live: this.live,
         status: () => this.status(),
         logPrefix: t('journal:parallel.mergePrefix'),
       },
@@ -258,6 +262,7 @@ export class ParallelLoop {
       {
         limits: this.limits,
         numbers: this.numbers,
+        live: this.live,
         status: () => this.status(),
         logPrefix: prefix,
       },

@@ -265,6 +265,7 @@ export const journal = {
     foreignLoop: 'loop.bash (pid {{pid}}) in {{dir}}',
   },
   parallel: {
+    liveWait: 'Waiting for the browser and app: {{holder}} holds them',
     leftoversStash: 'autopilot: leftovers of {{name}}',
     mergeOnly: 'Merge queue into {{target}}',
     start: 'Parallel work: {{slots}} slots, merging into {{target}}',
