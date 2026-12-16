@@ -51,6 +51,8 @@ export interface ParallelHost {
   freeBranch: (name: string, dirs: string[]) => Promise<string>;
   // Ревью по кнопке, запрошенное, пока цикл идёт; забирается один раз
   takeReviewRequest: () => ReviewScopeKind | null;
+  // Ветка задачи слота: в конце запуска её отправляет в origin пуш веток, как и при одном слоте
+  recordTaskBranch: (branch: string) => void;
 }
 
 // Работа слота: задача бэклога целиком (требования, подзадачи, приёмка) или одиночная работа без задачи — ревью,
@@ -416,7 +418,12 @@ export class ParallelLoop {
       itemId: entry.item?.id ?? null,
       tags: entry.item?.tags ?? [],
     }));
-    const picked = this.deps.scheduling.pick(ready, busy, project.config.parallel);
+    // Браузер занят: его держит сессия другого слота или слот с задачей, которой он нужен
+    const browserHeld =
+      this.live !== null &&
+      (this.live.holder !== null ||
+        busy.some(entry => this.deps.scheduling.holdsBrowser(entry, project.config)));
+    const picked = this.deps.scheduling.pick(ready, busy, project.config, browserHeld);
     if (picked) return this.take(slot, { kind: 'item', item: picked });
     if (picked === null) return null;
     // Готовых задач нет. Пока другие слоты работают, очередь сливает или человек проверяет, работа может появиться
@@ -570,6 +577,7 @@ export class ParallelLoop {
       heads.push([repo.name, await this.deps.git.head(copy)]);
     }
     slot.run.onBranch(branch);
+    this.host.recordTaskBranch(branch);
     const started = item.subtasks.some(subtask => subtask.status !== 'open');
     const updated =
       fresh && !started
