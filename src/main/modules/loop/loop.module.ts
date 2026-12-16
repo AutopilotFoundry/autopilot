@@ -172,7 +172,7 @@ export function createLoopModule(deps: LoopModuleDeps) {
       checks,
       parallel: {
         pool: new WorktreePool(deps.git, deps.processes, deps.worktreesDir),
-        scheduling: new SlotSchedulingPolicy(),
+        scheduling: new SlotSchedulingPolicy(profiles),
         merges: {
           git: deps.git,
           backlog: deps.backlog.service,

@@ -26,6 +26,13 @@ export interface SessionTask {
 // Выбор модели и инструментов сессии: планирование, когда работы нет; метки задачи меняют профиль и браузер.
 // Браузер решает режим проекта: tagged — по меткам, always — задачам и починкам, never — никогда
 export class AgentProfilePolicy {
+  // Нужен ли браузер работе над задачей с такими метками: always — всегда, tagged — если метка включает браузер
+  public usesBrowser(config: ProjectConfig, tags: string[]): boolean {
+    if (config.browser.mode === 'always') return true;
+    if (config.browser.mode === 'never') return false;
+    return effectiveTagRules(config.tagRules).some(rule => rule.chrome && tags.includes(rule.tag));
+  }
+
   public select(
     config: ProjectConfig,
     work: SessionTask | null,
@@ -41,11 +48,11 @@ export class AgentProfilePolicy {
       for (const rule of effectiveTagRules(config.tagRules)) {
         if (!tags.includes(rule.tag)) continue;
         if (rule.profile) profile = rule.profile;
-        if (rule.chrome && config.browser.mode === 'tagged') chrome = true;
         for (const item of rule.models) tagModels.set(item.agent, item);
       }
     }
-    if (config.browser.mode === 'always' && (mode === 'task' || mode === 'fix')) chrome = true;
+    if (mode === 'task') chrome = this.usesBrowser(config, tags);
+    if (config.browser.mode === 'always' && mode === 'fix') chrome = true;
     const models = [...tagModels.values()];
     const { model, effort } = sessionModel(primaryAgent(config), profile, models);
     return {

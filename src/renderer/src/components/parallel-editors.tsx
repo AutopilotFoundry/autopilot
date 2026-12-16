@@ -211,6 +211,7 @@ export function ParallelAppEditor({ config, patch }: EditorProps) {
           t('editors:parallel.how.app1'),
           t('editors:parallel.how.app2'),
           t('editors:parallel.how.app3'),
+          t('editors:parallel.how.app4'),
         ]}
       />
       <Switch
