@@ -848,6 +848,10 @@ const parallelObject = z.object({
     .max(20)
     .default(['node_modules']),
   setupWhen: z.enum(SETUP_WHEN),
+  // Сессии с браузером (задачи с меткой браузера, приёмка в живом приложении) идут по одному слоту за раз: приложение
+  // проекта обычно поднимается на общих базе, очередях и портах, и два запуска мешают друг другу. Код остальные
+  // слоты пишут дальше
+  liveAlone: z.boolean().default(true),
   ports: z
     .array(slotPortSchema)
     .max(10)
@@ -871,6 +875,7 @@ export const DEFAULT_PARALLEL: ParallelSettings = {
   setup: '',
   copyDirs: ['node_modules'],
   setupWhen: 'create',
+  liveAlone: true,
   ports: [],
   portStep: 10,
   exclusiveTags: ['db', 'migration'],

@@ -258,6 +258,7 @@ export const journal = {
     foreignLoop: 'loop.bash (pid {{pid}}) в {{dir}}',
   },
   parallel: {
+    liveWait: 'Ждёт браузер и приложение: их держит {{holder}}',
     leftoversStash: 'autopilot: остатки {{name}}',
     mergeOnly: 'Очередь слияния в {{target}}',
     start: 'Параллельная работа: слотов {{slots}}, слияние в {{target}}',

@@ -79,6 +79,50 @@ export class IterationNumbers {
   }
 }
 
+// Очередь слотов к живому приложению: сессии с браузером идут по одной, остальные ждут своей очереди по порядку.
+// Ожидание обрывает сигнал стопа; занявший пишет в журнал, кто держит приложение
+export class LiveAppLock {
+  private tail: Promise<void> = Promise.resolve();
+  private holderLabel: string | null = null;
+
+  public get holder(): string | null {
+    return this.holderLabel;
+  }
+
+  public async acquire(label: string, signal: AbortSignal): Promise<() => void> {
+    let release = (): void => undefined;
+    const mine = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const previous = this.tail;
+    this.tail = previous.then(() => mine);
+    try {
+      await waitOrAbort(previous, signal);
+    } catch (error) {
+      // Отказ от места в очереди: следующий пройдёт сразу за предыдущим
+      void previous.then(release);
+      throw error;
+    }
+    this.holderLabel = label;
+    return () => {
+      this.holderLabel = null;
+      release();
+    };
+  }
+}
+
+function waitOrAbort(promise: Promise<void>, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(new RunAborted());
+  return new Promise((resolve, reject) => {
+    const onAbort = (): void => reject(new RunAborted());
+    signal.addEventListener('abort', onAbort, { once: true });
+    void promise.then(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    });
+  });
+}
+
 // Общее у контекстов одного запуска: при одном слоте контекст один, при параллельной работе у каждого слота свой
 export interface SharedRun {
   limits: AgentLimits;
@@ -87,6 +131,8 @@ export interface SharedRun {
   status: () => LoopStatus;
   // Подпись журнала: слот пишет «[слот 2] …»; пусто — без подписи
   logPrefix: string;
+  // Очередь к живому приложению при параллельной работе; null — сессии с браузером не ждут друг друга
+  live: LiveAppLock | null;
 }
 
 // Всё, что живёт ровно один запуск цикла (или один слот запуска): проект, состояние, сигнал стопа, планки проверок
@@ -116,7 +162,19 @@ export class RunContext {
       numbers: shared.numbers ?? new IterationNumbers(deps.iterations, project.id),
       status: shared.status ?? (() => run.snapshot()),
       logPrefix: shared.logPrefix ?? '',
+      live: shared.live ?? null,
     };
+  }
+
+  // Занять живое приложение на сессию с браузером: при параллельной работе ждёт, пока его освободит другой слот.
+  // Возвращает освобождение; без очереди — пустое
+  public async holdLiveApp(): Promise<() => void> {
+    const live = this.shared.live;
+    if (!live) return () => undefined;
+    const label = this.shared.logPrefix || this.project.name;
+    if (live.holder !== null)
+      await this.log('info', t('journal:parallel.liveWait', { holder: live.holder }));
+    return live.acquire(label, this.signal);
   }
 
   public agentLimited(key: string): boolean {

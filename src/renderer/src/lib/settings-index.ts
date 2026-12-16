@@ -6,6 +6,7 @@ import { t } from './i18n';
 export const PROJECT_SETTINGS_TAB_IDS = [
   'project',
   'work',
+  'parallel',
   'agents',
   'budget',
   'git',
@@ -33,7 +34,10 @@ const SECTIONS: { id: SectionId; tab: ProjectSettingsTab }[] = [
   { id: 'subagents', tab: 'agents' },
   { id: 'agent', tab: 'agents' },
   { id: 'workflow', tab: 'work' },
-  { id: 'parallel', tab: 'work' },
+  { id: 'parallel', tab: 'parallel' },
+  { id: 'parallel-copies', tab: 'parallel' },
+  { id: 'parallel-app', tab: 'parallel' },
+  { id: 'parallel-exclusive', tab: 'parallel' },
   { id: 'code-review', tab: 'work' },
   { id: 'focus', tab: 'work' },
   { id: 'review', tab: 'work' },
@@ -60,6 +64,9 @@ type SectionId =
   | 'agent'
   | 'workflow'
   | 'parallel'
+  | 'parallel-copies'
+  | 'parallel-app'
+  | 'parallel-exclusive'
   | 'code-review'
   | 'focus'
   | 'review'

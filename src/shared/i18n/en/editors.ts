@@ -28,6 +28,7 @@ export const editors = {
   },
   tab: {
     project: 'Project',
+    parallel: 'Parallel',
     agents: 'Agents and models',
     work: 'How to work',
     budget: 'Time and money',
@@ -161,10 +162,25 @@ export const editors = {
       about: 'Remove the project from the app or delete its loop data.',
       keywords: 'delete detach trash',
     },
+    'parallel-copies': {
+      title: 'Repository copies',
+      about: 'What each copy takes from the project and how it is prepared before its first task',
+      keywords: 'node_modules dependencies clone setup npm ci build copies worktree disk space',
+    },
+    'parallel-app': {
+      title: 'App and ports',
+      about: 'The browser and the running app one slot at a time, ports of slots',
+      keywords: 'browser app server ports dev server api launch queue live',
+    },
+    'parallel-exclusive': {
+      title: 'Tasks that run alone',
+      about: 'Tags of tasks that do not share time with neighbours: migrations, a shared database',
+      keywords: 'exclusive solo alone migrations database tags',
+    },
     parallel: {
-      title: 'Parallel work',
+      title: 'Slots and merging',
       about:
-        'Several agents work on different tasks at once, each in its own copy of the repositories; finished branches merge one at a time',
+        'How many tasks to do at once, each in its own copy of the repositories, and how finished branches merge one at a time',
       keywords:
         'parallel slots worktree copies merge queue rebase ports concurrent agents at once exclusive node_modules dependencies clone',
     },
@@ -789,6 +805,44 @@ export const editors = {
       'A path from the root of each repository, patterns * and **. Without a slash — in any folder: .env* covers all .env files.',
   },
   parallel: {
+    how: {
+      title: 'How do slots work?',
+      slots1:
+        'A slot is a standing worker with its own copy of all repositories (git worktree) in the app data folder. The copy is created once and is kept between runs.',
+      slots2:
+        'The slot takes the first ready backlog task no other slot took and switches its copy to the fresh run branch: it already holds everything merged so far.',
+      slots3:
+        'From that point the slot starts the task branch and carries the task to the end: requirements, subtasks, checks, acceptance.',
+      slots4:
+        'The finished branch joins the merge queue, and the slot at once takes the next task in the same copy — nothing is deleted or cloned again.',
+      slots5:
+        'The queue, in its own separate copy, merges branches one at a time into the run branch (not into main): it rebases, calls an agent on a conflict, runs the checks and fast forwards the branch.',
+      slotsNote:
+        'Example: slot 1 does “Payments”, slot 2 does “Cart”. “Cart” finishes first and merges; when slot 1 finishes “Payments”, the queue rebases it on top of “Cart” and checks them together.',
+      copiesTitle: 'When is a copy prepared?',
+      copies1:
+        'The copy is created: folders from the project are cloned (node_modules and others), then the setup command runs.',
+      copies2:
+        'Before every task the copy switches to the fresh run branch. The code updates, while what is not in git (built dist, caches) stays as it was.',
+      copies3:
+        'With “Prepare before every task” the command runs here too — needed if it builds libraries other slots change.',
+      copiesNote:
+        'Only installing dependencies (npm ci) — the toggle can stay off. Building libraries that neighbouring repositories depend on — turn it on.',
+      appTitle: 'Why a queue for the browser?',
+      app1: 'A task with a browser tag or acceptance in the live app starts the project app: servers, the client, the browser.',
+      app2: 'Usually the app runs on a shared database, queues and ports: two launches at once get in each other’s way.',
+      app3: 'So such a session waits until another slot finishes its own, while the other slots keep writing code and running checks without a server.',
+      exclusiveTitle: 'How is this different from task order?',
+      exclusive1:
+        'A task with such a tag or the solo tag does not run next to others: when its turn comes, no new tasks are taken until the other slots finish.',
+      exclusive2: 'Then it runs alone, and after it the slots work in parallel again.',
+      exclusive3:
+        'Order “after task X” (in the task card) says what comes first; a tag here says that nothing runs at the same time.',
+    },
+    singleNote: 'Only with two slots or more: choose them in “Slots and merging”.',
+    liveAlone: 'Browser and app — one slot at a time',
+    liveAloneAbout:
+      'A session that opens the browser (a task with a browser tag, acceptance in the live app) waits until another slot finishes its own. The other slots keep writing code. Needed when the project app runs on a shared database, queues and ports: two launches get in each other’s way. Turn it off only if each slot’s app is fully separate (its own ports below, its own database).',
     slots: 'Slots',
     slotsHint:
       '1 — the loop works in the project folders themselves, as before. 2 and more — each slot takes its own task in its own copy of the repositories (git worktree). Takes effect at the next start.',
@@ -803,6 +857,7 @@ export const editors = {
     },
     mergeSafety:
       'Always, whatever the choice: branches merge one at a time, each is rebased onto the fresh main branch and checked again on the result, and the main branch only moves forward, without merge commits. A conflict or a red check gets a short agent session; if that fails, the branch stays untouched and waits for you.',
+    removeItem: 'Remove {{item}}',
     copyDirs: 'Folders from the project',
     copyDirsHint:
       'A new copy takes these folders of each repository from the project folder instead of installing them again: dependencies and build caches. On macOS and Linux files are cloned — almost instantly and without extra disk space. Links inside are copied as they are, so a link to a neighbouring repository leads to the neighbour within the same copy. Python virtual environments (.venv) store their own path — install them with the setup command.',
@@ -815,7 +870,7 @@ export const editors = {
     ports: 'Ports',
     addPort: 'Add a port',
     portsHint:
-      'A dev server or an API must not clash between slots. Each slot gets its own port: the base port + step × slot number, a busy one is skipped. The agent, checks and preparation get it in the variable and in {port:name}.',
+      'Needed only if checks, preparation or the agent start a server (a dev server, an API, tests with a server): otherwise two slots take the same port. Checks without a server (tsc, eslint, a build) — leave it empty. Each slot gets its own port: the base port + step × slot number, a busy one is skipped; it is in the environment variable and in {port:name}.',
     portName: 'Name',
     portEnv: 'Variable',
     portBase: 'Base port',

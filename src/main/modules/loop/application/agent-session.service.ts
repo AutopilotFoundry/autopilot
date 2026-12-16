@@ -107,6 +107,17 @@ export class AgentSessionService {
   // Лимит у всей очереди — ожидание сброса основного, а с включённым stopOnLimit — остановка цикла:
   // правки итерации остаются в рабочих папках
   public async run(context: RunContext, request: SessionRequest): Promise<SessionOutcome> {
+    // Сессия с браузером держит живое приложение до конца, со всеми повторами запасными агентами
+    if (!request.profile.chrome) return this.runChain(context, request);
+    const release = await context.holdLiveApp();
+    try {
+      return await this.runChain(context, request);
+    } finally {
+      release();
+    }
+  }
+
+  private async runChain(context: RunContext, request: SessionRequest): Promise<SessionOutcome> {
     for (;;) {
       const config = context.project.config;
       const chain = request.chain ?? agentChain(config);

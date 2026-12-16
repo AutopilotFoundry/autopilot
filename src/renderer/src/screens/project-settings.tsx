@@ -37,7 +37,12 @@ import {
   TagRulesEditor,
 } from '../components/config-editors';
 import { ConfirmDialog } from '../components/confirm';
-import { ParallelEditor } from '../components/parallel-editors';
+import {
+  ParallelAppEditor,
+  ParallelCopiesEditor,
+  ParallelExclusiveEditor,
+  ParallelSlotsEditor,
+} from '../components/parallel-editors';
 import { ResizeHandle, usePane } from '../components/resizable';
 import type { PaneOptions } from '../components/resizable';
 import { CopyFromProject, PresetPicker, VariablesEditor } from '../components/settings-extras';
@@ -155,10 +160,48 @@ const VIEWS: Record<string, SectionView> = {
   },
   branch: { render: ({ config, patch }) => <BranchEditor config={config} patch={patch} /> },
   parallel: {
-    reset: config => ({ ...config, parallel: DEFAULT_PARALLEL }),
+    reset: config => ({
+      ...config,
+      parallel: {
+        ...config.parallel,
+        slots: DEFAULT_PARALLEL.slots,
+        merge: DEFAULT_PARALLEL.merge,
+      },
+    }),
+    render: ({ config, patch }) => <ParallelSlotsEditor config={config} patch={patch} />,
+  },
+  'parallel-copies': {
+    reset: config => ({
+      ...config,
+      parallel: {
+        ...config.parallel,
+        copyDirs: DEFAULT_PARALLEL.copyDirs,
+        setup: DEFAULT_PARALLEL.setup,
+        setupWhen: DEFAULT_PARALLEL.setupWhen,
+      },
+    }),
     render: ({ config, patch, projectId }) => (
-      <ParallelEditor config={config} patch={patch} projectId={projectId} />
+      <ParallelCopiesEditor config={config} patch={patch} projectId={projectId} />
     ),
+  },
+  'parallel-app': {
+    reset: config => ({
+      ...config,
+      parallel: {
+        ...config.parallel,
+        liveAlone: DEFAULT_PARALLEL.liveAlone,
+        ports: DEFAULT_PARALLEL.ports,
+        portStep: DEFAULT_PARALLEL.portStep,
+      },
+    }),
+    render: ({ config, patch }) => <ParallelAppEditor config={config} patch={patch} />,
+  },
+  'parallel-exclusive': {
+    reset: config => ({
+      ...config,
+      parallel: { ...config.parallel, exclusiveTags: DEFAULT_PARALLEL.exclusiveTags },
+    }),
+    render: ({ config, patch }) => <ParallelExclusiveEditor config={config} patch={patch} />,
   },
   protected: {
     reset: config => ({ ...config, protectedPaths: [] }),
