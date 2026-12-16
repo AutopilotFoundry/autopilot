@@ -8,6 +8,7 @@ import {
   DEFAULT_DOCS,
   DEFAULT_MEMORY,
   DEFAULT_MODELS,
+  DEFAULT_PARALLEL,
   DEFAULT_TAG_RULES,
   defaultLoopSettings,
   defaultWorkflow,
@@ -168,6 +169,7 @@ export class LegacyImportService {
         autoCompactTokens: script.compactTokens ?? defaultLoopSettings().autoCompactTokens,
       },
       // Старый цикл работал только с Claude Code
+      parallel: DEFAULT_PARALLEL,
       agent: {
         provider: 'claude',
         custom: null,

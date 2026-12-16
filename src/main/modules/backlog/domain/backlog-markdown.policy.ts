@@ -1,4 +1,5 @@
 import { parseBacklog } from '@shared/backlog';
+import { shortTaskId } from '@shared/tasks';
 import type { BacklogItemRecord, TaskDraft } from '@shared/tasks';
 
 import { t } from '../../../shared/i18n';
@@ -22,12 +23,19 @@ export class BacklogMarkdownPolicy {
   }
 
   // Открытые задачи коротко: название, метки и ход подзадач, без тел. limit — сколько задач показать
-  public outline(items: BacklogItemRecord[], limit: number): string {
+  // С ids строка начинается коротким номером задачи и называет предшественниц (← #номер): по ним обсуждение
+  // предлагает правки стоящих задач
+  public outline(items: BacklogItemRecord[], limit: number, ids = false): string {
     if (items.length === 0) return t('journal:backlogOutline.empty');
     const lines = items.slice(0, limit).map(item => {
       const done = item.subtasks.filter(subtask => subtask.status === 'done').length;
       const progress = item.subtasks.length > 0 ? ` (${done}/${item.subtasks.length})` : '';
-      return `- ${item.tags.map(tag => `[${tag}] `).join('')}${item.title}${progress}`;
+      const id = ids ? `#${shortTaskId(item.id)} ` : '';
+      const after =
+        ids && item.after.length > 0
+          ? ` ← ${item.after.map(ref => `#${shortTaskId(ref)}`).join(', ')}`
+          : '';
+      return `- ${id}${item.tags.map(tag => `[${tag}] `).join('')}${item.title}${progress}${after}`;
     });
     const rest = items.length - limit;
     return rest > 0
