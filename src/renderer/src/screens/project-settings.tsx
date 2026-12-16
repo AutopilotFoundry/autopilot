@@ -8,6 +8,7 @@ import {
   DEFAULT_BROWSER,
   DEFAULT_CODE_REVIEW,
   DEFAULT_MEMORY,
+  DEFAULT_PARALLEL,
   DEFAULT_TAG_RULES,
   defaultLoopSettings,
   defaultWorkflow,
@@ -36,6 +37,7 @@ import {
   TagRulesEditor,
 } from '../components/config-editors';
 import { ConfirmDialog } from '../components/confirm';
+import { ParallelEditor } from '../components/parallel-editors';
 import { ResizeHandle, usePane } from '../components/resizable';
 import type { PaneOptions } from '../components/resizable';
 import { CopyFromProject, PresetPicker, VariablesEditor } from '../components/settings-extras';
@@ -152,6 +154,12 @@ const VIEWS: Record<string, SectionView> = {
     render: ({ config, patch }) => <LoopTuningEditor config={config} patch={patch} />,
   },
   branch: { render: ({ config, patch }) => <BranchEditor config={config} patch={patch} /> },
+  parallel: {
+    reset: config => ({ ...config, parallel: DEFAULT_PARALLEL }),
+    render: ({ config, patch, projectId }) => (
+      <ParallelEditor config={config} patch={patch} projectId={projectId} />
+    ),
+  },
   protected: {
     reset: config => ({ ...config, protectedPaths: [] }),
     render: ({ config, patch }) => <ProtectedPathsEditor config={config} patch={patch} />,
