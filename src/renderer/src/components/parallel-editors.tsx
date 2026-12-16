@@ -242,6 +242,29 @@ export function ParallelAppEditor({
         label={t('editors:parallel.liveAlone')}
         description={t('editors:parallel.liveAloneAbout')}
       />
+      {/* Без очереди к браузеру слоты его не ждут: дозаправлять нечего */}
+      {settings.liveAlone ? (
+        <Switch
+          id={`${id}-refill`}
+          checked={settings.refill}
+          onChange={value => set('refill', value)}
+          label={t('editors:parallel.refill')}
+          description={t('editors:parallel.refillAbout')}
+        />
+      ) : null}
+      {settings.refill && settings.liveAlone ? (
+        <Field label={t('editors:parallel.refillMax')} htmlFor={`${id}-refill-max`}>
+          <Input
+            id={`${id}-refill-max`}
+            type="number"
+            min={1}
+            max={50}
+            className="max-w-[120px] font-mono tabular"
+            value={settings.refillMax}
+            onChange={event => set('refillMax', Number(event.target.value))}
+          />
+        </Field>
+      ) : null}
       <PortsEditor
         ports={settings.ports}
         step={settings.portStep}

@@ -46,6 +46,21 @@ export class SlotSchedulingPolicy {
     );
   }
 
+  // Готовые задачи есть, но все ждут занятый браузер: слоту нечего взять только из-за него, а не из-за задачи,
+  // которая идёт одна
+  public waitsForBrowser(
+    ready: BacklogItemRecord[],
+    busy: BusySlot[],
+    config: ProjectConfig,
+    browserHeld: boolean,
+  ): boolean {
+    if (!browserHeld || busy.some(slot => this.isExclusive(slot.tags, config.parallel)))
+      return false;
+    const taken = new Set(busy.flatMap(slot => (slot.itemId ? [slot.itemId] : [])));
+    const free = ready.filter(item => !taken.has(item.id));
+    return free.length > 0 && free.every(item => this.profiles.usesBrowser(config, item.tags));
+  }
+
   // Держит ли занятый слот живое приложение: его задача работает с браузером
   public holdsBrowser(slot: BusySlot, config: ProjectConfig): boolean {
     return slot.itemId !== null && this.profiles.usesBrowser(config, slot.tags);

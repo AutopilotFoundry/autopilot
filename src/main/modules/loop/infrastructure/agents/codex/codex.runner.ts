@@ -38,20 +38,25 @@ export class CodexRunner implements AgentRunnerPort {
   ) {}
 
   public run(request: AgentSessionRequest): Promise<AgentSessionResult> {
+    // Продолжение потока принимает не все флаги exec: папка — рабочая папка процесса, песочница — настройкой
+    const resume = request.resumeSessionId;
     const args = [
       'exec',
+      ...(resume ? ['resume', resume] : []),
       '--json',
       '--model',
       request.model,
       '-c',
       `model_reasoning_effort="${REASONING_EFFORT[request.effort] ?? 'medium'}"`,
       ...(request.readOnly
-        ? ['--sandbox', 'read-only']
+        ? resume
+          ? ['-c', 'sandbox_mode="read-only"']
+          : ['--sandbox', 'read-only']
         : ['--dangerously-bypass-approvals-and-sandbox']),
       '--skip-git-repo-check',
-      '--cd',
-      request.cwd,
-      ...request.addDirs.flatMap(dir => ['--add-dir', dir]),
+      ...(resume
+        ? []
+        : ['--cd', request.cwd, ...request.addDirs.flatMap(dir => ['--add-dir', dir])]),
       // Задаче с браузером — браузер через MCP, значения в синтаксисе TOML
       ...(request.chrome
         ? [

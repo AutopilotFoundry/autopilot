@@ -18,9 +18,16 @@ export interface RunOptions {
   onSpawn?: (pid: number) => void;
   // Текст на stdin: так передаётся промпт агенту, командная строка Windows ограничена по длине
   input?: string;
+  // Ввод остаётся открытым после input: вызывающий дописывает в него и закрывает сам (сообщения в идущую сессию)
+  openInput?: (channel: InputChannel) => void;
   // Итог — по выходу самого процесса, а не по закрытию вывода: серверы, которые команда оставила в фоне
   // с унаследованным выводом, не задерживают её
   settleOnExit?: boolean;
+}
+
+export interface InputChannel {
+  write(text: string): void;
+  end(): void;
 }
 
 export interface RunResult {
@@ -74,8 +81,17 @@ export class ProcessRunner {
         stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       });
       if (options.input !== undefined && child.stdin) {
-        child.stdin.on('error', () => undefined);
-        child.stdin.end(options.input);
+        const stdin = child.stdin;
+        stdin.on('error', () => undefined);
+        if (options.openInput) {
+          stdin.write(options.input);
+          options.openInput({
+            write: text => {
+              if (stdin.writable) stdin.write(text);
+            },
+            end: () => stdin.end(),
+          });
+        } else stdin.end(options.input);
       }
       if (child.pid !== undefined) options.onSpawn?.(child.pid);
 

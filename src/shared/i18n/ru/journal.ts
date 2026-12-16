@@ -167,6 +167,7 @@ export const journal = {
     specDone: 'Требования к «{{title}}»: {{count}}',
     specDoneSubtasks: 'Требования к «{{title}}»: {{count}}, подзадач добавлено {{subtasks}}',
     specReason: 'Требований {{count}}: {{goal}}',
+    refillTitle: 'Задачи без браузера, пока браузер занят',
     planTitle: 'Планирование задач',
     planCreated: 'Продакт-менеджер завёл задач: {{count}}',
     planNone: 'Продакт-менеджер не завёл задач',
@@ -237,6 +238,7 @@ export const journal = {
     limitEvent: 'Лимит подписки: {{type}}',
     limitEventExhausted: 'исчерпан',
     limitPlain: 'лимит подписки исчерпан',
+    humanMessage: 'Указание человека: {{text}}',
     codexStarted: 'Сессия Codex начата',
     opencodeStarted: 'Сессия OpenCode начата: {{model}}',
     retry: 'Повтор запроса ({{attempt}}): {{error}}',
@@ -249,6 +251,8 @@ export const journal = {
     foreignLoop: 'loop.bash (pid {{pid}}) в {{dir}}',
   },
   check: {
+    humanPassed: 'Человек засчитал проверку «{{title}}»',
+    humanReturned: 'Человек вернул задачу с проверки «{{title}}»',
     awaiting: 'Задача «{{title}}» сделана и ждёт твоей проверки',
     notifyTitle: '{{project}}: задача ждёт твоей проверки',
     waiting_one: 'Ждёт твоей проверки: {{count}} задача',
@@ -258,6 +262,8 @@ export const journal = {
   },
   parallel: {
     portsFreed: 'Порты слота освобождены: остановлено серверов агента — {{count}}',
+    refill:
+      'Готовые задачи ждут браузер: свободный слот зовёт продакт-менеджера завести задачи без браузера (в работе и в очереди: {{count}})',
     slotPaused: 'Слот {{slot}} выключен: доведёт свою задачу и новых не возьмёт',
     slotResumed: 'Слот {{slot}} включён',
     liveWait: 'Ждёт браузер и приложение: их держит {{holder}}',

@@ -162,6 +162,19 @@ export class AcceptancePolicy {
   }
 
   // Подзадача из недостающего: возвраты с пометкой, откуда они
+  // Решение человека ответом продакт-менеджера: засчитано — принято, возврат — его замечание подзадачей
+  public humanVerdict(verdict: { pass: boolean; text: string }): string {
+    const text = verdict.text.trim() || t('acceptance:humanReturn');
+    const answer: AcceptanceVerdict = verdict.pass
+      ? { accepted: true, checked: verdict.text.trim(), missing: [] }
+      : {
+          accepted: false,
+          checked: '',
+          missing: [{ title: (text.split('\n')[0] ?? text).slice(0, 300), details: text }],
+        };
+    return JSON.stringify(answer);
+  }
+
   public subtask(gap: AcceptanceGap, from: 'pm' | 'review' | 'spec'): TaskDraft {
     const origin =
       from === 'spec'

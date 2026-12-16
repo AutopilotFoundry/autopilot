@@ -171,6 +171,7 @@ export const journal = {
     specDone: 'Requirements for “{{title}}”: {{count}}',
     specDoneSubtasks: 'Requirements for “{{title}}”: {{count}}, subtasks added {{subtasks}}',
     specReason: 'Requirements {{count}}: {{goal}}',
+    refillTitle: 'Tasks without the browser while it is busy',
     planTitle: 'Task planning',
     planCreated: 'The product manager added tasks: {{count}}',
     planNone: 'The product manager added no tasks',
@@ -244,6 +245,7 @@ export const journal = {
     limitEvent: 'Subscription limit: {{type}}',
     limitEventExhausted: 'exhausted',
     limitPlain: 'subscription limit exhausted',
+    humanMessage: 'Message from the human: {{text}}',
     codexStarted: 'Codex session started',
     opencodeStarted: 'OpenCode session started: {{model}}',
     retry: 'Retrying the request ({{attempt}}): {{error}}',
@@ -256,6 +258,8 @@ export const journal = {
     foreignLoop: 'loop.bash (pid {{pid}}) in {{dir}}',
   },
   check: {
+    humanPassed: 'The human passed the check «{{title}}»',
+    humanReturned: 'The human returned the task from the check «{{title}}»',
     awaiting: 'Task «{{title}}» is done and waits for your check',
     notifyTitle: '{{project}}: a task waits for your check',
     waiting_one: 'Waiting for your check: {{count}} task',
@@ -263,6 +267,8 @@ export const journal = {
   },
   parallel: {
     portsFreed: 'Slot ports freed: agent servers stopped — {{count}}',
+    refill:
+      'Ready tasks wait for the browser: a free slot asks the product manager for tasks without it (running and queued: {{count}})',
     slotPaused: 'Slot {{slot}} turned off: it finishes its task and takes no new ones',
     slotResumed: 'Slot {{slot}} turned on',
     liveWait: 'Waiting for the browser and app: {{holder}} holds them',

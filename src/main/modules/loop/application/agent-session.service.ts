@@ -31,6 +31,8 @@ import {
   steerRestartAddendum,
   steerResumePrompt,
   steerRevertAddendum,
+  steerReviewPrompt,
+  steerReviewRestartAddendum,
   subagentRolesAddendum,
 } from './prompt-renderer';
 import { ProtectedFilesSnapshot } from './protected-files.snapshot';
@@ -259,17 +261,21 @@ export class AgentSessionService {
     let input = base;
     let resumeSessionId: string | null = null;
     let steerReverts = 0;
+    // Проверяющий (ревью, продакт-менеджер) код не меняет: указание человека он учитывает в своём решении
+    const checker = profile.mode === 'review';
+    const resumePrompt = checker ? steerReviewPrompt : steerResumePrompt;
     const { model, effort } = sessionModel(setup, profile.profile, profile.tagModels);
     const activity: SessionActivity = { tools: 0, startedAt: Date.now() };
     try {
       for (;;) {
-        const signal = context.beginSession();
+        const { signal, inbox } = context.beginSession(resumePrompt);
         activity.tools = 0;
         activity.startedAt = Date.now();
         const result = await runner.run({
           cwd: project.workDir,
           prompt: input,
           resumeSessionId,
+          inbox,
           model,
           effort,
           chrome: profile.chrome,
@@ -328,6 +334,8 @@ export class AgentSessionService {
         iteration.attachAgent(null);
         iteration.addUsage(result.costUsd, result.turns, result.tokens);
         await context.saveIteration(iteration);
+        // Человек решил за проверяющего: сессия закончена, решение забирает проверка
+        if (context.verdictPending && !context.signal.aborted) return null;
         if (steer !== null && !context.signal.aborted && steer.mode === 'revert') {
           // Откат ничего не теряет: коммиты попытки — в отдельной ветке, правки — в stash. Сессия начинается заново
           steerReverts += 1;
@@ -346,8 +354,9 @@ export class AgentSessionService {
         if (steer !== null && !context.signal.aborted) {
           resumeSessionId = result.sessionId;
           input = resumeSessionId
-            ? steerResumePrompt(steer.text)
-            : base + steerRestartAddendum(steer.text);
+            ? resumePrompt(steer.text)
+            : base +
+              (checker ? steerReviewRestartAddendum(steer.text) : steerRestartAddendum(steer.text));
           await context.log(
             'info',
             resumeSessionId

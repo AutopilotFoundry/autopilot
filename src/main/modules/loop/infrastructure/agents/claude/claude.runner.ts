@@ -60,6 +60,8 @@ export class ClaudeRunner implements AgentRunnerPort {
       'stream-json',
       '--verbose',
       '--dangerously-skip-permissions',
+      // Сообщения человека приходят на ввод посреди работы: Claude учитывает их в той же сессии
+      ...(request.inbox ? ['--input-format', 'stream-json'] : []),
       ...(request.resumeSessionId ? ['--resume', request.resumeSessionId] : []),
       ...(request.maxBudgetUsd ? ['--max-budget-usd', String(request.maxBudgetUsd)] : []),
       ...tools,
@@ -82,8 +84,9 @@ export class ClaudeRunner implements AgentRunnerPort {
       {
         binary: this.binary(),
         args,
-        input: request.prompt,
+        input: request.inbox ? userMessage(request.prompt) : request.prompt,
         parser: emit => new ClaudeStreamParser(emit),
+        ...(request.inbox ? { message: userMessage } : {}),
       },
       request,
     );
@@ -229,4 +232,9 @@ function agentsJson(subagents: SessionSubagent[]): string {
       ]),
     ),
   );
+}
+
+// Сообщение человека строкой потока stream-json
+function userMessage(text: string): string {
+  return `${JSON.stringify({ type: 'user', message: { role: 'user', content: text } })}\n`;
 }

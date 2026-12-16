@@ -10,6 +10,7 @@ import {
   techReviewSettings,
 } from '@shared/project-config';
 import type { AgentSetup, ModelProfiles, ProjectConfig } from '@shared/project-config';
+import { NO_BROWSER_TAG } from '@shared/tasks';
 import type { BacklogItemRecord } from '@shared/tasks';
 
 import type { Notifier } from '../../../platform/desktop/desktop';
@@ -29,7 +30,7 @@ import type { HumanCheckPolicy } from '../domain/polices/human-check.policy';
 import type { AgentSessionService } from './agent-session.service';
 import type { TaskAccess } from './agent-task.gateway';
 import type { CodeReviewService } from './code-review.service';
-import { focusAddendum, taskSizingAddendum } from './prompt-renderer';
+import { focusAddendum, refillAddendum, taskSizingAddendum } from './prompt-renderer';
 import { IterationAborted } from './run-context';
 import type { RunContext } from './run-context';
 import type { RepoHead } from './verification.service';
@@ -38,6 +39,8 @@ import type { RepoHead } from './verification.service';
 const NEXT_ITEMS = 10;
 // Сколько задач продакт-менеджер заводит за одно планирование
 const PLAN_TASKS = 5;
+// Сколько задач без браузера он заводит за дозаправку свободного слота
+const REFILL_TASKS = 2;
 
 export interface AcceptanceDeps {
   iterations: IterationRepositoryPort;
@@ -188,13 +191,18 @@ export class AcceptanceService {
   }
 
   // Планирование, когда задачи ставит продакт-менеджер: на пустом бэклоге или по кнопке человека. created — сколько
-  // задач он завёл; 0 цикл считает пустым проходом
-  public async plan(context: RunContext): Promise<{ costUsd: number; created: number }> {
+  // задач он завёл; 0 цикл считает пустым проходом.
+  // refill — дозаправка свободного слота, пока готовые задачи ждут браузер: не больше двух задач, все без браузера
+  // (метку ставит цикл, а не только просьба в промпте), в стороне от задач busy
+  public async plan(
+    context: RunContext,
+    refill: { busy: string[] } | null = null,
+  ): Promise<{ costUsd: number; created: number }> {
     const project = context.project;
     let created = 0;
     const result = await this.pmSession(context, {
       kind: 'plan',
-      title: t('journal:acceptance.planTitle'),
+      title: t(refill ? 'journal:acceptance.refillTitle' : 'journal:acceptance.planTitle'),
       item: null,
       browser: false,
       tasks: { kind: 'plan', origin: 'pm' },
@@ -202,14 +210,19 @@ export class AcceptanceService {
         this.deps.policy.planPrompt({
           ...this.brief(project),
           analysisPath: join(project.loopDir, 'analysis.md'),
-          maxTasks: PLAN_TASKS,
+          maxTasks: refill ? REFILL_TASKS : PLAN_TASKS,
           rules:
+            (refill ? refillAddendum(refill.busy, REFILL_TASKS) : '') +
             focusAddendum(project.config.focus) +
             taskSizingAddendum(project.config.tagRules) +
             `\n\n${this.deps.taskView.commands('plan', 'pm', project.config.workflow.planEdits)}`,
         }),
       settle: async (_text, iterationId) => {
-        created = (await this.deps.backlog.changesBy(iterationId)).createdItems.length;
+        const items = (await this.deps.backlog.changesBy(iterationId)).createdItems;
+        created = items.length;
+        if (refill)
+          for (const item of items.filter(entry => !entry.tags.includes(NO_BROWSER_TAG)))
+            await this.deps.backlog.update(item.id, { tags: [...item.tags, NO_BROWSER_TAG] });
         await context.log(
           created > 0 ? 'info' : 'warn',
           created > 0
@@ -566,7 +579,18 @@ export class AcceptanceService {
         return { costUsd: iteration.costUsd, settled: false };
       }
       await this.deps.review.undoReviewerEdits(context, heads, number);
-      const text = await readFile(answerPath, 'utf8').catch(() => null);
+      // Решение человека вместо ответа продакт-менеджера идёт тем же путём, что его вердикт
+      const verdict = context.takeVerdict();
+      if (verdict)
+        await context.log(
+          'info',
+          t(verdict.pass ? 'journal:check.humanPassed' : 'journal:check.humanReturned', {
+            title: request.title,
+          }),
+        );
+      const text = verdict
+        ? this.deps.policy.humanVerdict(verdict)
+        : await readFile(answerPath, 'utf8').catch(() => null);
       const settled = await request.settle(text, iteration.id);
       iteration.finish(settled.outcome, context.now(), { reason: settled.reason });
       await context.saveIteration(iteration);

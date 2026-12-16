@@ -87,6 +87,15 @@ export class LoopSupervisor {
     return this.engine(projectId).steer(text, mode, slot);
   }
 
+  public decideCheck(
+    projectId: string,
+    pass: boolean,
+    text: string,
+    slot: number | null = null,
+  ): LoopStatus {
+    return this.engine(projectId).decideCheck(pass, text, slot);
+  }
+
   public resolveCheck(
     projectId: string,
     itemId: string,

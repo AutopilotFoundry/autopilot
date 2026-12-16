@@ -3,6 +3,7 @@ import {
   CircleStop,
   FastForward,
   FolderOpen,
+  Gavel,
   Lightbulb,
   MessageSquareReply,
   Play,
@@ -23,7 +24,7 @@ import { agentTitle } from '../components/config-editors';
 import { ConfirmDialog } from '../components/confirm';
 import { JournalDock } from '../components/journal-dock';
 import { OutcomeMark, PhaseDot } from '../components/marks';
-import { AbortDialog, SteerDialog } from '../components/slot-actions';
+import { AbortDialog, CheckDialog, isCheck, SteerDialog } from '../components/slot-actions';
 import { Banner, Button, IconButton } from '../components/ui';
 import { ApiError, call, errorText } from '../lib/api';
 import { duration, shortPath, time } from '../lib/format';
@@ -355,6 +356,7 @@ function LoopControls({
   const [dirtyPrompt, setDirtyPrompt] = useState<'start' | 'plan' | 'review' | null>(null);
   const [abortConfirm, setAbortConfirm] = useState(false);
   const [steerOpen, setSteerOpen] = useState(false);
+  const [checkOpen, setCheckOpen] = useState(false);
   const [stashConfirm, setStashConfirm] = useState(false);
   // Решающие действия сначала описываются в диалоге: что именно произойдёт и когда цикл остановится
   const [confirm, setConfirm] = useState<'start' | 'plan' | 'review' | 'stop' | null>(null);
@@ -460,6 +462,17 @@ function LoopControls({
                 onClick={() => setSteerOpen(true)}
                 title={t('layout:steerTitle')}>
                 {t('layout:steer')}
+              </Button>
+            ) : null}
+            {!status.stopRequested &&
+            (status.slots.length > 0
+              ? status.slots.some(entry => isCheck(entry.kind, entry.phase))
+              : isCheck(status.kind, status.phase)) ? (
+              <Button
+                icon={Gavel}
+                onClick={() => setCheckOpen(true)}
+                title={t('layout:checkTitle')}>
+                {t('layout:check')}
               </Button>
             ) : null}
             {iterating && status.phase !== 'stopping' ? (
@@ -591,6 +604,12 @@ function LoopControls({
         status={status}
         open={steerOpen}
         onOpenChange={setSteerOpen}
+      />
+      <CheckDialog
+        projectId={projectId}
+        status={status}
+        open={checkOpen}
+        onOpenChange={setCheckOpen}
       />
       <AbortDialog
         projectId={projectId}

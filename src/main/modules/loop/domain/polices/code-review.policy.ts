@@ -131,6 +131,20 @@ export class CodeReviewPolicy {
     return parsed.success ? parsed.data.findings : null;
   }
 
+  // Решение человека по ревью: засчитано — находок нет, возврат — одна важнейшая находка с его замечанием
+  public humanFindings(verdict: { pass: boolean; text: string }): ReviewFinding[] {
+    if (verdict.pass) return [];
+    const text = verdict.text.trim() || t('review:humanReturn');
+    return [
+      {
+        severity: 'critical',
+        title: (text.split('\n')[0] ?? text).slice(0, 300),
+        details: text.slice(0, 4000),
+        files: [],
+      },
+    ];
+  }
+
   public relevant(findings: ReviewFinding[], minSeverity: ReviewSeverity): ReviewFinding[] {
     const rank = (severity: ReviewSeverity): number => REVIEW_SEVERITIES.indexOf(severity);
     return findings

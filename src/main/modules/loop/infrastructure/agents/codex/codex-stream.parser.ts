@@ -27,7 +27,7 @@ const item = z.discriminatedUnion('type', [
 ]);
 
 const line = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('thread.started') }),
+  z.object({ type: z.literal('thread.started'), thread_id: z.string().optional() }),
   z.object({ type: z.literal('item.completed'), item: z.unknown() }),
   z.object({
     type: z.literal('turn.completed'),
@@ -62,8 +62,8 @@ export class CodexStreamParser implements AgentOutputParser {
   };
   // `codex exec` делает один ход: его завершение или отказ — итог сессии
   public finished = false;
-  // Продолжение сессии цикл у Codex не использует: поправка начинает сессию заново
-  public readonly sessionId = null;
+  // Поток сессии: поправка продолжает его (`codex exec resume`) с тем же контекстом
+  public sessionId: string | null = null;
   // Codex сообщает лимит текстом ошибки хода: его разбирает LimitPolicy по errors
   public readonly limit = null;
   public readonly errors: string[] = [];
@@ -105,6 +105,7 @@ export class CodexStreamParser implements AgentOutputParser {
     const entry = parsed.data;
     switch (entry.type) {
       case 'thread.started':
+        if (entry.thread_id) this.sessionId = entry.thread_id;
         this.publish(draft('system', t('journal:agent.codexStarted')));
         return;
       case 'turn.completed':
