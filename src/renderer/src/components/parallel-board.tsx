@@ -9,19 +9,22 @@ import {
   MessageSquareReply,
   Pause,
   Play,
+  Power,
   RotateCcw,
   SkipForward,
   Trash2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 
 import type { LoopStatus, MergeEntryView, MergeStep, SlotStatus } from '@shared/loop';
 
 import { errorText } from '../lib/api';
 import { t } from '../lib/i18n';
 import { useAction, useMerges } from '../lib/queries';
-import { phaseMeta, TONE_TEXT } from '../lib/vocabulary';
+import { phaseMeta, TONE_SOFT, TONE_TEXT, TONE_VAR } from '../lib/vocabulary';
+import type { Tone } from '../lib/vocabulary';
 
 import { useConfirm } from './confirm';
 import { HowItWorks } from './how-it-works';
@@ -64,7 +67,7 @@ export function ParallelBoard({
           <SectionTitle>
             <span id="slots-title">{t('progress:slot.heading')}</span>
           </SectionTitle>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-2">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
             {Array.from({ length: slotCount }, (_, index) => (
               <RestingSlotCard key={index} slot={index + 1} />
             ))}
@@ -76,7 +79,7 @@ export function ParallelBoard({
           <SectionTitle>
             <span id="slots-title">{t('progress:slot.heading')}</span>
           </SectionTitle>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-2">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
             {status.slots.map(slot => (
               <SlotCard key={slot.slot} projectId={projectId} status={status} slot={slot} />
             ))}
@@ -85,6 +88,51 @@ export function ParallelBoard({
       ) : null}
       {entries.length > 0 ? <MergeQueue projectId={projectId} entries={entries} /> : null}
     </div>
+  );
+}
+
+// Оболочка карточки слота: цветная кромка и номер по тону фазы, статус плашкой
+function SlotShell({
+  slot,
+  tone,
+  label,
+  live,
+  children,
+}: {
+  slot: number;
+  tone: Tone;
+  label: string;
+  live: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <article
+      className="relative flex min-h-[132px] min-w-0 flex-col gap-2.5 overflow-hidden rounded-xl border border-line bg-raised p-3.5 pl-4 shadow-card"
+      style={
+        live ? { borderColor: `color-mix(in srgb, ${TONE_VAR[tone]} 35%, var(--line))` } : undefined
+      }>
+      <span
+        aria-hidden
+        className="absolute inset-y-0 left-0 w-[3px]"
+        style={{ background: live ? TONE_VAR[tone] : 'var(--line-strong)' }}
+      />
+      <header className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-2">
+          <span
+            className={`inline-flex size-6 items-center justify-center rounded-md font-mono text-[12px] font-semibold ${live ? TONE_SOFT[tone] : 'bg-idle-soft text-text-3'}`}>
+            {slot}
+          </span>
+          <span className="text-[12px] font-medium tracking-wide text-text-3 uppercase">
+            {t('progress:slot.heading')}
+          </span>
+        </span>
+        <span
+          className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11.5px] font-medium ${live ? TONE_SOFT[tone] : 'bg-idle-soft text-text-3'}`}>
+          {label}
+        </span>
+      </header>
+      {children}
+    </article>
   );
 }
 
@@ -103,52 +151,63 @@ function SlotCard({
   const meta = phaseMeta(slot.phase);
   const steerable = slot.phase === 'working' || slot.phase === 'fixing';
   return (
-    <article
-      className={`flex min-w-0 flex-col gap-2 rounded-lg border bg-raised p-3 shadow-card ${idle ? 'border-dashed border-line' : 'border-line'}`}>
-      <header className="flex items-center justify-between gap-2">
-        <span className="text-[12px] font-semibold text-text-2">
-          {t('progress:slot.title', { slot: slot.slot })}
-        </span>
-        <span className={`inline-flex items-center gap-1.5 text-[12px] ${TONE_TEXT[meta.tone]}`}>
-          <PhaseDot phase={slot.phase} />
-          {idle ? t(slot.paused ? 'progress:slot.paused' : 'progress:slot.idle') : meta.label}
-        </span>
-      </header>
+    <SlotShell
+      slot={slot.slot}
+      tone={meta.tone}
+      live={!idle}
+      label={idle ? t(slot.paused ? 'progress:slot.paused' : 'progress:slot.idle') : meta.label}>
       {idle ? (
-        <p className="text-[12.5px] leading-relaxed text-text-3">
+        <p className="flex items-start gap-2 text-[12.5px] leading-relaxed text-text-3">
+          {slot.paused ? (
+            <Pause aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+          ) : (
+            <Hourglass aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+          )}
           {t(slot.paused ? 'progress:slot.pausedAbout' : 'progress:slot.idleAbout')}
         </p>
       ) : (
         <div className="flex min-w-0 items-start gap-2">
+          <PhaseDot phase={slot.phase} className="mt-1.5" />
+          <div className="flex min-w-0 flex-col gap-1">
+            {slot.itemId ? (
+              <Link
+                to="/projects/$projectId/backlog"
+                params={{ projectId }}
+                search={{ item: slot.itemId }}
+                className="line-clamp-2 min-w-0 text-[13.5px] leading-snug font-semibold text-text hover:underline">
+                {slot.task ?? '—'}
+              </Link>
+            ) : (
+              <span className="line-clamp-2 min-w-0 text-[13.5px] leading-snug font-semibold text-text">
+                {slot.task ?? '—'}
+              </span>
+            )}
+            {slot.activeTool ? (
+              <p
+                className="truncate font-mono text-[11.5px] text-text-2"
+                title={slot.activeTool.text}>
+                <span className={TONE_TEXT[meta.tone]}>{slot.activeTool.tool}</span>{' '}
+                {slot.activeTool.text}
+              </p>
+            ) : null}
+          </div>
           {slot.kind ? <KindMark kind={slot.kind} outcome="running" /> : null}
-          {slot.itemId ? (
-            <Link
-              to="/projects/$projectId/backlog"
-              params={{ projectId }}
-              search={{ item: slot.itemId }}
-              className="line-clamp-2 min-w-0 text-[13px] leading-snug font-medium hover:underline">
-              {slot.task ?? '—'}
-            </Link>
-          ) : (
-            <span className="line-clamp-2 min-w-0 text-[13px] leading-snug font-medium">
-              {slot.task ?? '—'}
-            </span>
-          )}
         </div>
       )}
       {!idle && slot.paused ? (
-        <p className="text-[12px] text-warn">{t('progress:slot.stopping')}</p>
-      ) : null}
-      {!idle && slot.activeTool ? (
-        <p className="truncate font-mono text-[11.5px] text-text-3" title={slot.activeTool.text}>
-          {slot.activeTool.tool}: {slot.activeTool.text}
+        <p className="inline-flex items-center gap-1.5 text-[12px] font-medium text-warn">
+          <Pause aria-hidden className="size-3.5" />
+          {t('progress:slot.stopping')}
         </p>
       ) : null}
-      <footer className="mt-auto flex items-center justify-between gap-2">
+      <footer className="mt-auto flex items-center justify-between gap-2 border-t border-line pt-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {slot.branch ? (
-            <span className="truncate font-mono text-[11.5px] text-text-3" title={slot.branch}>
-              {slot.branch}
+            <span
+              className="inline-flex min-w-0 items-center gap-1 font-mono text-[11.5px] text-text-2"
+              title={slot.branch}>
+              <GitBranch aria-hidden className="size-3.5 shrink-0 text-text-3" />
+              <span className="truncate">{slot.branch}</span>
             </span>
           ) : null}
           {slot.ports.map(port => (
@@ -196,22 +255,19 @@ function SlotCard({
         open={dialog === 'abort'}
         onOpenChange={open => setDialog(open ? 'abort' : null)}
       />
-    </article>
+    </SlotShell>
   );
 }
 
 // Слот без запуска: цикл стоит, слот начнёт работу при запуске
 function RestingSlotCard({ slot }: { slot: number }) {
   return (
-    <article className="flex min-w-0 flex-col gap-2 rounded-lg border border-dashed border-line bg-raised p-3 shadow-card">
-      <header className="flex items-center justify-between gap-2">
-        <span className="text-[12px] font-semibold text-text-2">
-          {t('progress:slot.title', { slot })}
-        </span>
-        <span className="text-[12px] text-text-3">{t('progress:slot.resting')}</span>
-      </header>
-      <p className="text-[12.5px] leading-relaxed text-text-3">{t('progress:slot.restingAbout')}</p>
-    </article>
+    <SlotShell slot={slot} tone="idle" live={false} label={t('progress:slot.resting')}>
+      <p className="flex items-start gap-2 text-[12.5px] leading-relaxed text-text-3">
+        <Power aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+        {t('progress:slot.restingAbout')}
+      </p>
+    </SlotShell>
   );
 }
 
