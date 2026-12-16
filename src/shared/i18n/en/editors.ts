@@ -923,7 +923,7 @@ export const editors = {
     envTemplate: { compose: 'Template: Docker Compose', devServer: 'Template: npm dev server' },
     envStart: 'Start the slot environment',
     envStartHint:
-      'The slot’s own servers on its ports: database and queue containers, API, client — from its copy, so the agent checks its own code, not the shared one. Runs at the start of a run in every slot and must return once everything is ready: containers with -d and --wait, background servers with the whole group’s output to a file: (cd app && npm start) > app.log 2>&1 &. Slot ports are in the environment and in {port:name}, the slot number in {slot}. Empty — servers are shared.',
+      'The slot’s own servers on its ports: database and queue containers, API, client — from its copy, so the agent checks its own code, not the shared one. Runs at the start of a run in every slot and must return once everything is ready: containers with -d and --wait, background servers with the whole group’s output to a file: (cd app && npm start) > app.log 2>&1 &. The command’s environment has the slot ports (also {port:name}), the slot number AUTOPILOT_SLOT and its own docker compose project name COMPOSE_PROJECT_NAME: the slot’s compose gets its own containers by itself. Empty — servers are shared.',
     envStop: 'Stop the slot environment',
     envStopHint:
       'Runs at the end of a run in every slot where the environment was started. Servers left on the slot’s ports from its copy are stopped after it anyway.',
