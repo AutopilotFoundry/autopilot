@@ -216,6 +216,11 @@ export interface ApiContract {
   };
   // slot — слот параллельной работы; без него — единственный идущий
   'loop.abortIteration': { input: { projectId: string; slot?: number }; output: LoopStatus };
+  // Выключить слот после его задачи (paused) или включить снова
+  'loop.slotPause': {
+    input: { projectId: string; slot: number; paused: boolean };
+    output: LoopStatus;
+  };
   // Очередь слияния параллельной работы и решение человека по ветке в ней
   'loop.merges': { input: { projectId: string }; output: MergeEntryView[] };
   'loop.mergeAction': {

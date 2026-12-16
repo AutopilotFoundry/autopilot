@@ -140,6 +140,11 @@ export const progress = {
     steerTitle: 'Steer the agent of slot {{slot}}',
     abortTitle: 'Interrupt the iteration of slot {{slot}}?',
     copyPort: 'Copy {{url}}',
+    pause: 'Turn off after the task',
+    resume: 'Turn the slot on',
+    paused: 'off',
+    pausedAbout: 'Takes no new tasks. Turn it on to make the slot work again',
+    stopping: 'turns off after the task',
   },
   merge: {
     howTitle: 'How does merging go?',

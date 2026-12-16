@@ -371,6 +371,12 @@ export class ApiRouter {
         const parsed = projectRef.extend({ slot: slotSchema }).parse(input);
         return loops.abortIteration(parsed.projectId, parsed.slot ?? null);
       },
+      'loop.slotPause': (input: unknown) => {
+        const parsed = projectRef
+          .extend({ slot: z.number().int().min(1).max(MAX_SLOTS), paused: z.boolean() })
+          .parse(input);
+        return loops.setSlotPaused(parsed.projectId, parsed.slot, parsed.paused);
+      },
       'loop.merges': (input: unknown) => loops.merges(projectRef.parse(input).projectId),
       'loop.mergeAction': (input: unknown) => {
         const parsed = projectRef

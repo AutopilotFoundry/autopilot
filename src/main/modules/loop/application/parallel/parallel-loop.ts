@@ -71,6 +71,8 @@ interface Slot {
   // Задача, которую слот ведёт до конца: она его, пока не сделана или не заблокирована
   item: BacklogItemRecord | null;
   job: Job['kind'] | null;
+  // Выключен человеком: доводит свою задачу и новую работу не берёт, пока его не включат
+  paused: boolean;
 }
 
 // Будильник свободных слотов и очереди слияния: новая задача, конец работы слота, слитая ветка, стоп
@@ -189,6 +191,19 @@ export class ParallelLoop {
     return only.context;
   }
 
+  // Выключить слот после его задачи или включить снова; остальные слоты и очередь слияния работают дальше
+  public setSlotPaused(slot: number, paused: boolean): void {
+    const found = this.slots.find(entry => entry.number === slot);
+    if (!found) throw new DomainError('slot-missing', t('errors:slotMissing', { slot }));
+    found.paused = paused;
+    void found.context.log(
+      'info',
+      t(paused ? 'journal:parallel.slotPaused' : 'journal:parallel.slotResumed', { slot }),
+    );
+    this.publish();
+    this.waker.wake();
+  }
+
   public merges(): Promise<MergeEntryView[]> {
     return this.deps.merges.views(this.main.project, this.target);
   }
@@ -228,7 +243,7 @@ export class ParallelLoop {
     );
     run.onBranch(null);
     if (created || project.config.parallel.setupWhen === 'task') await this.setup(context, project);
-    return { number, run, context, project, item: null, job: null };
+    return { number, run, context, project, item: null, job: null, paused: false };
   }
 
   private async openLane(
@@ -303,6 +318,7 @@ export class ParallelLoop {
           resumeAt: status.resumeAt,
           activeTool: status.activeTool,
           ports: slot.project.portLeases,
+          paused: slot.paused,
         };
       }),
     );
@@ -389,6 +405,8 @@ export class ParallelLoop {
       if (item?.status === 'open') return this.take(slot, { kind: 'item', item });
       await this.release(slot, item);
     }
+    // Выключенный слот свою задачу довёл: новой не берёт
+    if (slot.paused) return null;
     // Занятые слоты: идёт работа или за слотом закреплена задача (между её шагами работы нет, но задача его)
     const others = this.slots.filter(
       entry => entry !== slot && (entry.job !== null || entry.item !== null),

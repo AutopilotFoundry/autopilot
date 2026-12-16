@@ -74,6 +74,10 @@ export class LoopSupervisor {
     return this.engine(projectId).abortIteration(slot);
   }
 
+  public setSlotPaused(projectId: string, slot: number, paused: boolean): LoopStatus {
+    return this.engine(projectId).setSlotPaused(slot, paused);
+  }
+
   public steer(
     projectId: string,
     text: string,

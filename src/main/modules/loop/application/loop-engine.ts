@@ -156,6 +156,14 @@ export class LoopEngine {
     return this.status;
   }
 
+  // Выключить слот параллельной работы после его задачи или включить снова
+  public setSlotPaused(slot: number, paused: boolean): LoopStatus {
+    if (!this.run.isActive || !this.parallel)
+      throw new DomainError('loop-stopped', t('errors:loopNotRunning'));
+    this.parallel.setSlotPaused(slot, paused);
+    return this.status;
+  }
+
   // Поправка человека: текущая сессия агента останавливается и продолжается с указанием —
   // с правками итерации или после их отката, заново
   public steer(text: string, mode: SteerMode, slot: number | null = null): LoopStatus {
