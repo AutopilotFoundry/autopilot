@@ -21,6 +21,10 @@ const SETUP_SUGGESTIONS = [
   'yarn install --frozen-lockfile',
   'bun install',
 ];
+// Папки, которые обычно стоит брать из проекта: зависимости и кэши сборки частых экосистем
+const COPY_SUGGESTIONS = ['node_modules', 'vendor', 'target', 'Pods'];
+const TAG_PATTERN = /^[\w-]+$/;
+const PATH_PATTERN = /^(?![\\/])(?!.*(?:^|[\\/])\.\.(?:[\\/]|$))[\w.@/\\-]+$/;
 const SUGGESTION_CLASS =
   'rounded border border-line px-2 py-0.5 font-mono text-[12px] text-text-2 hover:border-line-strong hover:text-text';
 
@@ -80,6 +84,31 @@ export function ParallelEditor({
           </section>
           <section className="flex flex-col gap-4 border-t border-line pt-5">
             <Field
+              label={t('editors:parallel.copyDirs')}
+              htmlFor={`${id}-copy`}
+              hint={t('editors:parallel.copyDirsHint')}>
+              <ListInput
+                id={`${id}-copy`}
+                value={settings.copyDirs}
+                pattern={PATH_PATTERN}
+                placeholder="node_modules"
+                onChange={dirs => set('copyDirs', dirs)}
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {COPY_SUGGESTIONS.filter(option => !settings.copyDirs.includes(option)).map(
+                  option => (
+                    <button
+                      key={option}
+                      type="button"
+                      className={SUGGESTION_CLASS}
+                      onClick={() => set('copyDirs', [...settings.copyDirs, option])}>
+                      + {option}
+                    </button>
+                  ),
+                )}
+              </div>
+            </Field>
+            <Field
               label={t('editors:parallel.setup')}
               htmlFor={`${id}-setup`}
               hint={t('editors:parallel.setupHint')}>
@@ -125,9 +154,11 @@ export function ParallelEditor({
               label={t('editors:parallel.exclusive')}
               htmlFor={`${id}-exclusive`}
               hint={t('editors:parallel.exclusiveHint')}>
-              <TagsInput
+              <ListInput
                 id={`${id}-exclusive`}
                 value={settings.exclusiveTags}
+                pattern={TAG_PATTERN}
+                placeholder="db, migration"
                 onChange={tags => set('exclusiveTags', tags)}
               />
             </Field>
@@ -248,36 +279,42 @@ function PortsEditor({
   );
 }
 
-// Метки списком через запятую или пробел: без решёток и скобок, как в бэклоге
-function TagsInput({
+// Список через запятую или пробел (метки без решёток и скобок, как в бэклоге, или пути папок); неподходящее по
+// pattern отбрасывается при выходе из поля. Изменение значения снаружи (кнопка подсказки) показывается сразу
+function ListInput({
   id,
   value,
+  pattern,
+  placeholder,
   onChange,
 }: {
   id: string;
   value: string[];
-  onChange: (tags: string[]) => void;
+  pattern: RegExp;
+  placeholder: string;
+  onChange: (items: string[]) => void;
 }) {
-  const [text, setText] = useState(value.join(', '));
+  const joined = value.join(', ');
+  const [draft, setDraft] = useState<string | null>(null);
   const commit = (raw: string): void => {
-    const tags = [
+    const items = [
       ...new Set(
         raw
           .split(/[\s,]+/)
-          .map(tag => tag.replace(/^[[#]+|]+$/g, '').trim())
-          .filter(tag => /^[\w-]+$/.test(tag)),
+          .map(item => item.replace(/^[[#]+|]+$/g, '').trim())
+          .filter(item => pattern.test(item)),
       ),
     ];
-    onChange(tags);
-    setText(tags.join(', '));
+    onChange(items);
+    setDraft(null);
   };
   return (
     <Input
       id={id}
       className="font-mono"
-      value={text}
-      placeholder="db, migration"
-      onChange={event => setText(event.target.value)}
+      value={draft ?? joined}
+      placeholder={placeholder}
+      onChange={event => setDraft(event.target.value)}
       onBlur={event => commit(event.target.value)}
     />
   );
