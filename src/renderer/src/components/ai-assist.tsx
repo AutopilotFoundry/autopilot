@@ -3,7 +3,13 @@ import { Sparkles } from 'lucide-react';
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 
-import type { AssistChoice, AssistField, AssistTarget } from '@shared/assist';
+import type {
+  AssistChoice,
+  AssistEnvironment,
+  AssistEnvironmentAnswer,
+  AssistField,
+  AssistTarget,
+} from '@shared/assist';
 import { agentChain, agentKey, EFFORTS } from '@shared/project-config';
 import type { AgentSetup, Effort, ProjectConfig } from '@shared/project-config';
 
@@ -239,5 +245,167 @@ export function AiFieldButton({
         )}
       </AssistDialogFrame>
     </>
+  );
+}
+
+type EnvironmentStage =
+  | { kind: 'ask' }
+  | { kind: 'running'; requestId: string }
+  | { kind: 'result'; answer: AssistEnvironmentAnswer }
+  | { kind: 'error'; message: string };
+
+// «Подобрать с ИИ» у окружения слота: агент читает проект (compose, .env, скрипты) и предлагает порты, команды
+// подъёма и остановки и папки из проекта. Предложение видно целиком и применяется только кнопкой
+export function AiEnvironmentButton({
+  target,
+  config,
+  onApply,
+}: {
+  target: AssistTarget;
+  config: ProjectConfig;
+  onApply: (environment: AssistEnvironment) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [stage, setStage] = useState<EnvironmentStage>({ kind: 'ask' });
+  const [choice, setChoice] = useState<AssistChoice>(() => defaultAssistChoice(config));
+  const [wish, setWish] = useState('');
+  const run = (): void => {
+    const requestId = crypto.randomUUID();
+    setStage({ kind: 'running', requestId });
+    call('assist.environment', { requestId, target, wish, choice })
+      .then(answer => setStage({ kind: 'result', answer }))
+      .catch((error: unknown) => setStage({ kind: 'error', message: errorText(error) }));
+  };
+  const close = (next: boolean): void => {
+    if (!next && stage.kind === 'running')
+      void call('assist.cancel', { requestId: stage.requestId });
+    if (!next) setStage({ kind: 'ask' });
+    setOpen(next);
+  };
+  return (
+    <>
+      <Button size="sm" icon={Sparkles} onClick={() => setOpen(true)}>
+        {t('ui:assist.environment.button')}
+      </Button>
+      <AssistDialogFrame
+        open={open}
+        onOpenChange={close}
+        title={t('ui:assist.environment.title')}
+        footer={
+          stage.kind === 'running' ? (
+            <Button onClick={() => close(false)}>{t('ui:assist.stop')}</Button>
+          ) : stage.kind === 'result' ? (
+            <>
+              <Button variant="ghost" onClick={run}>
+                {t('ui:assist.again')}
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  onApply(stage.answer.environment);
+                  close(false);
+                }}>
+                {t('ui:assist.environment.apply')}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="ghost" onClick={() => close(false)}>
+                {t('ui:assist.cancel')}
+              </Button>
+              <Button
+                variant="primary"
+                icon={Sparkles}
+                disabled={!choice.model.trim()}
+                onClick={run}>
+                {stage.kind === 'error' ? t('ui:assist.retry') : t('ui:assist.go')}
+              </Button>
+            </>
+          )
+        }>
+        {stage.kind === 'result' ? (
+          <EnvironmentProposal answer={stage.answer} step={config.parallel.portStep} />
+        ) : stage.kind === 'running' ? (
+          <p className="animate-pulse text-[13.5px] text-text-2">
+            {t('ui:assist.environment.running')}
+          </p>
+        ) : (
+          <>
+            <p className="text-[13px] leading-relaxed text-text-2">
+              {t('ui:assist.environment.about')}
+            </p>
+            <AssistCostNote />
+            <AssistChoiceFields config={config} choice={choice} onChange={setChoice} />
+            <Field label={t('ui:assist.wish')} hint={t('ui:assist.environment.wishExample')}>
+              <Input value={wish} onChange={event => setWish(event.target.value)} />
+            </Field>
+            {stage.kind === 'error' ? (
+              <p className="text-[13px] text-fail">{stage.message}</p>
+            ) : null}
+          </>
+        )}
+      </AssistDialogFrame>
+    </>
+  );
+}
+
+function EnvironmentProposal({ answer, step }: { answer: AssistEnvironmentAnswer; step: number }) {
+  const { environment } = answer;
+  const empty = environment.ports.length === 0 && !environment.start.trim();
+  return (
+    <div className="flex flex-col gap-3 text-[13px]">
+      {empty ? <p className="text-text-2">{t('ui:assist.environment.none')}</p> : null}
+      {environment.ports.length > 0 ? (
+        <section className="flex flex-col gap-1">
+          <h3 className="font-medium">{t('editors:parallel.ports')}</h3>
+          <ul className="flex flex-col gap-0.5 font-mono text-[12.5px] text-text-2">
+            {environment.ports.map(port => (
+              <li key={port.name}>
+                {port.name} · ${port.env} ·{' '}
+                {t('ui:assist.environment.portSlots', {
+                  first: port.base + step,
+                  second: port.base + step * 2,
+                })}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {environment.start.trim() ? (
+        <ProposalCommand label={t('editors:parallel.envStart')} command={environment.start} />
+      ) : null}
+      {environment.stop.trim() ? (
+        <ProposalCommand label={t('editors:parallel.envStop')} command={environment.stop} />
+      ) : null}
+      {environment.copyDirs.length > 0 ? (
+        <p className="text-text-2">
+          {t('editors:parallel.copyDirs')}:{' '}
+          <span className="font-mono">{environment.copyDirs.join(', ')}</span>
+        </p>
+      ) : null}
+      {environment.notes.length > 0 ? (
+        <ul className="flex list-disc flex-col gap-1 pl-5 text-text-2">
+          {environment.notes.map(note => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      ) : null}
+      <p className="text-[12px] text-text-3">
+        {answer.agent}
+        {answer.costUsd !== null ? ` · $${answer.costUsd.toFixed(2)}` : ''}
+        {t('ui:assist.environment.resultNote')}
+      </p>
+    </div>
+  );
+}
+
+function ProposalCommand({ label, command }: { label: string; command: string }) {
+  return (
+    <section className="flex flex-col gap-1">
+      <h3 className="font-medium">{label}</h3>
+      <pre className="overflow-x-auto rounded-lg border border-line bg-sunken px-3 py-2 font-mono text-[12px] whitespace-pre-wrap">
+        {command}
+      </pre>
+    </section>
   );
 }
