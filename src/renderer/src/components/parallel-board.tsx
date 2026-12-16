@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router';
 import {
   Check,
   CircleAlert,
+  Gavel,
   GitBranch,
   GitMerge,
   Hourglass,
@@ -29,7 +30,7 @@ import type { Tone } from '../lib/vocabulary';
 import { useConfirm } from './confirm';
 import { HowItWorks } from './how-it-works';
 import { KindMark, PhaseDot } from './marks';
-import { AbortDialog, SteerDialog } from './slot-actions';
+import { AbortDialog, CheckDialog, isCheck, SteerDialog } from './slot-actions';
 import { Button, IconButton, SectionTitle } from './ui';
 
 // Шаги очереди, которые идут сами: показываются вращающейся отметкой
@@ -145,11 +146,12 @@ function SlotCard({
   status: LoopStatus;
   slot: SlotStatus;
 }) {
-  const [dialog, setDialog] = useState<'steer' | 'abort' | null>(null);
+  const [dialog, setDialog] = useState<'steer' | 'abort' | 'check' | null>(null);
   const pause = useAction('loop.slotPause');
   const idle = slot.iteration === null;
   const meta = phaseMeta(slot.phase);
   const steerable = slot.phase === 'working' || slot.phase === 'fixing';
+  const checking = isCheck(slot.kind, slot.phase);
   return (
     <SlotShell
       slot={slot.slot}
@@ -232,6 +234,13 @@ function SlotCard({
                   onClick={() => setDialog('steer')}
                 />
               ) : null}
+              {checking && !status.stopRequested ? (
+                <IconButton
+                  icon={Gavel}
+                  label={t('layout:check')}
+                  onClick={() => setDialog('check')}
+                />
+              ) : null}
               <IconButton
                 icon={SkipForward}
                 label={t('layout:abort')}
@@ -247,6 +256,13 @@ function SlotCard({
         slot={slot.slot}
         open={dialog === 'steer'}
         onOpenChange={open => setDialog(open ? 'steer' : null)}
+      />
+      <CheckDialog
+        projectId={projectId}
+        status={status}
+        slot={slot.slot}
+        open={dialog === 'check'}
+        onOpenChange={open => setDialog(open ? 'check' : null)}
       />
       <AbortDialog
         projectId={projectId}

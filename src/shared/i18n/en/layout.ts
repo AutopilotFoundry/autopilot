@@ -67,7 +67,7 @@ export const layout = {
     continue: {
       title: 'Continue with the current changes',
       about:
-        'Claude continues the same session and remembers what was done; other agents start over on top of the changes',
+        'Claude gets the message mid work without stopping; Codex and OpenCode stop and continue their session with the instruction',
     },
     revert: {
       title: 'Revert the changes and start over',
@@ -87,7 +87,21 @@ export const layout = {
   keep: 'Do not stop',
   stopAfterTitle: 'The current iteration finishes',
   stopAfter: 'Stop after the iteration',
-  steerTitle: 'Stop the agent mid way and continue its session with your instruction',
+  steerTitle: 'Write to the agent mid way: the instruction reaches its current session',
+  check: 'Decide the check',
+  checkTitle: 'Pass the running tech review or acceptance, or return the task to the implementer',
+  checkDialog: 'Decide for the checker',
+  checkAbout:
+    'The checker stops, the loop takes your decision and goes on as usual: after the tech review to the product manager, after the acceptance to the next step of the task.',
+  checkPass: 'Pass',
+  checkReturn: 'Return',
+  checkPassTitle: 'Pass the check',
+  checkPassAbout: 'Tech review without findings; acceptance — the task is accepted',
+  checkReturnTitle: 'Return the task',
+  checkReturnAbout: 'Your remark becomes a subtask for the implementer',
+  checkComment: 'Comment',
+  checkPassPlaceholder: 'What was checked (optional)',
+  checkReturnPlaceholder: 'What to finish: the first line becomes the subtask title',
   steer: 'Steer the agent',
   abortTitle: 'Cut off the current iteration and revert its changes, the loop takes the next one',
   abort: 'Interrupt the iteration',
@@ -127,7 +141,8 @@ export const layout = {
   steerDialog: 'Steer the agent',
   send: 'Send',
   seeAttachments: 'See the attachments',
-  steerAbout: 'The agent stops together with the current command and gets your instruction.',
+  steerAbout:
+    'The instruction reaches the current session of the agent. A checker (tech review, product manager) does not change code: it reflects the instruction in its decision.',
   instruction: 'Instruction for the agent',
   steerPlaceholder: 'For example: no need for 200 bots, 100 is enough',
   steerModeLabel: 'What to do with the iteration changes',
