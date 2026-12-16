@@ -48,6 +48,7 @@ export const errors = {
   loopNotRunning: 'The loop is not running',
   loopStopping: 'The loop is already stopping',
   noIteration: 'No iteration is running now: the loop is paused or waiting',
+  noCheck: 'Neither a tech review nor an acceptance is running: there is no check to decide',
   noSession: 'The agent is not working now: a check, a pause or a wait is in progress',
   noteLong: 'The note is longer than {{max}} characters',
   pathForbidden: 'Only the folder of an attached project can be opened',

@@ -183,6 +183,19 @@ export class LoopEngine {
     return this.status;
   }
 
+  // Решение человека за проверяющего: техревью или приёмка продакт-менеджера засчитывается или возвращает задачу,
+  // и цикл идёт дальше обычным путём — после техревью к продакт-менеджеру, после приёмки к следующему шагу
+  public decideCheck(pass: boolean, text: string, slot: number | null = null): LoopStatus {
+    if (!this.run.isActive || !this.context)
+      throw new DomainError('loop-stopped', t('errors:loopNotRunning'));
+    const context = this.parallel ? this.parallel.slotContext(slot) : this.context;
+    const kind = context.run.snapshot().kind;
+    if (kind !== 'review' && kind !== 'acceptance')
+      throw new DomainError('no-check', t('errors:noCheck'));
+    if (!context.decide({ pass, text })) throw new DomainError('no-session', t('errors:noSession'));
+    return this.status;
+  }
+
   // Ревью по кнопке в идущем цикле: встаёт перед следующей итерацией
   public requestReview(scope: ReviewScopeKind): LoopStatus {
     if (!this.run.isActive || !this.context)

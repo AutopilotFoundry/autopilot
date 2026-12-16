@@ -230,7 +230,8 @@ export interface ApiContract {
   };
   // Удалить копии репозиториев параллельной работы; ответ — сколько удалено
   'loop.removeWorktrees': { input: { projectId: string }; output: number };
-  // Поправить агента на ходу: сессия останавливается и продолжается с указанием человека
+  // Поправить агента на ходу: у агента с живым вводом — сообщением в ту же сессию, у остальных сессия
+  // останавливается и продолжается с указанием человека
   'loop.steer': {
     input: {
       projectId: string;
@@ -239,6 +240,11 @@ export interface ApiContract {
       attachments?: string[];
       slot?: number;
     };
+    output: LoopStatus;
+  };
+  // Решить за проверяющего: засчитать идущее техревью или приёмку либо вернуть задачу с замечанием
+  'loop.decideCheck': {
+    input: { projectId: string; pass: boolean; text: string; slot?: number };
     output: LoopStatus;
   };
   // Вложение человека в .autopilot/attachments: данные base64, ответ — имя файла и ссылка от корня проекта

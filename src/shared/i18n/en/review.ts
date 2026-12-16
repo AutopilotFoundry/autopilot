@@ -1,5 +1,6 @@
 // Промпты ревью: независимый ревьюер кода и проверка новых задач бэклога
 export const review = {
+  humanReturn: 'The human returned the task from review',
   severity: { critical: 'critical', major: 'major', minor: 'minor' },
   whole:
     '### {{name}} ({{dir}}) — the whole repository\nStudy the architecture, key modules and the riskiest places (data, security, concurrency, boundaries between repositories).',

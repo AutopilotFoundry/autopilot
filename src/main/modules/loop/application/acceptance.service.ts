@@ -566,7 +566,18 @@ export class AcceptanceService {
         return { costUsd: iteration.costUsd, settled: false };
       }
       await this.deps.review.undoReviewerEdits(context, heads, number);
-      const text = await readFile(answerPath, 'utf8').catch(() => null);
+      // Решение человека вместо ответа продакт-менеджера идёт тем же путём, что его вердикт
+      const verdict = context.takeVerdict();
+      if (verdict)
+        await context.log(
+          'info',
+          t(verdict.pass ? 'journal:check.humanPassed' : 'journal:check.humanReturned', {
+            title: request.title,
+          }),
+        );
+      const text = verdict
+        ? this.deps.policy.humanVerdict(verdict)
+        : await readFile(answerPath, 'utf8').catch(() => null);
       const settled = await request.settle(text, iteration.id);
       iteration.finish(settled.outcome, context.now(), { reason: settled.reason });
       await context.saveIteration(iteration);

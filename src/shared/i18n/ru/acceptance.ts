@@ -2,6 +2,7 @@ import type { acceptance as en } from '../en/acceptance';
 import type { Translation } from '../translation';
 
 export const acceptance = {
+  humanReturn: 'Человек вернул задачу с приёмки',
   blockReview: 'техревью возвращало задачу {{count}} раз, замечания остались: {{titles}}',
   blockPm: 'продакт-менеджер возвращал задачу {{count}} раз, не хватает: {{titles}}',
   blockSilence: 'продакт-менеджер не дал разборчивого решения, кругов было {{count}}',

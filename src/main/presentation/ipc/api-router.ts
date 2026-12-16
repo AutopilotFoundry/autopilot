@@ -415,6 +415,16 @@ export class ApiRouter {
           parsed.slot ?? null,
         );
       },
+      'loop.decideCheck': (input: unknown) => {
+        const parsed = projectRef
+          .extend({
+            pass: z.boolean(),
+            text: z.string().trim().max(4000).default(''),
+            slot: slotSchema,
+          })
+          .parse(input);
+        return loops.decideCheck(parsed.projectId, parsed.pass, parsed.text, parsed.slot ?? null);
+      },
       'attachments.save': async (input: unknown) => {
         const parsed = projectRef
           .extend({ name: z.string().trim().min(1).max(200), data: z.string().min(1) })

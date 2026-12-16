@@ -1,5 +1,6 @@
 // Промпты приёмки: требования продакт-менеджера, его планирование и решение по готовой задаче
 export const acceptance = {
+  humanReturn: 'The human returned the task from acceptance',
   blockReview: 'tech review returned the task {{count}} times, remarks remain: {{titles}}',
   blockPm: 'the product manager returned the task {{count}} times, missing: {{titles}}',
   blockSilence: 'the product manager gave no readable decision, rounds: {{count}}',

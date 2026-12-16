@@ -2,6 +2,7 @@ import type { review as en } from '../en/review';
 import type { Translation } from '../translation';
 
 export const review = {
+  humanReturn: 'Человек вернул задачу с ревью',
   severity: { critical: 'критично', major: 'важно', minor: 'мелочь' },
   whole:
     '### {{name}} ({{dir}}) — весь репозиторий\nИзучи архитектуру, ключевые модули и самые рискованные места (данные, безопасность, конкурентность, границы между репозиториями).',

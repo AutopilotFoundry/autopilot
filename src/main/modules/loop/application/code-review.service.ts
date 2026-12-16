@@ -341,8 +341,21 @@ export class CodeReviewService {
         return { costUsd: iteration.costUsd, findings: null };
       }
       await this.undoReviewerEdits(context, heads, number);
-      const text = await readFile(findingsPath, 'utf8').catch(() => null);
-      const findings = text === null ? null : this.deps.policy.parse(text);
+      // Решение человека вместо отчёта: засчитано — без находок, возврат — его замечание важнейшей находкой
+      const verdict = context.takeVerdict();
+      const text = verdict ? null : await readFile(findingsPath, 'utf8').catch(() => null);
+      const findings = verdict
+        ? this.deps.policy.humanFindings(verdict)
+        : text === null
+          ? null
+          : this.deps.policy.parse(text);
+      if (verdict)
+        await context.log(
+          'info',
+          t(verdict.pass ? 'journal:check.humanPassed' : 'journal:check.humanReturned', {
+            title: title.toLowerCase(),
+          }),
+        );
       if (findings === null) {
         iteration.finish('empty', context.now(), {
           reason: t('journal:codeReview.noReportReason', { path: findingsPath }),
