@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { NOTE_SCOPES } from './loop';
-import { TASK_PLACES, taskDraftSchema } from './tasks';
+import { TASK_PLACES, taskDraftSchema, taskEditSchema } from './tasks';
 
 // Обсуждение проекта с агентом: разговор о бэклоге, плане и настройках. Агент только читает; всё, что он хочет
 // изменить, приходит предложением, и человек применяет его кнопкой
@@ -28,6 +28,14 @@ export const chatProposalSchema = z.discriminatedUnion('kind', [
     outOfScope: z.array(z.string()),
     subtasks: z.array(taskDraftSchema),
     place: z.enum(TASK_PLACES).default('bottom'),
+    status: z.enum(CHAT_PROPOSAL_STATUSES),
+  }),
+  // Правки стоящих задач пачкой: поля, порядок «после», solo, место, удаление. Применяются все или ни одна
+  z.object({
+    kind: z.literal('edit'),
+    edits: z.array(taskEditSchema).min(1),
+    // Правки по-человечески: задача и что с ней будет
+    changes: z.array(z.string()),
     status: z.enum(CHAT_PROPOSAL_STATUSES),
   }),
   // Частичная правка config.json: объекты сливаются, остальное заменяется
