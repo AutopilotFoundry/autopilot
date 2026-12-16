@@ -5,15 +5,12 @@
 <h1 align="center">Autopilot</h1>
 
 <p align="center">
-  A desktop app that keeps AI coding agents working on your project for hours, without you.
+  <b>Autonomous coding agents that work through your backlog overnight.</b><br>
+  Claude Code, Codex, OpenCode or any CLI. In parallel, with every change tested and safely merged.
 </p>
 
 <p align="center">
-  macOS · Windows · Linux &nbsp;|&nbsp; Claude Code · Codex · OpenCode · any CLI
-</p>
-
-<p align="center">
-  <b>English</b> · <a href="README.ru.md">Русский</a>
+  <a href="../../releases/latest"><b>Download</b></a> &nbsp;·&nbsp; macOS · Windows · Linux &nbsp;·&nbsp; <b>English</b> · <a href="README.ru.md">Русский</a>
 </p>
 
 ---
@@ -58,21 +55,16 @@ flowchart LR
 4. A red check gets a few short fix sessions.
 5. The iteration is accepted, or rolled back: commits go to a `…-failed-N` branch, uncommitted changes go to `git stash`, and the reason lands in `failures.md` so the next attempts learn from it.
 
-A task that keeps failing is blocked and the loop moves on.
+A task that keeps failing is blocked and the loop moves on. With several slots, each agent runs this cycle in its own copy of the repositories, and finished branches merge one at a time through a queue that rebases, re-checks and only then moves the run branch forward.
 
 ## Highlights
 
-- **Works while you sleep.** A fallback queue of agents takes over when one hits its subscription limit; the loop waits for the reset only when everyone is out.
-- **Nothing is lost.** Every rollback keeps the work in a branch and a stash, and uncommitted changes are never overwritten silently.
-- **Quality gates you define.** Plain commands, error baselines that may only go down, or checks of changed files only while old debt remains.
-- **Finish features, not tickets.** An optional mode where a product manager agent writes requirements first and accepts the feature only when every layer works, clicking through the UI in a real browser.
-- **Independent code review.** A reviewer from a different provider checks new commits; findings become the next tasks.
-- **Several tasks at once.** Up to six agents work in parallel, each in its own copy of the repositories (git worktree). Finished branches merge one at a time through a safe merge queue.
-- **Tasks in order.** "Take this one after that one": an audit first, then the fixes it finds, with the audit's results passed to the next agent. Planning and the discussion can reorder the backlog themselves.
-- **Your check where it matters.** Mark a task "I check it" (or check every task): when done, it waits for your Accept or Return with a note; the loop either goes on with other work or stops until you decide.
-- **Steer on the fly.** Correct the agent mid session, with or without reverting its changes. Notes for the next iteration, permanent rules and planning hints queue up in the app.
-- **Costs under control.** Iteration and spending limits per run, a per session cap, a work schedule, pause on battery, alerts on unusually slow or expensive iterations.
-- **Remote control.** A Telegram bot and a CLI do everything the window does.
+- **Works while you sleep.** When an agent hits its subscription limit, the next one in the queue takes over; the loop waits only when everyone is out.
+- **Several agents at once.** Up to six agents work in parallel, each in its own git worktree. Finished branches merge one at a time through a safe queue.
+- **Every change checked.** Your own checks after each task, short fix sessions when they fail, and a rollback that keeps the work in a branch and a stash: nothing is lost.
+- **Features, not tickets.** A product manager agent writes requirements and accepts a feature only when it works end to end; an independent reviewer from another provider checks the code.
+- **You stay in control.** Check the tasks that matter before they count as done, correct the agent mid session, plan the backlog in a conversation, order tasks one after another.
+- **From anywhere, within budget.** Spending limits, a schedule and alerts; a Telegram bot and a CLI do everything the window does.
 
 ## Quick start
 
