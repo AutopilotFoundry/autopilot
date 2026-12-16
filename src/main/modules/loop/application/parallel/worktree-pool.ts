@@ -131,6 +131,7 @@ export class WorktreePool {
       env: slot.env,
       timeoutMs: SETUP_TIMEOUT_MS,
       signal,
+      settleOnExit: true,
     });
     if (result.code === 0) return true;
     throw new DomainError(
@@ -147,6 +148,7 @@ export class WorktreePool {
       cwd: slot.workDir,
       env: slot.env,
       timeoutMs: STOP_TIMEOUT_MS,
+      settleOnExit: true,
     });
     return result.code === 0 ? null : { code: result.code, output: tail(result.output) };
   }
