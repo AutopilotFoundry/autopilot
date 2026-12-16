@@ -10,7 +10,7 @@ import { useAction } from '../lib/queries';
 
 import { useConfirm } from './confirm';
 import { HowItWorks } from './how-it-works';
-import { Button, ChipsInput, ChoiceCards, Field, IconButton, Input, Switch } from './ui';
+import { Button, ChipsInput, ChoiceCards, Field, IconButton, Input, Switch, Textarea } from './ui';
 
 type Patch = (change: (config: ProjectConfig) => ProjectConfig) => void;
 
@@ -228,6 +228,36 @@ export function ParallelAppEditor({ config, patch }: EditorProps) {
         onPorts={ports => set('ports', ports)}
         onStep={step => set('portStep', step)}
       />
+      <Field
+        label={t('editors:parallel.envStart')}
+        htmlFor={`${id}-env-start`}
+        hint={t('editors:parallel.envStartHint')}>
+        <Textarea
+          id={`${id}-env-start`}
+          className="font-mono"
+          rows={3}
+          placeholder="docker compose -p app-{slot} up -d --wait"
+          value={settings.start}
+          maxLength={2000}
+          onChange={event => set('start', event.target.value)}
+        />
+      </Field>
+      {settings.start.trim() ? (
+        <Field
+          label={t('editors:parallel.envStop')}
+          htmlFor={`${id}-env-stop`}
+          hint={t('editors:parallel.envStopHint')}>
+          <Textarea
+            id={`${id}-env-stop`}
+            className="font-mono"
+            rows={2}
+            placeholder="docker compose -p app-{slot} down"
+            value={settings.stop}
+            maxLength={2000}
+            onChange={event => set('stop', event.target.value)}
+          />
+        </Field>
+      ) : null}
     </div>
   );
 }
