@@ -1,0 +1,67 @@
+import type { loop as en } from '../en/loop';
+import type { Translation } from '../translation';
+
+export const loop = {
+  outcome: {
+    running: { label: 'идёт', hint: 'Агент работает над задачей' },
+    committed: { label: 'готово', hint: 'Проверки зелёные, работа закоммичена' },
+    'backlog-updated': { label: 'план', hint: 'Агент обновил бэклог без кода' },
+    empty: { label: 'пусто', hint: 'Сессия не сделала коммитов и не изменила бэклог' },
+    'rolled-back': { label: 'откат', hint: 'Проверка красная: работа отложена в ветку и stash' },
+    interrupted: { label: 'оборвано', hint: 'Итерация прервана остановкой или закрытием' },
+  },
+  phase: {
+    stopped: 'Остановлен',
+    starting: 'Запускается',
+    working: 'Работает',
+    verifying: 'Проверка',
+    fixing: 'Починка',
+    'rolling-back': 'Откат',
+    'idle-pause': 'Пауза',
+    'fail-pause': 'Пауза после отката',
+    'waiting-limit': 'Ждёт лимит',
+    'waiting-schedule': 'Ждёт рабочего окна',
+    'waiting-power': 'Ждёт зарядки',
+    stopping: 'Останавливается',
+  },
+  iterationTitle: {
+    plan: 'Планирование задач',
+    review: 'Ревью кода',
+    spec: 'Требования к возможности',
+    acceptance: 'Приёмка возможности',
+    docs: 'Сверка документации с кодом',
+    commitsIn: 'Коммиты в {{repos}}',
+    unknown: 'Задача не записана',
+  },
+  origin: {
+    human: 'от человека',
+    agent: 'от агента',
+    pm: 'из требований ПМ',
+    review: 'возврат техревью',
+    acceptance: 'возврат ПМ',
+    import: 'перенос',
+  },
+  kind: {
+    task: 'задача',
+    spec: 'требования ПМ',
+    acceptance: 'приёмка ПМ',
+    review: 'ревью',
+    plan: 'планирование',
+    docs: 'документация',
+  },
+  role: {
+    subtask: 'подзадача · {{origin}}',
+    task: 'задача',
+    spec: 'требования ПМ',
+    acceptance: 'приёмка ПМ',
+    taskReview: 'техревью задачи',
+    codeReview: 'ревью кода',
+    plan: 'планирование',
+    docs: 'документация',
+  },
+  severity: {
+    critical: 'Только критичные',
+    major: 'Критичные и важные',
+    minor: 'Все, включая мелочи',
+  },
+} satisfies Translation<typeof en>;
