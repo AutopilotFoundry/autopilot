@@ -254,7 +254,7 @@ export class CodeReviewService {
   ): Promise<{ costUsd: number; findings: ReviewFinding[] | null }> {
     const project = context.project;
     const { heads, ranges, title } = request;
-    const number = (await this.deps.iterations.maxNumber(project.id)) + 1;
+    const number = await context.nextIterationNumber();
     const chain = this.deps.policy.reviewers(project.config, request.models);
     const reviewer = chain[0];
     if (!reviewer) throw new Error(t('journal:codeReview.noReviewers'));

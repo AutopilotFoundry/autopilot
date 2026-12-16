@@ -70,7 +70,11 @@ export function connectLiveEvents(
         break;
       case 'backlog':
         void client.invalidateQueries({ queryKey: keys.backlog(event.projectId) });
+        void client.invalidateQueries({ queryKey: keys.merges(event.projectId) });
         refreshSummaries(event.projectId);
+        break;
+      case 'merges':
+        void client.invalidateQueries({ queryKey: keys.merges(event.projectId) });
         break;
       case 'notes':
         void client.invalidateQueries({ queryKey: keys.notes(event.projectId) });

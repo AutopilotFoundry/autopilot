@@ -32,6 +32,7 @@ export const loop = {
     docs: 'Сверка документации с кодом',
     commitsIn: 'Коммиты в {{repos}}',
     unknown: 'Задача не записана',
+    merge: 'Слияние в основную ветку',
   },
   origin: {
     human: 'от человека',
@@ -48,6 +49,7 @@ export const loop = {
     review: 'ревью',
     plan: 'планирование',
     docs: 'документация',
+    merge: 'слияние',
   },
   role: {
     subtask: 'подзадача · {{origin}}',
@@ -58,6 +60,7 @@ export const loop = {
     codeReview: 'ревью кода',
     plan: 'планирование',
     docs: 'документация',
+    merge: 'слияние в основную ветку',
   },
   severity: {
     critical: 'Только критичные',

@@ -1,4 +1,4 @@
-import type { LoopStatus, SteerMode, StopMode } from '@shared/loop';
+import type { LoopStatus, MergeAction, MergeEntryView, SteerMode, StopMode } from '@shared/loop';
 import { agentChain, taskAuthor } from '@shared/project-config';
 import type { ReviewScopeKind } from '@shared/project-config';
 import type { BacklogItemRecord } from '@shared/tasks';
@@ -14,10 +14,15 @@ import { LoopRun } from '../domain/loop-run.entity';
 import type { BranchPolicy } from '../domain/polices/branch.policy';
 import type { RunBudgetPolicy } from '../domain/polices/run-budget.policy';
 import type { SchedulePolicy } from '../domain/polices/schedule.policy';
+import type { SlotSchedulingPolicy } from '../domain/polices/slot-scheduling.policy';
 
 import type { AcceptanceService } from './acceptance.service';
 import type { CodeReviewService } from './code-review.service';
 import type { IterationRunner } from './iteration-runner.service';
+import { MergeQueue } from './parallel/merge-queue';
+import type { MergeQueueDeps } from './parallel/merge-queue';
+import { ParallelLoop } from './parallel/parallel-loop';
+import type { WorktreePool } from './parallel/worktree-pool';
 import type { AgentRegistryPort } from './ports/agent-runner.port';
 import type { ForeignLoopDetectorPort } from './ports/foreign-loop-detector.port';
 import type { ActiveRun, RunJournalPort } from './ports/run-journal.port';
@@ -43,6 +48,8 @@ export interface LoopEngineDeps extends RunContextDeps {
   sleepGuard: SleepGuard;
   power: PowerSource;
   schedule: SchedulePolicy;
+  // Параллельная работа: копии репозиториев, распределение задач по слотам и очередь слияния
+  parallel: { pool: WorktreePool; scheduling: SlotSchedulingPolicy; merges: MergeQueueDeps };
   // Конец запуска: бесплатная сводка в уведомлении
   onRunFinished: (projectId: string, startedAt: string) => void;
   openProject: (projectId: string) => void;
@@ -51,8 +58,9 @@ export interface LoopEngineDeps extends RunContextDeps {
 export interface StartOptions {
   // Запустить поверх незакоммиченных правок: агент доведёт их как прерванную задачу
   allowDirty: boolean;
-  // Разовый запуск: одна сессия планирования или одно ревью и выход; null — обычный цикл
-  once: 'plan' | 'review' | null;
+  // Разовый запуск: одна сессия планирования, одно ревью или только очередь слияния (кнопка «Слить» при
+  // остановленном цикле) и выход; null — обычный цикл
+  once: 'plan' | 'review' | 'merge' | null;
   // Что ревьюит разовое ревью: новые коммиты или весь проект
   reviewScope: ReviewScopeKind;
   // Продолжение запуска, оборванного падением приложения: та же ветка, тот же расход
@@ -69,12 +77,17 @@ export class LoopEngine {
   private startBranch: string | null = null;
   // Ветки задач этого запуска: их отправляет в origin pushBranch
   private readonly taskBranches = new Set<string>();
+  // Параллельная работа идущего запуска; null — обычный цикл или цикл стоит
+  private parallel: ParallelLoop | null = null;
+  // Очередь слияния живёт дольше запуска: ход веток и разрешения человека видны и после остановки
+  private readonly mergeQueue: MergeQueue;
 
   public constructor(
     private readonly projectId: string,
     private readonly deps: LoopEngineDeps,
   ) {
     this.run = new LoopRun(projectId);
+    this.mergeQueue = new MergeQueue(deps.parallel.merges);
   }
 
   public get status(): LoopStatus {
@@ -98,6 +111,17 @@ export class LoopEngine {
   public requestStop(mode: StopMode): LoopStatus {
     if (!this.run.isActive || !this.context) return this.status;
     this.run.requestStop();
+    if (this.parallel) {
+      this.context.skipPause();
+      if (mode === 'now') this.context.abort();
+      this.parallel.stop(mode);
+      if (mode !== 'soft') {
+        this.run.enter('stopping');
+        if (mode === 'revert') void this.context.log('warn', t('journal:engine.stoppingRevert'));
+      }
+      this.context.publishStatus();
+      return this.status;
+    }
     // Пауза и ожидание лимита не держат мягкий стоп: цикл выходит сразу
     this.context.skipPause();
     if (mode === 'now') {
@@ -115,25 +139,26 @@ export class LoopEngine {
   }
 
   // Прервать только текущую итерацию: её правки откатятся, а цикл возьмёт следующую
-  public abortIteration(): LoopStatus {
+  // slot — слот параллельной работы; null — единственный идущий
+  public abortIteration(slot: number | null = null): LoopStatus {
     if (!this.run.isActive || !this.context) return this.status;
-    if (!this.context.abortIteration())
-      throw new DomainError('no-iteration', t('errors:noIteration'));
-    void this.context.log('warn', t('journal:engine.iterationInterrupt'));
+    const context = this.parallel ? this.parallel.slotContext(slot) : this.context;
+    if (!context.abortIteration()) throw new DomainError('no-iteration', t('errors:noIteration'));
+    void context.log('warn', t('journal:engine.iterationInterrupt'));
     return this.status;
   }
 
   // Поправка человека: текущая сессия агента останавливается и продолжается с указанием —
   // с правками итерации или после их отката, заново
-  public steer(text: string, mode: SteerMode): LoopStatus {
+  public steer(text: string, mode: SteerMode, slot: number | null = null): LoopStatus {
     if (!this.run.isActive || !this.context)
       throw new DomainError('loop-stopped', t('errors:loopNotRunning'));
+    const context = this.parallel ? this.parallel.slotContext(slot) : this.context;
     // Починка чинит красную проверку: откатив правки, чинить было бы нечего
-    if (mode === 'revert' && this.status.phase !== 'working')
+    if (mode === 'revert' && context.run.snapshot().phase !== 'working')
       throw new DomainError('steer-revert-phase', t('errors:steerRevertPhase'));
-    if (!this.context.steer({ text, mode }))
-      throw new DomainError('no-session', t('errors:noSession'));
-    void this.context.log(
+    if (!context.steer({ text, mode })) throw new DomainError('no-session', t('errors:noSession'));
+    void context.log(
       'warn',
       t(mode === 'revert' ? 'journal:engine.steerRevert' : 'journal:engine.steer', {
         text: text.split('\n')[0] ?? '',
@@ -159,7 +184,48 @@ export class LoopEngine {
 
   public skipPause(): LoopStatus {
     this.context?.skipPause();
+    this.parallel?.skipPauses();
     return this.status;
+  }
+
+  // Очередь слияния параллельной работы: ход веток, пока цикл идёт, иначе состояние из бэклога
+  public async merges(): Promise<MergeEntryView[]> {
+    if (this.parallel) return this.parallel.merges();
+    return this.mergeQueue.views(await this.deps.projects.get(this.projectId), this.run.branch);
+  }
+
+  // Решение человека по ветке в очереди. Слить при остановленном цикле — разовый запуск только очереди слияния
+  public async mergeAction(itemId: string, action: MergeAction): Promise<LoopStatus> {
+    const item = await this.deps.backlog.require(itemId);
+    if (item.projectId !== this.projectId || item.merge === null || item.merge === 'merged')
+      throw new DomainError('merge-missing', t('errors:mergeMissing'));
+    if (action === 'drop') {
+      if (this.parallel && this.parallel.isMerging(itemId))
+        throw new DomainError('merge-busy', t('errors:mergeBusy'));
+      this.mergeQueue.reset(itemId);
+      await this.deps.backlog.update(itemId, { merge: null });
+      await this.deps.backlog.finish(
+        itemId,
+        'blocked',
+        t('journal:merge.droppedReason', { branch: item.branch ?? '' }),
+        null,
+        this.deps.clock.now().toISOString(),
+      );
+      this.deps.bus.publish({ type: 'merges', projectId: this.projectId });
+      return this.status;
+    }
+    if (action === 'retry') {
+      this.mergeQueue.reset(itemId);
+      await this.deps.backlog.update(itemId, { merge: 'pending' });
+    }
+    if (action === 'merge') this.mergeQueue.approve(itemId);
+    this.deps.bus.publish({ type: 'merges', projectId: this.projectId });
+    if (this.parallel) {
+      this.parallel.wake();
+      return this.status;
+    }
+    if (this.run.isActive) return this.status;
+    return this.start({ allowDirty: true, once: 'merge', reviewScope: 'new', resume: null });
   }
 
   private async preflight(project: Project, options: StartOptions): Promise<void> {
@@ -168,7 +234,11 @@ export class LoopEngine {
       const dir = project.repoDir(repo);
       if (!(await this.deps.git.isRepo(dir)))
         throw new DomainError('repo-missing', t('errors:repoNotGit', { name: repo.name, dir }));
-      if (!options.allowDirty && (await this.deps.git.dirtyFiles(dir)).length > 0) {
+      if (
+        !options.allowDirty &&
+        options.once !== 'merge' &&
+        (await this.deps.git.dirtyFiles(dir)).length > 0
+      ) {
         throw new DomainError('repo-dirty', t('errors:repoDirty', { repo: repo.name }));
       }
     }
@@ -196,7 +266,7 @@ export class LoopEngine {
     let releaseSleep: (() => void) | null = null;
     try {
       await this.deps.files.ensureLayout(context.project);
-      await this.prepareBranch(context, options.resume);
+      await this.prepareBranch(context, options.resume, options.once === 'merge');
       // Разовое планирование и ревью не продолжаются после падения: в журнал попадают только настоящие запуски
       if (options.once === null) await this.saveJournal(context);
       await context.log('info', t('journal:engine.measureBaselines'));
@@ -210,7 +280,13 @@ export class LoopEngine {
       }
       await this.deps.iterationRunner.archiveFinished(context);
 
-      while (!this.run.stopRequested) {
+      // Параллельная работа: слоты в копиях репозиториев и очередь слияния вместо одного цикла в самих репозиториях
+      const parallel =
+        options.once === 'merge' ||
+        (options.once === null && context.project.config.parallel.slots > 1);
+      if (parallel) message = await this.runParallel(context, options.once === 'merge');
+
+      while (!parallel && !this.run.stopRequested) {
         // Конфигурация и промпты перечитываются перед каждой итерацией: правки действуют без перезапуска
         context.project = await this.deps.projects.get(this.projectId);
         const settings = context.project.config.loop;
@@ -260,7 +336,12 @@ export class LoopEngine {
           options.once === 'plan' ? null : await this.deps.backlog.firstOpen(context.project.id);
         const author = taskAuthor(context.project.config.workflow);
         if (options.once === null && !first && author === 'human') {
-          message = t('journal:engine.backlogEmptyHuman');
+          // Задачи есть, но все ждут заблокированных предшественниц: так и сказать, а не «бэклог пуст»
+          const { waiting } = await this.deps.backlog.ready(context.project.id);
+          message =
+            waiting > 0
+              ? t('journal:parallel.backlogWaiting', { count: waiting })
+              : t('journal:engine.backlogEmptyHuman');
           break;
         }
         // Новая задача: продакт-менеджер пишет требования и подзадачи до первой строки кода. Затем круг начинается
@@ -387,7 +468,47 @@ export class LoopEngine {
     }
   }
 
-  private async prepareBranch(context: RunContext, resume: ActiveRun | null): Promise<void> {
+  private async runParallel(context: RunContext, mergeOnly: boolean): Promise<string | null> {
+    const target = this.run.branch;
+    if (!target) throw new DomainError('parallel-branch', t('errors:parallelNoBranch'));
+    const parallel = new ParallelLoop(
+      context,
+      target,
+      {
+        ...this.deps,
+        budget: this.deps.budget,
+        scheduling: this.deps.parallel.scheduling,
+        pool: this.deps.parallel.pool,
+        merges: this.mergeQueue,
+      },
+      {
+        workingConditions: slot => this.waitForWorkingConditions(slot),
+        taskBranch: (item, dirs) =>
+          this.freeTaskBranch(
+            this.deps.branches.taskBranch(context.project.config.loop.git.taskBranchPattern, item),
+            dirs,
+          ),
+        freeBranch: (name, dirs) => this.freeTaskBranch(name, dirs),
+        takeReviewRequest: () => {
+          const scope = this.reviewRequested;
+          this.reviewRequested = null;
+          return scope;
+        },
+      },
+    );
+    this.parallel = parallel;
+    try {
+      return await parallel.execute(mergeOnly);
+    } finally {
+      this.parallel = null;
+    }
+  }
+
+  private async prepareBranch(
+    context: RunContext,
+    resume: ActiveRun | null,
+    mergeOnly: boolean,
+  ): Promise<void> {
     const { project } = context;
     const repos = project.config.repos.map(repo => ({ repo, dir: project.repoDir(repo) }));
     if (resume?.branch) {
@@ -404,7 +525,8 @@ export class LoopEngine {
       await context.log('info', t('journal:engine.resumed', { branch: resume.branch }));
       return;
     }
-    if (project.config.loop.branchMode !== 'run') {
+    // Только очередь слияния: ветки сливаются в ту, что выбрана в папке проекта, новая ветка запуска не нужна
+    if (project.config.loop.branchMode !== 'run' || mergeOnly) {
       const first = repos[0];
       const branch = first ? await this.deps.git.currentBranch(first.dir) : null;
       this.run.onBranch(branch);

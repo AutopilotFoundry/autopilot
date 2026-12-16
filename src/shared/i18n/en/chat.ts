@@ -13,6 +13,7 @@ export const chat = {
   about:
     'The agent reads the code, loop files and your attachments but changes nothing by itself: the backlog, settings and notes are applied with a button.',
   send: 'send',
+  newline: 'new line',
   contextTitle: 'This is how much the agent rereads on every message of this conversation',
   context: ' · context ~{{tokens}}k',
   newChat: 'New conversation',
@@ -29,9 +30,22 @@ export const chat = {
   intro1:
     'It sees the idea and goals, the backlog, done and blocked work, recent iterations and settings, and reads the code itself. Ask what to do next, ask it to split or reorder tasks, argue about the quality bar.',
   intro2:
-    'When you agree, the agent sends a proposal: a new backlog, a settings edit or a note for the loop. Nothing changes until you press “Apply”. You can talk while the loop is running too: the loop agent does not see the conversation until it is applied.',
+    'When you agree, the agent sends a proposal: new tasks, edits of existing ones (order, “after”, run alone), a settings edit or a note for the loop. Nothing changes until you press “Apply”. You can talk while the loop is running too: the loop agent does not see the conversation until it is applied.',
   noAnswer: 'No answer received',
+  edit: {
+    remove: 'remove',
+    title: 'title “{{title}}”',
+    body: 'new description',
+    tags: 'tags {{tags}}',
+    after: 'after {{tasks}}',
+    noOrder: 'no order',
+    solo: 'runs alone',
+    parallel: 'may run in parallel',
+    position: 'to place {{position}}',
+    nothing: 'no changes',
+  },
   proposal: {
+    edit: 'Task edits',
     task: 'Task with a spec',
     backlog: 'New tasks',
     config: 'Settings edit',

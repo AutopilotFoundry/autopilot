@@ -94,7 +94,7 @@ async function openApp() {
   }).unref();
 }
 
-const STDIN_COMMANDS = new Set(['split', 'add']);
+const STDIN_COMMANDS = new Set(['split', 'add', 'edit']);
 
 // Текст на stdin (heredoc агента); из терминала без ввода — пусто
 async function readStdin() {
@@ -109,6 +109,9 @@ async function main() {
   const [command, ...args] = process.argv.slice(2);
   const flags = new Set(args.filter(arg => arg.startsWith('--')));
   const positional = args.filter(arg => !arg.startsWith('--'));
+  // --slot=N — слот параллельной работы для steer и skip; без него — единственный идущий
+  const slotFlag = args.find(arg => arg.startsWith('--slot='));
+  const slot = slotFlag ? { slot: Number(slotFlag.slice('--slot='.length)) } : {};
   switch (command) {
     case undefined:
       await openApp();
@@ -165,14 +168,41 @@ async function main() {
       const project = await findProject(positional[0]);
       const text = positional.slice(1).join(' ').trim();
       if (!text) throw new Error((await texts()).noteText);
-      await request('loop.steer', { projectId: project.id, text });
+      await request('loop.steer', { projectId: project.id, text, ...slot });
       console.log((await texts()).steered(project.name));
       return;
     }
     case 'skip': {
       const project = await findProject(positional[0]);
-      await request('loop.abortIteration', { projectId: project.id });
+      await request('loop.abortIteration', { projectId: project.id, ...slot });
       console.log((await texts()).skipped(project.name));
+      return;
+    }
+    case 'merges': {
+      const project = await findProject(positional[0]);
+      const told = await texts();
+      const entries = await request('loop.merges', { projectId: project.id });
+      if (entries.length === 0) console.log(told.noMerges(project.name));
+      entries.forEach((entry, index) =>
+        console.log(
+          `${index + 1}. [${told.mergeSteps[entry.step]}] ${entry.title} (${entry.branch})${entry.reason ? ` — ${entry.reason.split('\n')[0]}` : ''}`,
+        ),
+      );
+      return;
+    }
+    case 'merge': {
+      const project = await findProject(positional[0]);
+      const told = await texts();
+      const entries = await request('loop.merges', { projectId: project.id });
+      const entry = entries[Number(positional[1]) - 1];
+      if (!entry) throw new Error(told.mergeNumber);
+      const action = flags.has('--drop') ? 'drop' : flags.has('--retry') ? 'retry' : 'merge';
+      await request('loop.mergeAction', {
+        projectId: project.id,
+        itemId: entry.itemId ?? entry.id,
+        action,
+      });
+      console.log(told.merged[action](entry.title));
       return;
     }
     case 'plan': {

@@ -57,7 +57,11 @@ export async function createApp(openWindow: (projectId: string | null) => void) 
     bus,
     parseAgentLog: readAgentLog,
     trash: new ElectronTrash(),
-    loops: { isActive: projectId => loop?.supervisor.isActive(projectId) ?? false },
+    loops: {
+      isActive: projectId => loop?.supervisor.isActive(projectId) ?? false,
+      removeWorktrees: projectId =>
+        loop?.supervisor.removeWorktrees(projectId) ?? Promise.resolve(0),
+    },
   });
   const iterations = createIterationModule(dataSource);
   const backlog = createBacklogModule({ dataSource, bus });
@@ -77,6 +81,7 @@ export async function createApp(openWindow: (projectId: string | null) => void) 
     ? { dir: agentCliDir, socket: controlSocketPath(app.getPath('userData')) }
     : null;
   loop = createLoopModule({
+    worktreesDir: join(app.getPath('userData'), 'worktrees'),
     dataSource,
     projects,
     iterations,

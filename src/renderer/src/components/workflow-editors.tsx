@@ -7,6 +7,7 @@ import {
   contentScopeLabel,
   defaultAcceptanceAspects,
   defaultDeliveryLayers,
+  PLAN_EDIT_MODES,
   pmActive,
   REVIEW_SEVERITIES,
   SEVERITY_INHERIT,
@@ -18,6 +19,7 @@ import type {
   BrowserMode,
   DeliveryMode,
   NewTaskSource,
+  PlanEditMode,
   PmCheck,
   PmScope,
   PmStrictness,
@@ -478,7 +480,20 @@ export function WorkflowEditor({ config, patch }: { config: ProjectConfig; patch
       ) : null}
       {workflow.newTasks === 'human' ? (
         <p className="text-[12.5px] leading-relaxed text-text-3">{t('editors:wf.humanNote')}</p>
-      ) : null}
+      ) : (
+        <Field label={t('editors:wf.planEdits')} hint={t('editors:wf.planEditsHint')}>
+          <ChoiceCards<PlanEditMode>
+            label={t('editors:wf.planEdits')}
+            value={workflow.planEdits}
+            options={PLAN_EDIT_MODES.map(mode => ({
+              value: mode,
+              title: t(`editors:planEdits.${mode}.title`),
+              about: t(`editors:planEdits.${mode}.about`),
+            }))}
+            onChange={planEdits => set({ planEdits })}
+          />
+        </Field>
+      )}
     </div>
   );
 }

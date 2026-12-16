@@ -102,4 +102,24 @@ export const errors = {
   telegramFileTooBig: 'Telegram не отдал файл: он больше 20 МБ',
   telegramFileFailed: 'Telegram не отдал файл',
   telegramUnexpected: 'Telegram {{method}}: неожиданный ответ',
+  taskOrderForeign: 'Задача может идти только после задач того же проекта',
+  taskOrderCycle: 'Такой порядок замкнёт круг: задачи будут ждать друг друга вечно',
+  taskOrderNoPrevious: '«prev» — предыдущая задача того же списка, а эта в нём первая',
+  taskEditDenied:
+    'Правка стоящих задач недоступна: она есть только у планирования, и в настройках проекта её не выключили',
+  taskEditInvalid:
+    'Нужен JSON списком до {{max}} правок: [{"id":"#номер", …}] — id и меняемые поля',
+  taskEditRemove:
+    'Удалять задачи может только человек: если задача лишняя, напиши это в итоге планирования',
+  taskEditOrderOnly: 'Настройки проекта разрешают менять только порядок: after, solo, position',
+  taskOrderRemoved: 'Задача «{{title}}» ждёт задачу, которую эта же правка удаляет',
+  taskOrderUnknown: 'Нет открытой задачи с id или названием «{{ref}}»',
+  slotSetupFailed: 'Подготовка копии слота {{slot}} не удалась:\n{{output}}',
+  slotPortBusy:
+    'Нет свободного порта «{{name}}» для слота {{lane}}: смени базовый порт или шаг в настройках параллельной работы',
+  mergeMissing: 'У этой задачи нет ветки в очереди слияния',
+  mergeBusy: 'Очередь сливает эту ветку прямо сейчас: дождись конца',
+  parallelNoBranch: 'Параллельной работе нужна ветка: в папке проекта отсоединённый HEAD',
+  slotMissing: 'Нет слота {{slot}}',
+  slotAmbiguous: 'Работают несколько слотов: выбери слот',
 } satisfies Translation<typeof en>;

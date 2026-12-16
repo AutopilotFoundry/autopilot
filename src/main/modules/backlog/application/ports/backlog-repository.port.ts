@@ -1,5 +1,6 @@
 import type {
   BacklogItemRecord,
+  ItemHolder,
   Requirement,
   SubtaskRecord,
   TaskDraft,
@@ -9,6 +10,13 @@ import type {
 } from '@shared/tasks';
 
 // Что меняется в задаче помимо статуса: текст, требования продакт-менеджера и ход приёмки
+// Пачка правок стоящих задач: patches — поля, remove — удаляемые, moves — перестановки (index с 0) по порядку
+export interface EditBatch {
+  patches: { itemId: string; patch: ItemPatch }[];
+  remove: string[];
+  moves: { itemId: string; index: number }[];
+}
+
 export type ItemPatch = Partial<
   Pick<
     BacklogItemRecord,
@@ -23,6 +31,8 @@ export type ItemPatch = Partial<
     | 'reviewReturns'
     | 'pmReturns'
     | 'lastReturned'
+    | 'after'
+    | 'merge'
     | 'bases'
     | 'reviewed'
     | 'accepted'
@@ -33,6 +43,10 @@ export type SubtaskPatch = Partial<Pick<SubtaskRecord, 'title' | 'body' | 'tags'
 // Новая запись: черновик, кто её завёл и итерация агента (null — не агент), чей откат её уберёт
 export interface NewEntry extends TaskDraft {
   origin: TaskOrigin;
+  // Заранее выбранный id: так задачи одного списка ссылаются друг на друга в одной транзакции
+  id?: string;
+  // Задачи, после которых берётся новая (id)
+  after?: string[];
   // Задача приходит сразу с требованиями (ТЗ из обсуждения): пишутся вместе с ней, и цикл не заказывает их снова
   spec?: NewSpec;
 }
@@ -53,6 +67,9 @@ export interface HistoryHit {
   finishedAt: string | null;
 }
 
+// Состояние задачи для порядка «после задачи X»: статус, слияние её ветки и итог
+export type ItemState = ItemHolder;
+
 export interface BacklogRepositoryPort {
   // Открытые задачи проекта по порядку, с подзадачами
   open(projectId: string): Promise<BacklogItemRecord[]>;
@@ -71,6 +88,10 @@ export interface BacklogRepositoryPort {
     to: string,
   ): Promise<BacklogItemRecord[]>;
   get(itemId: string): Promise<BacklogItemRecord | null>;
+  // Сделанные задачи, чьи ветки ждут слияния или не слились, в порядке сдачи
+  merging(projectId: string): Promise<BacklogItemRecord[]>;
+  // Состояния задач по id; удалённых в ответе нет
+  states(ids: string[]): Promise<Map<string, ItemState>>;
   getSubtask(subtaskId: string): Promise<SubtaskRecord | null>;
   countOpen(projectId: string): Promise<number>;
   search(projectId: string, query: string, limit: number): Promise<HistoryHit[]>;
@@ -105,6 +126,14 @@ export interface BacklogRepositoryPort {
   deleteItem(itemId: string): Promise<void>;
   // Поставить открытую задачу на место index среди открытых
   moveItem(projectId: string, itemId: string, index: number): Promise<void>;
+  // Пачка правок одной транзакцией: поля, удаления, затем перестановки по порядку. undoBy — итерация агента: прежние
+  // значения запоминаются, и её откат вернёт их
+  applyEdits(
+    projectId: string,
+    batch: EditBatch,
+    undoBy: string | null,
+    now: string,
+  ): Promise<void>;
 
   // after — подзадача, сразу за которой встают новые; null — в конец задачи
   insertSubtasks(

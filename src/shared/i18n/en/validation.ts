@@ -17,4 +17,7 @@ export const validation = {
   required: 'required',
   invalid: 'invalid value',
   issue: '{{path}} — {{message}}',
+  portName: 'Port name: Latin letters, digits, - and _',
+  envName: 'Variable name: Latin letters, digits and _',
+  portUnique: 'Port names must be unique',
 };

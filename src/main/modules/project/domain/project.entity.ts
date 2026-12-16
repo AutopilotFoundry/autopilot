@@ -1,6 +1,7 @@
 import { isAbsolute, join, relative, resolve } from 'node:path';
 
 import { LOOP_DIR_NAME } from '@shared/loop';
+import type { SlotPortLease } from '@shared/loop';
 import type { ProjectConfig, RepoConfig } from '@shared/project-config';
 
 import { DomainError } from '../../../shared/domain-error';
@@ -56,6 +57,37 @@ export class Project {
     return this.inside(repo.path);
   }
 
+  // Репозиторий в самой папке проекта, даже если проект увиден из слота: здесь живёт основная ветка, которую
+  // двигает очередь слияния
+  public sourceDir(repo: RepoConfig): string {
+    return this.inside(repo.path);
+  }
+
+  // Номер слота параллельной работы; null — работа в самих репозиториях проекта
+  public get slot(): number | null {
+    return null;
+  }
+
+  // Окружение команд проекта (агент, проверки, подготовка). У слота параллельной работы — его порты и номер
+  public get env(): Record<string, string> {
+    return {};
+  }
+
+  // Порты проекта по имени: у слота — выданные ему, иначе базовые из настроек
+  public get ports(): Record<string, number> {
+    return Object.fromEntries(
+      (this.loadedConfig?.parallel.ports ?? []).map(port => [port.name, port.base]),
+    );
+  }
+
+  // Подстановка {port:имя} в командах проверок и подготовки: команда работает и в слоте, и в самой папке
+  public expand(command: string): string {
+    const ports = this.ports;
+    return command.replace(/\{port:([\w-]+)\}/g, (match, name: string) =>
+      name in ports ? String(ports[name]) : match,
+    );
+  }
+
   // Путь внутри проекта: открывать в Finder и писать можно только сюда
   public contains(path: string): boolean {
     const rel = relative(this.rootDir, resolve(path));
@@ -67,5 +99,57 @@ export class Project {
     if (!this.contains(full))
       throw new DomainError('path-outside', t('errors:pathOutside', { path }));
     return full;
+  }
+}
+
+// Проект, увиденный из слота параллельной работы: репозитории — копии (git worktree) в папке слота с той же
+// раскладкой, что в проекте (соседние репозитории находят друг друга теми же относительными путями). Файлы цикла
+// (.autopilot) — общие, в самом проекте
+export class SlotProject extends Project {
+  public constructor(
+    base: Project,
+    private readonly slotNumber: number,
+    public readonly slotRoot: string,
+    private readonly leases: SlotPortLease[],
+  ) {
+    super(base.id, base.rootDir, base.createdAt, base.maybeConfig, base.configError);
+  }
+
+  public override get slot(): number {
+    return this.slotNumber;
+  }
+
+  public override get workDir(): string {
+    return this.mapped(super.workDir);
+  }
+
+  public override repoDir(repo: RepoConfig): string {
+    return this.mapped(super.repoDir(repo));
+  }
+
+  public override get env(): Record<string, string> {
+    return {
+      AUTOPILOT_SLOT: String(this.slotNumber),
+      // docker compose поднимает в каждом слоте свои контейнеры и сеть
+      COMPOSE_PROJECT_NAME: `autopilot-${this.id.slice(0, 8)}-slot${this.slotNumber}`,
+      ...Object.fromEntries(this.leases.map(lease => [lease.env, String(lease.port)])),
+    };
+  }
+
+  public override get ports(): Record<string, number> {
+    return Object.fromEntries(this.leases.map(lease => [lease.name, lease.port]));
+  }
+
+  public get portLeases(): SlotPortLease[] {
+    return this.leases;
+  }
+
+  // Тот же слот с перечитанной конфигурацией проекта: правки настроек действуют со следующей работы слота
+  public rebind(base: Project): SlotProject {
+    return new SlotProject(base, this.slotNumber, this.slotRoot, this.leases);
+  }
+
+  private mapped(path: string): string {
+    return join(this.slotRoot, relative(this.rootDir, path));
   }
 }

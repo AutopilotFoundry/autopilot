@@ -11,7 +11,6 @@ import {
 import type {
   Check,
   DocsSettings,
-  LoopSettings,
   ModelProfileKey,
   ProjectConfig,
   ProtectedPath,
@@ -218,15 +217,38 @@ export function memoryArchiveAddendum(archiveDir: string): string {
 }
 
 // Ветка, коммиты и пуш: где коммитить, как писать коммиты и что агенту запрещено. Запрещённое цикл оборвёт на ходу
-export function gitRulesAddendum(loop: LoopSettings, branch: string | null): string {
+// Правила git и рабочего места: ветка, правила коммитов, запреты, а в слоте параллельной работы — что это копия
+// и какие порты её
+export function gitRulesAddendum(project: Project, branch: string | null): string {
+  const loop = project.config.loop;
+  const slot = project.slot;
+  const ports = Object.entries(project.ports);
   const bans = [
     ...(loop.agentPush ? [] : [t('prompts:git.noPush')]),
     ...(loop.agentMerge ? [] : [t('prompts:git.noMerge')]),
   ];
   const lines = [
-    loop.branchMode === 'task' && branch
+    (loop.branchMode === 'task' || slot !== null) && branch
       ? t('prompts:git.taskBranch', { branch })
       : t('prompts:git.currentBranch'),
+    ...(slot !== null
+      ? [
+          t('prompts:git.slot', {
+            slot,
+            dirs: project.config.repos.map(repo => `- ${project.repoDir(repo)}`).join('\n'),
+          }),
+        ]
+      : []),
+    ...(slot !== null && ports.length > 0
+      ? [
+          t('prompts:git.slotPorts', {
+            ports: Object.entries(project.env)
+              .filter(([name]) => project.config.parallel.ports.some(port => port.env === name))
+              .map(([name, value]) => `${name}=${value}`)
+              .join(', '),
+          }),
+        ]
+      : []),
     ...(loop.git.commitRules.trim()
       ? [t('prompts:git.rules', { rules: loop.git.commitRules.trim() })]
       : []),

@@ -122,4 +122,29 @@ export const backlog = {
   pasteLabel: 'Tasks as a list',
   top: 'To the top',
   bottom: 'To the end',
+  order: {
+    solo: 'Runs alone',
+    soloAbout:
+      'With parallel slots the task waits until the other slots are free and runs without neighbours. For migrations and wide changes that conflict with everything. This is the [solo] tag.',
+    title: 'Order',
+    summary_one: 'after {{count}} task',
+    summary_other: 'after {{count}} tasks',
+    about:
+      'The task is taken only after these tasks are done (with parallel work — merged too). Their results reach the agent, so a chain like "audit → fixes based on it" works without subtasks.',
+    add: 'Take after the task',
+    choose: 'Choose a task…',
+    remove: 'Remove from the order',
+    state: {
+      open: 'not done yet',
+      done: 'done',
+      blocked: 'blocked — the task waits',
+      merging: 'done, waits for merge',
+      deleted: 'deleted — does not hold',
+    },
+    waits: 'after «{{title}}»',
+    waitsMany: 'after «{{title}}» +{{count}}',
+    ready: 'order kept',
+    mergePending: 'waits for merge',
+    mergeFailed: 'did not merge',
+  },
 };

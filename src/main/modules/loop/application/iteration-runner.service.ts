@@ -99,7 +99,7 @@ export class IterationRunner {
     work: CurrentWork | null,
   ): Promise<{ decision: OutcomeDecision | null; costUsd: number }> {
     const project = context.project;
-    const number = (await this.deps.iterations.maxNumber(project.id)) + 1;
+    const number = await context.nextIterationNumber();
     const heads = await this.captureHeads(project);
     const task = requested === 'task' ? this.sessionTask(work) : null;
     const profile = this.deps.profiles.select(project.config, task, requested);
@@ -118,11 +118,7 @@ export class IterationRunner {
         task: profile.task,
         work:
           work && subtask
-            ? {
-                itemId: work.item.id,
-                itemTitle: work.item.title,
-                subtask: { id: subtask.id, title: subtask.title, origin: subtask.origin },
-              }
+            ? await this.deps.backlog.iterationWork(work.item, subtask, project.slot)
             : null,
         model: profile.model,
         effort: profile.effort,
@@ -168,11 +164,18 @@ export class IterationRunner {
           taskSizingAddendum(project.config.tagRules) +
           workflowAddendum(project.config.workflow, profile.mode === 'plan') +
           (work && subtask
-            ? t('prompts:taskHeading', { task: this.deps.taskView.work(work.item, subtask, false) })
+            ? t('prompts:taskHeading', {
+                task: this.deps.taskView.work(
+                  work.item,
+                  subtask,
+                  false,
+                  await this.deps.backlog.predecessors(work.item),
+                ),
+              })
             : '') +
-          `\n\n${this.deps.taskView.commands(subtask ? 'work' : 'plan', taskAuthor(project.config.workflow))}` +
+          `\n\n${this.deps.taskView.commands(subtask ? 'work' : 'plan', taskAuthor(project.config.workflow), project.config.workflow.planEdits)}` +
           protectedPathsAddendum(project.config.protectedPaths) +
-          gitRulesAddendum(project.config.loop, context.run.branch) +
+          gitRulesAddendum(project, context.run.branch) +
           memoryArchiveAddendum(join(project.loopDir, ARCHIVE_DIR)) +
           notesAddendum(notes.texts) +
           (work && subtask && `${work.item.body}\n${subtask.body}`.includes(`${ATTACHMENTS_DIR}/`)
@@ -213,7 +216,7 @@ export class IterationRunner {
           t('journal:runner.fixAttempt', { attempt, reason: firstLine(result.reason) }),
         );
         const fixTemplate = (await this.deps.files.read(project, 'fixPrompt')).content;
-        const fixPrompt = `${this.deps.prompts.render(fixTemplate, project)}\n\`\`\`\n${result.reason}\n\`\`\`\n${protectedPathsAddendum(project.config.protectedPaths)}${gitRulesAddendum(project.config.loop, context.run.branch)}`;
+        const fixPrompt = `${this.deps.prompts.render(fixTemplate, project)}\n\`\`\`\n${result.reason}\n\`\`\`\n${protectedPathsAddendum(project.config.protectedPaths)}${gitRulesAddendum(project, context.run.branch)}`;
         const fixProfile = this.deps.profiles.select(project.config, task, 'fix');
         const fixLog = this.deps.files.iterationLogPath(project, number, `-fix${attempt}`);
         if (
@@ -609,7 +612,12 @@ export class IterationRunner {
   private async verify(context: RunContext, heads: RepoHead[]): Promise<VerificationResult> {
     context.run.enter('verifying');
     context.publishStatus();
-    const result = await this.deps.verification.verify(heads, context.baselines, context.signal);
+    const result = await this.deps.verification.verify(
+      context.project,
+      heads,
+      context.baselines,
+      context.signal,
+    );
     // Оборванная проверка красная не из-за кода: итог решает стоп, а не причина из проверки
     context.throwIfAborted();
     return result;
@@ -642,7 +650,7 @@ export class IterationRunner {
         localFiles: await this.ignoredDocs(project),
       }) +
       protectedPathsAddendum(project.config.protectedPaths) +
-      gitRulesAddendum(project.config.loop, context.run.branch)
+      gitRulesAddendum(project, context.run.branch)
     );
   }
 

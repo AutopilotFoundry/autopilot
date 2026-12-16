@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { cappedList, clippedText } from './agent-output';
-import { effortSchema, TASK_FOCUS_KINDS } from './project-config';
+import { effortSchema, slotPortSchema, TASK_FOCUS_KINDS } from './project-config';
 import type { ProjectConfig } from './project-config';
 
 // Подсказки ИИ в формах: агент проекта (только чтение) смотрит папку и пишет черновик поля или настройку целиком.
@@ -47,6 +47,15 @@ export const assistSetupSchema = z.object({
       }),
     )
     .default([]),
+  // Параллельная работа: подготовка копии и порты dev-серверов, которые нашёл агент. Сомнительное отбрасывается:
+  // ошибка в этой части не должна ломать всю настройку
+  parallel: z
+    .object({
+      setup: clippedText(500).default(''),
+      ports: z.array(slotPortSchema).max(5).default([]),
+    })
+    .catch({ setup: '', ports: [] })
+    .default({ setup: '', ports: [] }),
   backlog: clippedText(20_000).default(''),
   summary: cappedList(z.object({ title: z.string().min(1), detail: z.string() }), 12).pipe(
     z.array(z.object({ title: z.string(), detail: z.string() })).min(1),

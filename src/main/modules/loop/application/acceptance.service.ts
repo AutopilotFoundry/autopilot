@@ -201,7 +201,7 @@ export class AcceptanceService {
           rules:
             focusAddendum(project.config.focus) +
             taskSizingAddendum(project.config.tagRules) +
-            `\n\n${this.deps.taskView.commands('plan', 'pm')}`,
+            `\n\n${this.deps.taskView.commands('plan', 'pm', project.config.workflow.planEdits)}`,
         }),
       settle: async (_text, iterationId) => {
         created = (await this.deps.backlog.changesBy(iterationId)).createdItems.length;
@@ -349,7 +349,7 @@ export class AcceptanceService {
         focus: this.deps.policy.reviewFocus(item),
         models: techReviewModels(project.config),
         settings,
-        work: { itemId: item.id, itemTitle: item.title, subtask: null },
+        work: await this.deps.backlog.iterationWork(item, null, project.slot),
       },
       async findings => {
         await this.deps.review.advanceMarks(project, heads, advance);
@@ -472,7 +472,7 @@ export class AcceptanceService {
   ): Promise<{ costUsd: number; settled: boolean }> {
     const project = context.project;
     const heads = await this.deps.review.captureHeads(project);
-    const number = (await this.deps.iterations.maxNumber(project.id)) + 1;
+    const number = await context.nextIterationNumber();
     const chain = this.pmChain(project.config);
     const pm = chain[0];
     if (!pm) throw new Error(t('journal:acceptance.noPm'));
@@ -488,7 +488,7 @@ export class AcceptanceService {
         kind: request.kind,
         task: request.title,
         work: request.item
-          ? { itemId: request.item.id, itemTitle: request.item.title, subtask: null }
+          ? await this.deps.backlog.iterationWork(request.item, null, project.slot)
           : null,
         model,
         effort,

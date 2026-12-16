@@ -1,7 +1,13 @@
+import { randomUUID } from 'node:crypto';
+
+import type { IterationWork } from '@shared/loop';
+import { MAX_SLOTS } from '@shared/project-config';
+import { AFTER_PREVIOUS, findTaskByRef, SOLO_TAG } from '@shared/tasks';
 import type {
   BacklogItemRecord,
   SubtaskRecord,
   TaskDraft,
+  TaskEdit,
   TaskOrigin,
   TaskPlace,
   TaskStatus,
@@ -11,11 +17,13 @@ import { DomainError } from '../../../shared/domain-error';
 import type { EventBus } from '../../../shared/event-bus';
 import { t } from '../../../shared/i18n';
 import type { BacklogMarkdownPolicy } from '../domain/backlog-markdown.policy';
+import type { TaskOrderPolicy } from '../domain/task-order.policy';
 
 import type {
   BacklogRepositoryPort,
   HistoryHit,
   ItemPatch,
+  ItemState,
   SubtaskPatch,
 } from './ports/backlog-repository.port';
 
@@ -34,6 +42,7 @@ export class BacklogService {
   public constructor(
     private readonly repository: BacklogRepositoryPort,
     private readonly markdown: BacklogMarkdownPolicy,
+    private readonly order: TaskOrderPolicy,
     private readonly bus: EventBus,
   ) {}
 
@@ -76,8 +85,8 @@ export class BacklogService {
     return this.repository.search(projectId, query, limit);
   }
 
-  public async outline(projectId: string, limit: number): Promise<string> {
-    return this.markdown.outline(await this.repository.open(projectId), limit);
+  public async outline(projectId: string, limit: number, ids = false): Promise<string> {
+    return this.markdown.outline(await this.repository.open(projectId), limit, ids);
   }
 
   public async add(
@@ -88,9 +97,18 @@ export class BacklogService {
     by: string | null,
     now: string,
   ): Promise<BacklogItemRecord[]> {
+    const ids = drafts.map(() => randomUUID());
+    const open = drafts.some(draft => (draft.after ?? []).length > 0)
+      ? await this.repository.open(projectId)
+      : [];
     const items = await this.repository.insertItems(
       projectId,
-      drafts.map(draft => ({ ...draft, origin })),
+      drafts.map((draft, index) => ({
+        ...draft,
+        origin,
+        id: ids[index],
+        after: (draft.after ?? []).map(ref => resolveAfter(ref, ids[index - 1], open)),
+      })),
       place,
       by,
       now,
@@ -107,11 +125,13 @@ export class BacklogService {
     place: TaskPlace,
     now: string,
   ): Promise<BacklogItemRecord> {
+    const open = (draft.after ?? []).length > 0 ? await this.repository.open(projectId) : [];
     const [item] = await this.repository.insertItems(
       projectId,
       [
         {
           ...draft,
+          after: (draft.after ?? []).map(ref => resolveAfter(ref, undefined, open)),
           origin: 'human',
           spec: {
             goal: spec.goal,
@@ -307,15 +327,170 @@ export class BacklogService {
     this.changed(item.projectId);
   }
 
-  public async firstOpen(projectId: string): Promise<BacklogItemRecord | null> {
-    return (await this.repository.open(projectId))[0] ?? null;
+  // Открытые задачи, готовые к работе (их предшественницы сделаны и слиты), по порядку бэклога, и сколько ждут
+  public async ready(projectId: string): Promise<{ items: BacklogItemRecord[]; waiting: number }> {
+    const open = await this.repository.open(projectId);
+    const states = await this.states(open);
+    const items = open.filter(item => this.order.isReady(item, states));
+    return { items, waiting: open.length - items.length };
   }
 
-  // Над чем работать: первая открытая задача. Задача без подзадач получает одну — саму себя: агент делает её целиком
-  // или делит командой split. Так каждая итерация работает ровно над одной подзадачей
+  // Что держит каждую ждущую задачу: названия предшественниц по id задачи
+  public async holders(projectId: string): Promise<Record<string, ItemState[]>> {
+    const open = await this.repository.open(projectId);
+    const states = await this.states(open);
+    return Object.fromEntries(
+      open.flatMap(item => {
+        const holders = this.order.holders(item, states);
+        return holders.length > 0 ? [[item.id, holders]] : [];
+      }),
+    );
+  }
+
+  // Предшественницы задачи по её порядку, с итогом: агент видит, что сделано до него
+  public async predecessors(item: BacklogItemRecord): Promise<ItemState[]> {
+    const states = await this.repository.states(item.after);
+    return item.after.flatMap(id => {
+      const state = states.get(id);
+      return state ? [state] : [];
+    });
+  }
+
+  // Снимок задачи для итерации: история показывает слот, метки и предшественниц такими, какими они были на старте.
+  // slot — номер слота параллельной работы; очередь слияния (номер за последним слотом) и обычный цикл — null
+  public async iterationWork(
+    item: BacklogItemRecord,
+    subtask: SubtaskRecord | null,
+    slot: number | null,
+  ): Promise<IterationWork> {
+    const predecessors = item.after.length > 0 ? await this.predecessors(item) : [];
+    return {
+      itemId: item.id,
+      itemTitle: item.title,
+      subtask: subtask ? { id: subtask.id, title: subtask.title, origin: subtask.origin } : null,
+      slot: slot !== null && slot <= MAX_SLOTS ? slot : null,
+      tags: item.tags,
+      after: predecessors.map(({ id, title, status, merge }) => ({ id, title, status, merge })),
+    };
+  }
+
+  // Порядок задачи: после каких задач её брать. Ссылки только на задачи того же проекта и без круга
+  public async setAfter(itemId: string, after: string[]): Promise<BacklogItemRecord> {
+    const item = await this.require(itemId);
+    const unique = [...new Set(after)].filter(id => id !== itemId);
+    const targets = await Promise.all(unique.map(id => this.repository.get(id)));
+    if (targets.some(target => !target || target.projectId !== item.projectId))
+      throw new DomainError('task-order', t('errors:taskOrderForeign'));
+    const graph = new Map(
+      (await this.repository.open(item.projectId)).map(entry => [entry.id, entry.after]),
+    );
+    if (this.order.closesCycle(itemId, unique, graph))
+      throw new DomainError('task-order', t('errors:taskOrderCycle'));
+    return this.update(itemId, { after: unique });
+  }
+
+  // Пачка правок стоящих задач (обсуждение, планирование). Сначала всё проверяется — ссылки находят открытые задачи,
+  // порядок после всех правок без круга, — потом пишется одной транзакцией: неверная пачка не меняет ничего. Поля и
+  // порядок, удаления, последними перестановки в порядке пачки. by — итерация агента: её откат вернёт прежнее
+  public async edit(
+    projectId: string,
+    edits: TaskEdit[],
+    by: string | null,
+    now: string,
+  ): Promise<void> {
+    const open = await this.repository.open(projectId);
+    const resolved = edits.map(edit => ({
+      edit,
+      item: resolveOpen(edit.id, open),
+      after: edit.after?.map(ref => resolveOpen(ref, open).id),
+    }));
+    const removed = new Set(resolved.flatMap(({ edit, item }) => (edit.remove ? [item.id] : [])));
+    const graph = new Map(
+      open.flatMap(item => (removed.has(item.id) ? [] : [[item.id, item.after] as const])),
+    );
+    for (const { item, after } of resolved)
+      if (after && !removed.has(item.id)) graph.set(item.id, after);
+    for (const { item, after } of resolved) {
+      if (!after) continue;
+      if (after.some(id => removed.has(id)))
+        throw new DomainError('task-order', t('errors:taskOrderRemoved', { title: item.title }));
+      if (
+        this.order.closesCycle(
+          item.id,
+          after.filter(id => id !== item.id),
+          graph,
+        )
+      )
+        throw new DomainError('task-order', t('errors:taskOrderCycle'));
+    }
+    const kept = resolved.filter(({ edit }) => !edit.remove);
+    await this.repository.applyEdits(
+      projectId,
+      {
+        patches: kept.map(({ edit, item, after }) => ({
+          itemId: item.id,
+          patch: {
+            ...(edit.title !== undefined ? { title: edit.title } : {}),
+            ...(edit.body !== undefined ? { body: edit.body } : {}),
+            ...(edit.tags !== undefined || edit.solo !== undefined
+              ? { tags: this.editedTags(edit.tags ?? item.tags, edit.solo) }
+              : {}),
+            ...(after ? { after: [...new Set(after)].filter(id => id !== item.id) } : {}),
+          },
+        })),
+        remove: [...removed],
+        moves: kept.flatMap(({ edit, item }) =>
+          edit.position !== undefined ? [{ itemId: item.id, index: edit.position - 1 }] : [],
+        ),
+      },
+      by,
+      now,
+    );
+    this.changed(projectId);
+  }
+
+  // Очередь слияния параллельной работы: сделанные задачи, чьи ветки ждут слияния или не слились
+  public merging(projectId: string): Promise<BacklogItemRecord[]> {
+    return this.repository.merging(projectId);
+  }
+
+  // Коммиты работы без задачи (сверка документации, планирование) при параллельной работе: сделанная задача с веткой
+  // встаёт в очередь слияния, как ветка любой задачи. Запись по шагам: прерванная посередине остаётся открытой
+  // задачей с веткой, и цикл доведёт её как обычную
+  public async addMerge(
+    projectId: string,
+    title: string,
+    branch: string,
+    now: string,
+  ): Promise<BacklogItemRecord> {
+    const [item] = await this.repository.insertItems(
+      projectId,
+      [{ title, body: '', tags: [], origin: 'agent' }],
+      'bottom',
+      null,
+      now,
+    );
+    if (!item) throw new DomainError('task-not-created', t('errors:taskNotCreated'));
+    await this.repository.updateItem(item.id, { branch, merge: 'pending' });
+    await this.repository.finishItem(item.id, 'done', null, null, now);
+    this.changed(projectId);
+    return this.require(item.id);
+  }
+
+  public async firstOpen(projectId: string): Promise<BacklogItemRecord | null> {
+    return (await this.ready(projectId)).items[0] ?? null;
+  }
+
+  // Над чем работать: первая готовая задача
   public async current(projectId: string, now: string): Promise<CurrentWork | null> {
-    const item = (await this.repository.open(projectId))[0];
-    if (!item) return null;
+    const item = (await this.ready(projectId)).items[0];
+    return item ? this.workOf(item, now) : null;
+  }
+
+  // Работа над задачей: её первая открытая подзадача. Задача без подзадач получает одну — саму себя: агент делает её
+  // целиком или делит командой split. Так каждая итерация работает ровно над одной подзадачей
+  public async workOf(item: BacklogItemRecord, now: string): Promise<CurrentWork | null> {
+    const projectId = item.projectId;
     const open = item.subtasks.find(subtask => subtask.status === 'open');
     if (open) return { item, subtask: open };
     if (item.subtasks.length > 0) return { item, subtask: null };
@@ -356,7 +531,38 @@ export class BacklogService {
     return { item: await this.require(subtask.itemId), subtask };
   }
 
+  private states(items: BacklogItemRecord[]): Promise<Map<string, ItemState>> {
+    return this.repository.states([...new Set(items.flatMap(item => item.after))]);
+  }
+
+  private editedTags(tags: string[], solo: boolean | undefined): string[] {
+    if (solo === undefined) return tags;
+    const rest = tags.filter(tag => tag !== SOLO_TAG);
+    return solo ? [...rest, SOLO_TAG] : rest;
+  }
+
   private changed(projectId: string): void {
     this.bus.publish({ type: 'backlog', projectId });
   }
+}
+
+// Ссылка на предшественницу из черновика: prev — предыдущая задача того же списка, иначе id, короткий номер или
+// точное название открытой задачи. Неизвестная ссылка — ошибка: молча потерянный порядок хуже отказа
+function resolveAfter(
+  ref: string,
+  previous: string | undefined,
+  open: BacklogItemRecord[],
+): string {
+  if (ref === AFTER_PREVIOUS) {
+    if (!previous) throw new DomainError('task-order', t('errors:taskOrderNoPrevious'));
+    return previous;
+  }
+  return resolveOpen(ref, open).id;
+}
+
+// Открытая задача по ссылке; не найденная — ошибка
+function resolveOpen(ref: string, open: BacklogItemRecord[]): BacklogItemRecord {
+  const found = findTaskByRef(ref, open);
+  if (!found) throw new DomainError('task-order', t('errors:taskOrderUnknown', { ref }));
+  return found;
 }

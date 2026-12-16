@@ -26,10 +26,12 @@ import { useConfirm } from '../components/confirm';
 import { CommitPatchDialog, IterationReviewBar } from '../components/iteration-review';
 import { KindMark, OutcomeBadge, OutcomeMark } from '../components/marks';
 import { Pagination } from '../components/pagination';
+import { ParallelBoard } from '../components/parallel-board';
 import { SplitView, usePane } from '../components/resizable';
 import type { PaneOptions } from '../components/resizable';
 import { CHART_WINDOWS, fittingWindow, StripChart } from '../components/strip-chart';
 import { Button, IconButton, SectionTitle, Select, Textarea } from '../components/ui';
+import { WorkMarks, WorkMarksCompact } from '../components/work-marks';
 import { call, errorText } from '../lib/api';
 import { between, dateTime, time, usd } from '../lib/format';
 import { intlTag, t } from '../lib/i18n';
@@ -137,6 +139,8 @@ export function OverviewScreen() {
         </section>
         <NotesBox projectId={projectId} />
       </div>
+
+      {project.data ? <ParallelBoard projectId={projectId} status={project.data.status} /> : null}
 
       <SplitView
         pane={historyPane}
@@ -520,6 +524,7 @@ function IterationList({
                     <span className="shrink-0 rounded bg-sunken px-1.5 text-text-2">
                       {iterationRole(record)}
                     </span>
+                    {record.work ? <WorkMarksCompact work={record.work} /> : null}
                     {record.work?.subtask ? (
                       <span className="min-w-0 truncate" title={record.work.itemTitle}>
                         ↳ {record.work.itemTitle}
@@ -767,6 +772,7 @@ function IterationTask({ projectId, work }: { projectId: string; work: Iteration
           })}
         </ol>
       ) : null}
+      <WorkMarks projectId={projectId} work={work} merge={current?.merge ?? null} />
     </section>
   );
 }

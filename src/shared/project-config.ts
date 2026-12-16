@@ -281,12 +281,19 @@ export const acceptanceSchema = z
 export const NEW_TASK_SOURCES = ['agent', 'pm', 'human'] as const;
 export type NewTaskSource = (typeof NEW_TASK_SOURCES)[number];
 
+// Что планирование (агент или продакт-менеджер) может делать со стоящими задачами. none — только заводить новые;
+// order — ещё менять порядок: «после», solo, место в бэклоге; all — и название, описание, метки. Удаляет задачи только
+// человек. Правки планирования откатываются вместе с его итерацией
+export const PLAN_EDIT_MODES = ['none', 'order', 'all'] as const;
+export type PlanEditMode = (typeof PLAN_EDIT_MODES)[number];
+
 function defaultWorkflowValue() {
   return {
     delivery: 'iterative' as const,
     layers: defaultDeliveryLayers(),
     content: 'sample' as const,
     newTasks: 'agent' as const,
+    planEdits: 'order' as const,
     acceptance: defaultAcceptance(),
   };
 }
@@ -296,6 +303,7 @@ export const workflowSchema = z
     layers: z.array(z.string().trim().min(1).max(200)).min(1).max(12),
     content: z.enum(CONTENT_SCOPES),
     newTasks: z.enum(NEW_TASK_SOURCES),
+    planEdits: z.enum(PLAN_EDIT_MODES).default('order'),
     acceptance: acceptanceSchema,
   })
   .default(defaultWorkflowValue);
@@ -794,6 +802,68 @@ export function reviewerQueue(
   });
 }
 
+// Параллельная работа: слоты — копии репозиториев (git worktree), в каждом своя задача и свой агент. Готовая задача
+// встаёт в очередь слияния: перебазирование на свежую основную ветку, проверки на результате и перемотка ветки вперёд,
+// по одной за раз. Один слот — обычный цикл в самих репозиториях, без копий и очереди
+export const MAX_SLOTS = 6;
+// auto — сливать после зелёных проверок; manual — ждать кнопки человека в окне или Telegram
+export const MERGE_GATES = ['auto', 'manual'] as const;
+export type MergeGate = (typeof MERGE_GATES)[number];
+// Когда выполнять команду подготовки копии: при её создании или перед каждой задачей
+export const SETUP_WHEN = ['create', 'task'] as const;
+export type SetupWhen = (typeof SETUP_WHEN)[number];
+
+// Порт, который нужен проекту (dev-сервер, API): каждый слот получает свой — base + шаг × номер слота, занятый
+// пропускается. Агент, проверки и подготовка видят его в переменной env и подстановке {port:name}
+export const slotPortSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .regex(/^[a-z][\w-]*$/i, v('portName'))
+    .max(30),
+  env: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, v('envName'))
+    .max(60),
+  base: z.number().int().min(1024).max(65_000),
+});
+export type SlotPort = z.infer<typeof slotPortSchema>;
+
+const parallelObject = z.object({
+  slots: z.number().int().min(1).max(MAX_SLOTS),
+  merge: z.enum(MERGE_GATES),
+  // Подготовка копии: установка зависимостей и подобное (npm ci). Пусто — копия готова сразу
+  setup: z.string().max(2000),
+  setupWhen: z.enum(SETUP_WHEN),
+  ports: z
+    .array(slotPortSchema)
+    .max(10)
+    .refine(ports => new Set(ports.map(port => port.name)).size === ports.length, v('portUnique')),
+  portStep: z.number().int().min(1).max(1000),
+  // Задачи с этими метками идут одни: пока такая работает, другие слоты новых задач не берут (миграции, общая база)
+  exclusiveTags: z
+    .array(
+      z
+        .string()
+        .trim()
+        .regex(/^[\w-]+$/)
+        .max(40),
+    )
+    .max(20),
+});
+export type ParallelSettings = z.infer<typeof parallelObject>;
+export const DEFAULT_PARALLEL: ParallelSettings = {
+  slots: 1,
+  merge: 'auto',
+  setup: '',
+  setupWhen: 'create',
+  ports: [],
+  portStep: 10,
+  exclusiveTags: ['db', 'migration'],
+};
+export const parallelSchema = parallelObject.default(DEFAULT_PARALLEL);
+
 export const projectConfigSchema = z.object({
   version: z.literal(1),
   name: z.string().trim().min(1).max(80),
@@ -821,6 +891,7 @@ export const projectConfigSchema = z.object({
     .record(z.string().regex(/^[a-zA-Z][\w]*$/, v('variableName')), z.string())
     .default({}),
   loop: loopSettingsSchema,
+  parallel: parallelSchema,
   agent: z.preprocess(
     // Прежний единственный запасной агент (поле fallback) становится первым в очереди
     value => {

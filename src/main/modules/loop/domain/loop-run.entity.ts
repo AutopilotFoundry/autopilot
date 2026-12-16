@@ -1,4 +1,4 @@
-import type { ActiveTool, IterationKind, LoopPhase, LoopStatus } from '@shared/loop';
+import type { ActiveTool, IterationKind, LoopPhase, LoopStatus, SlotStatus } from '@shared/loop';
 
 import { DomainError } from '../../../shared/domain-error';
 import { t } from '../../../shared/i18n';
@@ -26,6 +26,7 @@ export class LoopRun {
       startedAt: null,
       message: null,
       activeTool: null,
+      slots: [],
     };
   }
 
@@ -92,6 +93,24 @@ export class LoopRun {
     this.enter('working');
   }
 
+  // Состояние слотов параллельной работы. Верх состояния (итерация, задача, вид, инструмент) — у первого слота за
+  // работой: трей, Telegram и шапка видят, что идёт, не разбирая слоты
+  public showSlots(slots: SlotStatus[]): void {
+    const busy = slots.find(slot => slot.iteration !== null && slot.phase !== 'idle-pause');
+    this.status.slots = slots;
+    this.status.iteration = busy?.iteration ?? null;
+    this.status.task = busy?.task ?? null;
+    this.status.kind = busy?.kind ?? null;
+    this.status.activeTool = busy?.activeTool ?? null;
+    if (['stopped', 'stopping', 'starting'].includes(this.status.phase)) return;
+    const phase =
+      busy?.phase ??
+      (slots.length > 0 && slots.every(slot => slot.phase === 'waiting-limit')
+        ? 'waiting-limit'
+        : 'idle-pause');
+    this.enter(phase === 'stopped' ? 'idle-pause' : phase, busy ? busy.resumeAt : null);
+  }
+
   public recordIteration(costUsd: number, countsAsFailure: boolean): void {
     this.spending.iterations += 1;
     this.spending.costUsd += costUsd;
@@ -139,6 +158,31 @@ export class LoopRun {
       kind: null,
       message,
       activeTool: null,
+      slots: [],
     };
+  }
+}
+
+// Запуск одного слота параллельной работы: своя фаза, итерация и инструмент, а стоп и его причина — общие с запуском
+// проекта. Слот, упёршийся в лимит или бюджет, останавливает весь запуск, и стоп запуска видят все слоты
+export class SlotRun extends LoopRun {
+  public constructor(
+    projectId: string,
+    private readonly main: LoopRun,
+  ) {
+    super(projectId);
+  }
+
+  public override get stopRequested(): boolean {
+    return super.stopRequested || this.main.stopRequested;
+  }
+
+  public override get stopReason(): string | null {
+    return super.stopReason ?? this.main.stopReason;
+  }
+
+  public override requestStop(reason: string | null = null): void {
+    super.requestStop(reason);
+    this.main.requestStop(reason);
   }
 }

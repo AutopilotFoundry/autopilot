@@ -44,6 +44,10 @@ export const telegram = {
     resumeAt: '⏱ продолжит в <b>{{time}}</b>',
     last: 'последняя: {{outcome}}',
     updated: 'обновлено {{time}}',
+    slots: '🧩 <b>Слоты</b>',
+    slotIdle: '{{slot}} · 💤 свободен',
+    slotBusy: '{{slot}} · {{icon}} №{{number}} {{task}}',
+    merges: '🔀 <b>Очередь слияния</b> · {{count}}',
   },
   buttons: {
     run: '▶️ Запустить',
@@ -87,6 +91,10 @@ export const telegram = {
     eventsAll: 'Все',
     eventsFailures: 'Откаты',
     eventsOff: 'Нет',
+    skipSlot: '⏭ Слот {{slot}}',
+    merge: '🔀 Слить «{{title}}»',
+    mergeRetry: '🔁 Повторить «{{title}}»',
+    mergeDrop: '🗑 Убрать',
   },
   halt: '<b>{{project}}</b> · остановить сейчас?\n\nСессия агента оборвётся. Правки текущей итерации можно оставить в рабочих папках или откатить.',
   reportRange: '📊 <b>{{project}}</b> · отчёт за какой период?',
@@ -221,6 +229,11 @@ export const telegram = {
     keep: 'Остановка отменена, цикл продолжает',
     wake: 'Ожидание пропущено',
     skip: 'Итерация прерывается, её правки откатятся',
+    merge: {
+      merge: '«{{title}}» будет слита',
+      retry: '«{{title}}» снова в очереди слияния',
+      drop: '«{{title}}» убрана из очереди слияния',
+    },
   },
   journal: '📜 <b>{{project}}</b> · журнал',
   journalEmpty: '<i>Журнал пуст</i>',
@@ -242,6 +255,7 @@ export const telegram = {
     question: 'Что делать с правками текущей итерации?',
     safe: '<i>Откат ничего не теряет: коммиты попытки уйдут в отдельную ветку, правки — в git stash.</i>',
     working: '<i>Откатить можно, только пока агент работает над задачей, а не чинит проверку.</i>',
+    slot: 'Слот {{slot}}:',
   },
   notes: {
     failed: 'Не удалось прочитать указания: {{error}}',
@@ -313,4 +327,8 @@ export const telegram = {
     stopped: '⏹ <b>{{project}}</b> · цикл остановлен',
     project: 'Проект',
   },
+  mergeDrop:
+    'Убрать «{{title}}» из очереди слияния?\n\nЗадача станет заблокированной, её работа останется в ветке <code>{{branch}}</code>: ничего не удаляется.',
+  skipSlot:
+    'Итерация слота {{slot}} прервётся, её правки откатятся, и слот возьмёт следующую работу.',
 } satisfies Translation<typeof en>;

@@ -22,6 +22,8 @@ export const keys = {
     ['backlog', projectId, 'item', itemId] as const,
   backlogHistory: (id: string, status: string, page: number, size: number) =>
     ['backlog', id, 'history', status, page, size] as const,
+  backlogHolders: (id: string) => ['backlog', id, 'holders'] as const,
+  merges: (id: string) => ['merges', id] as const,
   tree: (id: string) => ['tree', id] as const,
   chat: (id: string) => ['chat', id] as const,
   chatArchives: (id: string) => ['chat-archives', id] as const,
@@ -40,6 +42,23 @@ export function useProject(projectId: string) {
   return useQuery({
     queryKey: keys.project(projectId),
     queryFn: () => call('projects.get', { projectId }),
+  });
+}
+
+// Очередь слияния параллельной работы: обновляется событиями 'merges' и 'backlog'
+export function useMerges(projectId: string, enabled = true) {
+  return useQuery({
+    queryKey: keys.merges(projectId),
+    queryFn: () => call('loop.merges', { projectId }),
+    enabled,
+  });
+}
+
+// Что держит ждущие задачи бэклога: незаконченные предшественницы по id задачи
+export function useBacklogHolders(projectId: string) {
+  return useQuery({
+    queryKey: keys.backlogHolders(projectId),
+    queryFn: () => call('backlog.holders', { projectId }),
   });
 }
 

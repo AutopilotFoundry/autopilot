@@ -158,20 +158,27 @@ export function Switch({
   id: string;
 }) {
   return (
+    // Переключает только сам тумблер: текст рядом можно выделять и копировать, не меняя настройку
     <div className="flex items-start justify-between gap-6">
-      <label htmlFor={id} className="flex flex-col gap-1">
-        <span className="text-[13.5px] font-medium">{label}</span>
+      <div className="flex flex-col gap-1">
+        <span id={`${id}-label`} className="text-[13.5px] font-medium">
+          {label}
+        </span>
         {description ? (
-          <span className="max-w-[72ch] text-[12.5px] leading-relaxed text-text-3">
+          <span
+            id={`${id}-about`}
+            className="max-w-[72ch] text-[12.5px] leading-relaxed text-text-3">
             {description}
           </span>
         ) : null}
-      </label>
+      </div>
       <button
         id={id}
         type="button"
         role="switch"
         aria-checked={checked}
+        aria-labelledby={`${id}-label`}
+        aria-describedby={description ? `${id}-about` : undefined}
         onClick={() => onChange(!checked)}
         className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors duration-150 disabled:cursor-not-allowed ${checked ? 'bg-ink' : 'bg-line-strong'}`}>
         <span

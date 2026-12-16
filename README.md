@@ -50,6 +50,8 @@ A task that keeps failing is blocked and the loop moves on.
 - **Quality gates you define.** Plain commands, error baselines that may only go down, or checks of changed files only while old debt remains.
 - **Finish features, not tickets.** An optional mode where a product manager agent writes requirements first and accepts the feature only when every layer works, clicking through the UI in a real browser.
 - **Independent code review.** A reviewer from a different provider checks new commits; findings become the next tasks.
+- **Several tasks at once.** Up to six agents work in parallel, each in its own copy of the repositories (git worktree) with its own ports. Finished branches merge one at a time through a safe merge queue.
+- **Tasks in order.** "Take this one after that one": an audit first, then the fixes it finds, with the audit's results passed to the next agent.
 - **Steer on the fly.** Correct the agent mid session, with or without reverting its changes. Notes for the next iteration, permanent rules and planning hints queue up in the app.
 - **Costs under control.** Iteration and spending limits per run, a per session cap, a work schedule, pause on battery, alerts on unusually slow or expensive iterations.
 - **Remote control.** A Telegram bot and a CLI do everything the window does.
@@ -88,6 +90,21 @@ Project files live in `<project>/.autopilot/` and are hidden from git automatica
 - Banned commands: a matching call is cut off and the agent gets an explanation.
 - Backlog review: a cheap model checks new tasks against the project focus and your rules.
 - Code review every N iterations or on demand (`autopilot review [--project]`, `/review` in Telegram). Reviewers queue like agents; findings above the threshold become `[review]` tasks at the top of the backlog. The reviewer never edits code.
+
+</details>
+
+<details>
+<summary><b>Parallel work</b></summary>
+
+Turn it on in **Settings → Work → Parallel work** by choosing 2 or more slots. With one slot nothing changes: the loop works in the project folders themselves.
+
+- **Slots.** Each slot is a copy of all project repositories (git worktree) in the app data, with the same layout, so sibling repositories still find each other. A slot takes the next ready task and keeps it to the end: requirements, subtasks, acceptance. Copies survive between runs, so dependencies are installed once.
+- **Merge queue.** A finished task does not touch the main branch by itself. Its branch waits in the queue, and the queue takes branches one at a time: rebase onto the fresh main branch, run the checks again on the result, then move the main branch forward without merge commits. All repositories move together or none does.
+- **Conflicts and red checks.** A short agent session resolves a rebase conflict or fixes a check that broke after the rebase. If it fails, the branch stays untouched, the task is marked, and you decide: retry or remove it from the queue (the work stays in its branch).
+- **Automatic or manual.** Merge after green checks, or wait for your **Merge** button in the app, Telegram or the CLI.
+- **Ports and resources.** Declare ports once (`web` → `PORT`, base 3000). Each slot gets its own, passed to the agent, checks and setup as a variable and as `{port:web}` in commands. Each slot also gets its own `COMPOSE_PROJECT_NAME` for docker compose.
+- **Tasks that run alone.** Tasks tagged `[db]` or `[migration]` (configurable) never run next to others.
+- **Order.** A task can follow other tasks: it waits until they are done and merged, and the agent receives their results. Agents create such chains with `"after": ["prev"]`.
 
 </details>
 
@@ -151,7 +168,9 @@ autopilot stop <project> [--now|--revert]
 autopilot plan <project>
 autopilot review <project> [--project]
 autopilot note <project> <text> [--always|--plan]
-autopilot steer <project> <text>
+autopilot steer <project> <text> [--slot=N]
+autopilot merges <project>
+autopilot merge <project> <N> [--retry|--drop]
 autopilot log <project> [N]
 ```
 

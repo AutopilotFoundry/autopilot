@@ -1,6 +1,6 @@
 import type { ProjectSummary } from '@shared/api';
 import { iterationRole, iterationTitle, KIND_EMOJI, kindLabel } from '@shared/iteration-labels';
-import type { IterationRecord, LoopPhase } from '@shared/loop';
+import type { IterationRecord, LoopPhase, MergeEntryView, SlotStatus } from '@shared/loop';
 import type { ProjectReport } from '@shared/report';
 
 import { escapeHtml } from '../../platform/telegram/telegram-client';
@@ -68,10 +68,12 @@ export function projectsMessage(
 
 // Карточка проекта — пульт. Блоки через пустую строку: статус; кто сейчас работает и над чем; что дальше и
 // очередь; служебная строка. Обновляется на месте
+// Карточка проекта. merges — очередь слияния параллельной работы: ветки, которым нужен человек, получают кнопки
 export function projectCard(
   project: ProjectSummary,
   notice?: string,
   single = false,
+  merges: MergeEntryView[] = [],
 ): OutgoingMessage {
   const status = project.status;
   const phase = phaseOf(status.phase);
@@ -80,7 +82,9 @@ export function projectCard(
   const blocks: string[] = [
     `${phase.icon} <b>${escapeHtml(project.name)}</b> · ${phase.text}${stopping}`,
   ];
-  if (status.iteration !== null && status.phase !== 'stopped') {
+  if (status.slots.length > 0) {
+    blocks.push([t('telegram:card.slots'), ...status.slots.map(slot => slotLine(slot))].join('\n'));
+  } else if (status.iteration !== null && status.phase !== 'stopped') {
     const kind = status.kind ?? 'task';
     const work = [
       `${KIND_EMOJI[kind]} <b>${t('desktop:tray.iteration', { number: status.iteration })}</b> · ${kindLabel(kind)}`,
@@ -96,6 +100,13 @@ export function projectCard(
       `${t('telegram:card.nextTitle')}\n<blockquote>${escapeHtml(cut(project.nextTask, 200))}</blockquote>`,
     );
   }
+  if (merges.length > 0)
+    blocks.push(
+      [
+        t('telegram:card.merges', { count: merges.length }),
+        ...merges.slice(0, MERGES_SHOWN).map(entry => mergeLine(entry)),
+      ].join('\n'),
+    );
   const facts: string[] = [];
   if (status.resumeAt && WAITING.includes(status.phase))
     facts.push(t('telegram:card.resumeAt', { time: time(status.resumeAt) }));
@@ -113,7 +124,41 @@ export function projectCard(
       ? `✔︎ ${escapeHtml(notice)}`
       : `<i>${t('telegram:card.updated', { time: time(new Date().toISOString()) })}</i>`,
   );
-  return { text: blocks.join('\n\n'), buttons: cardButtons(project, single) };
+  return { text: blocks.join('\n\n'), buttons: cardButtons(project, single, merges) };
+}
+
+// Сколько веток очереди слияния показывает карточка; остальные — в окне приложения
+const MERGES_SHOWN = 5;
+
+// Слот одной строкой: номер, вид работы и задача или «свободен»
+function slotLine(slot: SlotStatus): string {
+  if (slot.iteration === null) return t('telegram:card.slotIdle', { slot: slot.slot });
+  const kind = slot.kind ?? 'task';
+  return t('telegram:card.slotBusy', {
+    slot: slot.slot,
+    icon: KIND_EMOJI[kind],
+    number: slot.iteration,
+    task: escapeHtml(cut(slot.task ?? kindLabel(kind), 90)),
+  });
+}
+
+const MERGE_ICONS: Record<MergeEntryView['step'], string> = {
+  queued: '⏳',
+  rebasing: '🔁',
+  resolving: '🧩',
+  verifying: '🧪',
+  awaiting: '🙋',
+  merging: '🔀',
+  failed: '⚠️',
+};
+
+function mergeLine(entry: MergeEntryView): string {
+  return `${MERGE_ICONS[entry.step]} ${escapeHtml(cut(entry.title, 70))} · <i>${t(`progress:merge.step.${entry.step}`)}</i>`;
+}
+
+// Метка ветки в кнопке: начало id задачи, чтобы кнопка из старой карточки не задела другую ветку
+export function mergeTag(entry: MergeEntryView): string {
+  return (entry.itemId ?? entry.id).slice(0, 8);
 }
 
 function currentTask(project: ProjectSummary): string | null {
@@ -128,7 +173,11 @@ export function tasksCount(count: number): string {
 }
 
 // Главное действие — первым рядом, разделы — вторым, служебное — внизу. Кнопки «Все проекты» нет, если проект один
-function cardButtons(project: ProjectSummary, single: boolean): InlineButton[][] {
+function cardButtons(
+  project: ProjectSummary,
+  single: boolean,
+  merges: MergeEntryView[],
+): InlineButton[][] {
   const id = project.id;
   const status = project.status;
   const rows: InlineButton[][] = [];
@@ -148,9 +197,36 @@ function cardButtons(project: ProjectSummary, single: boolean): InlineButton[][]
     );
     if (WAITING.includes(status.phase))
       rows.push([{ text: t('telegram:buttons.wake'), data: `wake:${id}` }]);
-    else if (status.iteration !== null)
+    else if (status.slots.length > 0) {
+      const busy = status.slots.filter(slot => slot.iteration !== null);
+      if (busy.length > 0)
+        rows.push(
+          busy.map(slot => ({
+            text: t('telegram:buttons.skipSlot', { slot: slot.slot }),
+            data: `sk:${id}:${slot.slot}`,
+          })),
+        );
+    } else if (status.iteration !== null)
       rows.push([{ text: t('telegram:buttons.skip'), data: `skip:${id}` }]);
   }
+  // Ветки, которые ждут человека: слить, повторить или убрать из очереди
+  merges.slice(0, MERGES_SHOWN).forEach((entry, index) => {
+    if (entry.step === 'awaiting')
+      rows.push([
+        {
+          text: t('telegram:buttons.merge', { title: cut(entry.title, 28) }),
+          data: `mg:${id}:${index}:${mergeTag(entry)}`,
+        },
+      ]);
+    if (entry.step === 'failed')
+      rows.push([
+        {
+          text: t('telegram:buttons.mergeRetry', { title: cut(entry.title, 24) }),
+          data: `mr:${id}:${index}:${mergeTag(entry)}`,
+        },
+        { text: t('telegram:buttons.mergeDrop'), data: `md:${id}:${index}:${mergeTag(entry)}` },
+      ]);
+  });
   rows.push([
     {
       text: `${t('telegram:buttons.backlog')}${project.openTasks > 0 ? ` · ${project.openTasks}` : ''}`,

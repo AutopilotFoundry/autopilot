@@ -11,6 +11,7 @@ import {
   DEFAULT_DOCS,
   DEFAULT_MEMORY,
   DEFAULT_MODELS,
+  DEFAULT_PARALLEL,
   DEFAULT_TAG_RULES,
   defaultLoopSettings,
   defaultWorkflow,
@@ -64,6 +65,7 @@ function configFor(inspection: FolderInspection): ProjectConfig {
     focus: [...TASK_FOCUS_KINDS],
     variables: {},
     loop: defaultLoopSettings(),
+    parallel: DEFAULT_PARALLEL,
     agent: {
       provider: 'claude',
       custom: null,

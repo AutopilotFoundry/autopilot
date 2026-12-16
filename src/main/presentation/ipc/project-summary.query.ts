@@ -30,8 +30,9 @@ export class ProjectSummaryQuery {
   }
 
   private async summary(project: Project): Promise<ProjectSummary> {
-    const [open, lastIteration] = await Promise.all([
-      this.backlog.open(project.id),
+    // Следующая — первая готовая задача: ждущая предшественниц не начнётся, даже если стоит выше
+    const [{ items: ready, waiting }, lastIteration] = await Promise.all([
+      this.backlog.ready(project.id),
       this.iterations.latest(project.id),
     ]);
     return {
@@ -40,8 +41,8 @@ export class ProjectSummaryQuery {
       rootDir: project.rootDir,
       status: this.loops.status(project.id),
       lastIteration,
-      openTasks: open.length,
-      nextTask: open[0]?.title ?? null,
+      openTasks: ready.length + waiting,
+      nextTask: ready[0]?.title ?? null,
       configError: project.configError,
     };
   }

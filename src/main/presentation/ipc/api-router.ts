@@ -16,11 +16,12 @@ import {
   ITERATION_OUTCOMES,
   loopFileKeySchema,
   MAX_NOTE_TEXT,
+  MERGE_ACTIONS,
   noteScopeSchema,
   STEER_MODES,
   STOP_MODES,
 } from '@shared/loop';
-import { projectConfigSchema, REVIEW_SCOPES } from '@shared/project-config';
+import { MAX_SLOTS, projectConfigSchema, REVIEW_SCOPES } from '@shared/project-config';
 import { reportRangeSchema } from '@shared/report';
 import { agentTaskRequestSchema, TASK_PLACES, TASK_STATUSES, taskDraftSchema } from '@shared/tasks';
 
@@ -82,6 +83,8 @@ export interface ApiRouterDeps {
 type Handlers = { [C in ApiChannel]: (input: unknown) => ApiOutput<C> | Promise<ApiOutput<C>> };
 
 const projectRef = z.object({ projectId: z.string().min(1) });
+// Слот параллельной работы, к которому обращается человек; без него — единственный идущий
+const slotSchema = z.number().int().min(1).max(MAX_SLOTS).optional();
 // Подсказка ИИ работает с подключённым проектом или с черновиком мастера: папкой и конфигурацией
 const assistTarget = z.union([
   projectRef,
@@ -281,6 +284,12 @@ export class ApiRouter {
         await backlog.move(parsed.itemId, parsed.index);
         return null;
       },
+      'backlog.setAfter': async (input: unknown) => {
+        const parsed = itemRef.extend({ after: z.array(z.string().min(1)).max(10) }).parse(input);
+        await backlog.setAfter(parsed.itemId, parsed.after);
+        return null;
+      },
+      'backlog.holders': (input: unknown) => backlog.holders(projectRef.parse(input).projectId),
       'backlog.redoSubtask': async (input: unknown) => {
         await backlog.redoSubtask(
           z.object({ subtaskId: z.string().min(1) }).parse(input).subtaskId,
@@ -368,18 +377,35 @@ export class ApiRouter {
           .parse(input);
         return loops.reviewOnce(parsed.projectId, parsed.allowDirty, parsed.scope);
       },
-      'loop.abortIteration': (input: unknown) =>
-        loops.abortIteration(projectRef.parse(input).projectId),
+      'loop.abortIteration': (input: unknown) => {
+        const parsed = projectRef.extend({ slot: slotSchema }).parse(input);
+        return loops.abortIteration(parsed.projectId, parsed.slot ?? null);
+      },
+      'loop.merges': (input: unknown) => loops.merges(projectRef.parse(input).projectId),
+      'loop.mergeAction': (input: unknown) => {
+        const parsed = projectRef
+          .extend({ itemId: z.string().min(1), action: z.enum(MERGE_ACTIONS) })
+          .parse(input);
+        return loops.mergeAction(parsed.projectId, parsed.itemId, parsed.action);
+      },
+      'loop.removeWorktrees': (input: unknown) =>
+        loops.removeWorktrees(projectRef.parse(input).projectId),
       'loop.steer': async (input: unknown) => {
         const parsed = projectRef
           .extend({
             text: z.string().trim().min(1).max(4000),
             mode: z.enum(STEER_MODES).default('continue'),
             attachments: z.array(attachmentFileSchema).max(20).default([]),
+            slot: slotSchema,
           })
           .parse(input);
         const paths = await projects.attachmentPaths(parsed.projectId, parsed.attachments);
-        return loops.steer(parsed.projectId, parsed.text + attachmentsText(paths), parsed.mode);
+        return loops.steer(
+          parsed.projectId,
+          parsed.text + attachmentsText(paths),
+          parsed.mode,
+          parsed.slot ?? null,
+        );
       },
       'attachments.save': async (input: unknown) => {
         const parsed = projectRef

@@ -22,13 +22,14 @@ import type { ReactNode } from 'react';
 import { attachmentRef } from '@shared/loop';
 import type {
   BacklogItemRecord,
+  ItemHolder,
   SubtaskRecord,
   TaskDraft,
   TaskOrigin,
   TaskPlace,
   TaskStatus,
 } from '@shared/tasks';
-import { itemSearchTexts, matchesQuery } from '@shared/tasks';
+import { itemSearchTexts, matchesQuery, SOLO_TAG } from '@shared/tasks';
 
 import {
   AttachBar,
@@ -43,7 +44,7 @@ import { LoadMore, useRevealed } from '../components/infinite-list';
 import { Pagination } from '../components/pagination';
 import { SplitView, usePane } from '../components/resizable';
 import type { PaneOptions } from '../components/resizable';
-import { Banner, Button, IconButton, Input, Textarea } from '../components/ui';
+import { Banner, Button, IconButton, Input, Select, Switch, Textarea } from '../components/ui';
 import { errorText } from '../lib/api';
 import { intlTag, t } from '../lib/i18n';
 import {
@@ -51,6 +52,7 @@ import {
   useAction,
   useBacklog,
   useBacklogHistory,
+  useBacklogHolders,
   useBacklogItem,
   useProject,
 } from '../lib/queries';
@@ -149,19 +151,30 @@ function OpenedTask({
   onClose: () => void;
 }) {
   const item = useBacklogItem(projectId, itemId);
-  const backlog = useBacklog(projectId);
   const project = useProject(projectId);
+  const working = useWorking(projectId);
   if (!item.data) return null;
   const tags = (project.data?.config?.tagRules ?? []).map(rule => rule.tag);
   return (
     <TaskDialog
       projectId={projectId}
       item={item.data}
-      current={backlog.data?.[0]?.id === itemId}
+      current={working.has(itemId)}
       tags={tags}
       onClose={onClose}
     />
   );
+}
+
+// Задачи в работе: при параллельной работе — задачи слотов, иначе первая готовая (её предшественницы сделаны)
+function useWorking(projectId: string): Set<string> {
+  const project = useProject(projectId);
+  const backlog = useBacklog(projectId);
+  const holders = useBacklogHolders(projectId);
+  const slots = project.data?.status.slots ?? [];
+  if (slots.length > 0) return new Set(slots.flatMap(slot => (slot.itemId ? [slot.itemId] : [])));
+  const first = (backlog.data ?? []).find(item => !holders.data?.[item.id]);
+  return new Set(first ? [first.id] : []);
 }
 
 function OpenTasks({
@@ -185,6 +198,8 @@ function OpenTasks({
   const shown = query ? items.filter(item => matchesQuery(query, itemSearchTexts(item))) : items;
   const revealed = useRevealed(shown, projectId);
   const tags = (project.data?.config?.tagRules ?? []).map(rule => rule.tag);
+  const holders = useBacklogHolders(projectId);
+  const working = useWorking(projectId);
   const error = add.error ?? move.error;
   return (
     <div className="flex flex-col gap-3">
@@ -236,6 +251,8 @@ function OpenTasks({
               item={item}
               index={index}
               last={index === items.length - 1}
+              current={working.has(item.id)}
+              holders={holders.data?.[item.id] ?? []}
               busy={move.isPending || query.length > 0}
               onOpen={() => onOpen(item.id)}
               onMove={target => move.mutate({ itemId: item.id, index: target })}
@@ -256,6 +273,8 @@ function ItemRow({
   item,
   index,
   last,
+  current,
+  holders,
   busy,
   onOpen,
   onMove,
@@ -264,6 +283,8 @@ function ItemRow({
   item: BacklogItemRecord;
   index: number;
   last: boolean;
+  current: boolean;
+  holders: ItemHolder[];
   busy: boolean;
   onOpen: () => void;
   onMove: (index: number) => void;
@@ -292,8 +313,8 @@ function ItemRow({
         if (dragged) onDrop(dragged);
       }}
       onClick={onOpen}
-      className={`group relative cursor-pointer overflow-hidden rounded-lg border bg-raised shadow-card transition-[border-color,box-shadow,transform] hover:-translate-y-px hover:border-line-strong hover:shadow-pop ${index === 0 ? 'border-ink/50 ring-1 ring-ink/20' : 'border-line'} ${dropTarget ? 'border-t-2 border-t-ink' : ''}`}>
-      {index === 0 ? <span className="absolute inset-y-0 left-0 w-1 bg-ink" aria-hidden /> : null}
+      className={`group relative cursor-pointer overflow-hidden rounded-lg border bg-raised shadow-card transition-[border-color,box-shadow,transform] hover:-translate-y-px hover:border-line-strong hover:shadow-pop ${current ? 'border-ink/50 ring-1 ring-ink/20' : 'border-line'} ${dropTarget ? 'border-t-2 border-t-ink' : ''}`}>
+      {current ? <span className="absolute inset-y-0 left-0 w-1 bg-ink" aria-hidden /> : null}
       <div className="flex items-start gap-3 py-3 pr-3 pl-4">
         <span className="flex w-5 shrink-0 flex-col items-center pt-0.5">
           <span className="font-mono text-[12px] text-text-3 tabular group-hover:hidden">
@@ -316,7 +337,7 @@ function ItemRow({
             <span className="mt-0.5 block truncate text-[12.5px] text-text-3">{preview}</span>
           ) : null}
           <span className="mt-2 block">
-            <ItemBadges item={item} current={index === 0} />
+            <ItemBadges item={item} current={current} holders={holders} />
           </span>
           {item.subtasks.length > 0 ? (
             <span className="mt-2 block h-1 overflow-hidden rounded-full bg-sunken" aria-hidden>
@@ -350,11 +371,33 @@ function ItemRow({
   );
 }
 
-function ItemBadges({ item, current }: { item: BacklogItemRecord; current: boolean }) {
+function ItemBadges({
+  item,
+  current,
+  holders = [],
+}: {
+  item: BacklogItemRecord;
+  current: boolean;
+  holders?: ItemHolder[];
+}) {
   const done = item.subtasks.filter(subtask => subtask.status === 'done').length;
+  const first = holders[0];
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       {current ? <Badge tone="ink">{t('backlog:inWork')}</Badge> : null}
+      {first ? (
+        <Badge tone="warn">
+          {holders.length > 1
+            ? t('backlog:order.waitsMany', { title: first.title, count: holders.length - 1 })
+            : t('backlog:order.waits', { title: first.title })}
+        </Badge>
+      ) : item.after.length > 0 && item.status === 'open' ? (
+        <Badge tone="plain">{t('backlog:order.ready')}</Badge>
+      ) : null}
+      {item.merge === 'pending' ? (
+        <Badge tone="plain">{t('backlog:order.mergePending')}</Badge>
+      ) : null}
+      {item.merge === 'failed' ? <Badge tone="warn">{t('backlog:order.mergeFailed')}</Badge> : null}
       {item.subtasks.length > 0 ? (
         <Badge tone="plain">
           {t('backlog:subtasksProgress', { done, total: item.subtasks.length })}
@@ -404,6 +447,7 @@ function TaskDialog({
   const resetSpec = useAction('backlog.resetSpec', invalidate);
   const reopen = useAction('backlog.reopen', invalidate);
   const restart = useAction('backlog.restart', invalidate);
+  const holders = useBacklogHolders(projectId);
   const confirm = useConfirm();
   // Сделанная или заблокированная задача открывается для просмотра: правки — после «Вернуть в работу»
   const finished = item.status !== 'open';
@@ -437,7 +481,7 @@ function TaskDialog({
           className="fixed top-1/2 left-1/2 z-40 flex h-[calc(100vh-48px)] w-[min(1600px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-line bg-raised shadow-pop focus:outline-none">
           <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
             <div className="min-w-0">
-              <ItemBadges item={item} current={current} />
+              <ItemBadges item={item} current={current} holders={holders.data?.[item.id] ?? []} />
               <Dialog.Title className="mt-2 text-[18px] leading-snug font-semibold">
                 {item.title}
               </Dialog.Title>
@@ -489,6 +533,7 @@ function TaskDialog({
                     />
                   )}
                 </Section>
+                <OrderSection projectId={projectId} item={item} readOnly={finished} />
                 <FactsSection item={item} current={current} />
               </div>
               {error ? <p className="text-[12.5px] mt-3 text-fail">{errorText(error)}</p> : null}
@@ -600,6 +645,131 @@ function TaskDialog({
       </ConfirmDialog>
       {confirm.dialog}
     </Dialog.Root>
+  );
+}
+
+// Порядок задачи: после каких задач её брать («аудит → решения по нему»). Задача ждёт, пока каждая из них не будет
+// сделана (а при параллельной работе — слита); итог предшественницы агент получает в промпте
+function OrderSection({
+  projectId,
+  item,
+  readOnly,
+}: {
+  projectId: string;
+  item: BacklogItemRecord;
+  readOnly: boolean;
+}) {
+  const id = useId();
+  const backlog = useBacklog(projectId);
+  const setAfter = useAction('backlog.setAfter', () => [keys.backlog(projectId)]);
+  const update = useAction('backlog.update', () => [keys.backlog(projectId)]);
+  const solo = item.tags.includes(SOLO_TAG);
+  const options = (backlog.data ?? []).filter(
+    entry => entry.id !== item.id && !item.after.includes(entry.id),
+  );
+  const change = (after: string[]): void => setAfter.mutate({ itemId: item.id, after });
+  return (
+    <Section
+      title={t('backlog:order.title')}
+      summary={
+        item.after.length > 0 ? t('backlog:order.summary', { count: item.after.length }) : undefined
+      }
+      defaultOpen={item.after.length > 0 || solo}>
+      <div className="flex flex-col gap-3">
+        <p className="text-[12.5px] leading-relaxed text-text-3">{t('backlog:order.about')}</p>
+        {item.after.length > 0 ? (
+          <ul className="flex flex-col gap-1.5">
+            {item.after.map(after => (
+              <AfterRow
+                key={after}
+                projectId={projectId}
+                itemId={after}
+                readOnly={readOnly}
+                onRemove={() => change(item.after.filter(entry => entry !== after))}
+              />
+            ))}
+          </ul>
+        ) : null}
+        {!readOnly && options.length > 0 ? (
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={`${id}-after`} className="text-[12.5px] text-text-2">
+              {t('backlog:order.add')}
+            </label>
+            <Select
+              id={`${id}-after`}
+              value=""
+              disabled={setAfter.isPending}
+              onChange={event => {
+                if (event.target.value) change([...item.after, event.target.value]);
+              }}>
+              <option value="">{t('backlog:order.choose')}</option>
+              {options.map(option => (
+                <option key={option.id} value={option.id}>
+                  {option.title}
+                </option>
+              ))}
+            </Select>
+          </div>
+        ) : null}
+        {setAfter.error ? (
+          <p className="text-[12.5px] text-fail">{errorText(setAfter.error)}</p>
+        ) : null}
+        {!readOnly ? (
+          <Switch
+            id={`${id}-solo`}
+            checked={solo}
+            onChange={value =>
+              update.mutate({
+                itemId: item.id,
+                tags: value ? [...item.tags, SOLO_TAG] : item.tags.filter(tag => tag !== SOLO_TAG),
+              })
+            }
+            label={t('backlog:order.solo')}
+            description={t('backlog:order.soloAbout')}
+          />
+        ) : null}
+        {update.error ? <p className="text-[12.5px] text-fail">{errorText(update.error)}</p> : null}
+      </div>
+    </Section>
+  );
+}
+
+// Предшественница в порядке задачи: название, состояние и кнопка убрать
+function AfterRow({
+  projectId,
+  itemId,
+  readOnly,
+  onRemove,
+}: {
+  projectId: string;
+  itemId: string;
+  readOnly: boolean;
+  onRemove: () => void;
+}) {
+  const entry = useBacklogItem(projectId, itemId);
+  const item = entry.data;
+  const state = !item
+    ? entry.isSuccess
+      ? 'deleted'
+      : null
+    : item.status === 'done'
+      ? item.merge === 'pending' || item.merge === 'failed'
+        ? 'merging'
+        : 'done'
+      : item.status;
+  return (
+    <li className="flex items-center gap-2 rounded-md border border-line bg-sunken px-2.5 py-1.5">
+      <span className="min-w-0 flex-1 truncate text-[13px]">{item?.title ?? '…'}</span>
+      {state ? (
+        <span
+          className={`shrink-0 text-[12px] ${state === 'done' || state === 'deleted' ? 'text-ok' : state === 'blocked' ? 'text-fail' : 'text-text-3'}`}>
+          {t(`backlog:order.state.${state}`)}
+        </span>
+      ) : null}
+      {!readOnly ? (
+        <IconButton icon={X} label={t('backlog:order.remove')} onClick={onRemove} />
+      ) : null}
+    </li>
   );
 }
 

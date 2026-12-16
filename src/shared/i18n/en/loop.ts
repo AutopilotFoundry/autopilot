@@ -33,6 +33,7 @@ export const loop = {
     docs: 'Docs check against code',
     commitsIn: 'Commits in {{repos}}',
     unknown: 'Task not recorded',
+    merge: 'Merge into the main branch',
   },
   origin: {
     human: 'from you',
@@ -49,6 +50,7 @@ export const loop = {
     review: 'review',
     plan: 'planning',
     docs: 'docs',
+    merge: 'merge',
   },
   role: {
     subtask: 'subtask · {{origin}}',
@@ -59,6 +61,7 @@ export const loop = {
     codeReview: 'code review',
     plan: 'planning',
     docs: 'docs',
+    merge: 'merge into the main branch',
   },
   severity: {
     critical: 'Critical only',

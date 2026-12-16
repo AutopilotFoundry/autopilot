@@ -199,6 +199,14 @@ export class ChatService {
         );
         return;
       }
+      case 'edit':
+        await this.deps.backlog.edit(
+          project.id,
+          proposal.edits,
+          null,
+          this.deps.clock.now().toISOString(),
+        );
+        return;
       case 'config': {
         const next = this.deps.proposals.applyConfig(project.config, proposal.patch);
         await this.deps.projects.updateConfig(project.id, next);
@@ -250,7 +258,10 @@ export class ChatService {
         failures.push(reply.failure);
         continue;
       }
-      const extracted = this.deps.proposals.extract(reply.answer);
+      const extracted = this.deps.proposals.extract(
+        reply.answer,
+        reply.answer.includes('```autopilot-edit') ? await this.deps.backlog.open(project.id) : [],
+      );
       const fresh = await this.deps.store.read(project);
       await this.deps.store.write(project, {
         ...fresh,
@@ -299,7 +310,7 @@ export class ChatService {
 
   private async context(project: Project): Promise<Parameters<ChatPromptPolicy['prompt']>[0]> {
     const [backlog, blocked, done, failures, iterations] = await Promise.all([
-      this.deps.backlog.outline(project.id, CONTEXT_TASKS),
+      this.deps.backlog.outline(project.id, CONTEXT_TASKS, true),
       this.deps.backlog.finished(project.id, 'blocked', CONTEXT_TASKS, 0),
       this.deps.backlog.finished(project.id, 'done', CONTEXT_TASKS, 0),
       this.deps.files.read(project, 'failures'),

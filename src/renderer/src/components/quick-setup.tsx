@@ -21,6 +21,12 @@ export function applySetup(config: ProjectConfig, setup: AssistSetup): ProjectCo
     idea: setup.idea,
     goals: setup.goals,
     focus: setup.focus,
+    // Слоты остаются как были: параллельную работу включает человек, агент только готовит её настройки
+    parallel: {
+      ...withMode.parallel,
+      setup: setup.parallel.setup || withMode.parallel.setup,
+      ports: setup.parallel.ports.length > 0 ? setup.parallel.ports : withMode.parallel.ports,
+    },
     repos: withMode.repos.map(repo => {
       const found = setup.checks.find(entry => entry.repo === repo.name);
       if (!found || found.checks.length === 0) return repo;

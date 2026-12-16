@@ -16,6 +16,8 @@ import type {
   LoopFileKey,
   LoopLogLine,
   LoopStatus,
+  MergeAction,
+  MergeEntryView,
   NoteScope,
   SteerMode,
   StopMode,
@@ -25,6 +27,7 @@ import type { ProjectReport, ReportRange } from './report';
 import type {
   AgentTaskRequest,
   BacklogItemRecord,
+  ItemHolder,
   TaskDraft,
   TaskPlace,
   TaskStatus,
@@ -229,10 +232,25 @@ export interface ApiContract {
     input: { projectId: string; allowDirty: boolean; scope: ReviewScopeKind };
     output: LoopStatus;
   };
-  'loop.abortIteration': { input: { projectId: string }; output: LoopStatus };
+  // slot — слот параллельной работы; без него — единственный идущий
+  'loop.abortIteration': { input: { projectId: string; slot?: number }; output: LoopStatus };
+  // Очередь слияния параллельной работы и решение человека по ветке в ней
+  'loop.merges': { input: { projectId: string }; output: MergeEntryView[] };
+  'loop.mergeAction': {
+    input: { projectId: string; itemId: string; action: MergeAction };
+    output: LoopStatus;
+  };
+  // Удалить копии репозиториев параллельной работы; ответ — сколько удалено
+  'loop.removeWorktrees': { input: { projectId: string }; output: number };
   // Поправить агента на ходу: сессия останавливается и продолжается с указанием человека
   'loop.steer': {
-    input: { projectId: string; text: string; mode: SteerMode; attachments?: string[] };
+    input: {
+      projectId: string;
+      text: string;
+      mode: SteerMode;
+      attachments?: string[];
+      slot?: number;
+    };
     output: LoopStatus;
   };
   // Вложение человека в .autopilot/attachments: данные base64, ответ — имя файла и ссылка от корня проекта
@@ -271,6 +289,10 @@ export interface ApiContract {
   };
   'backlog.remove': { input: { itemId: string }; output: null };
   'backlog.move': { input: { itemId: string; index: number }; output: null };
+  // Порядок задачи: после каких задач её брать
+  'backlog.setAfter': { input: { itemId: string; after: string[] }; output: null };
+  // Что держит ждущие задачи: названия незаконченных предшественниц по id задачи
+  'backlog.holders': { input: { projectId: string }; output: Record<string, ItemHolder[]> };
   'backlog.reopen': { input: { itemId: string }; output: null };
   'backlog.block': { input: { itemId: string; reason: string }; output: null };
   // Человек отмечает задачу сделанной: открытые подзадачи закрываются вместе с ней

@@ -47,6 +47,8 @@ export function iterationRole(record: { kind: IterationKind; work: IterationWork
       return t('loop:role.plan');
     case 'docs':
       return t('loop:role.docs');
+    case 'merge':
+      return t('loop:role.merge');
   }
 }
 
@@ -58,6 +60,7 @@ export const KIND_EMOJI: Record<IterationKind, string> = {
   review: '🔍',
   plan: '🧭',
   docs: '📚',
+  merge: '🔀',
 };
 
 // Вид итерации одним словом, когда известен только вид (статус цикла), без задачи и подзадачи

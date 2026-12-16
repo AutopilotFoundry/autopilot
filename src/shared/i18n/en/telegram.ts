@@ -40,6 +40,10 @@ export const telegram = {
     resumeAt: '⏱ resumes at <b>{{time}}</b>',
     last: 'last: {{outcome}}',
     updated: 'updated {{time}}',
+    slots: '🧩 <b>Slots</b>',
+    slotIdle: '{{slot}} · 💤 free',
+    slotBusy: '{{slot}} · {{icon}} #{{number}} {{task}}',
+    merges: '🔀 <b>Merge queue</b> · {{count}}',
   },
   buttons: {
     run: '▶️ Run',
@@ -83,6 +87,10 @@ export const telegram = {
     eventsAll: 'All',
     eventsFailures: 'Rollbacks',
     eventsOff: 'None',
+    skipSlot: '⏭ Slot {{slot}}',
+    merge: '🔀 Merge «{{title}}»',
+    mergeRetry: '🔁 Retry «{{title}}»',
+    mergeDrop: '🗑 Remove',
   },
   halt: '<b>{{project}}</b> · stop now?\n\nThe agent session will be cut off. The changes of the current iteration can stay in the working folders or be reverted.',
   reportRange: '📊 <b>{{project}}</b> · report for which period?',
@@ -216,6 +224,11 @@ Start with the <b>📋 Projects</b> button below. Any text in the chat is a note
     keep: 'The stop is cancelled, the loop continues',
     wake: 'The wait is skipped',
     skip: 'The iteration is being interrupted, its changes will be reverted',
+    merge: {
+      merge: '«{{title}}» will be merged',
+      retry: '«{{title}}» is back in the merge queue',
+      drop: '«{{title}}» removed from the merge queue',
+    },
   },
   journal: '📜 <b>{{project}}</b> · journal',
   journalEmpty: '<i>The journal is empty</i>',
@@ -238,6 +251,7 @@ Start with the <b>📋 Projects</b> button below. Any text in the chat is a note
     safe: '<i>A revert loses nothing: the attempt’s commits go to a separate branch, changes go to git stash.</i>',
     working:
       '<i>A revert is possible only while the agent works on the task, not while it fixes a check.</i>',
+    slot: 'Slot {{slot}}:',
   },
   notes: {
     failed: 'Could not read the notes: {{error}}',
@@ -308,4 +322,8 @@ Start with the <b>📋 Projects</b> button below. Any text in the chat is a note
     stopped: '⏹ <b>{{project}}</b> · loop stopped',
     project: 'Project',
   },
+  mergeDrop:
+    'Remove «{{title}}» from the merge queue?\n\nThe task becomes blocked, its work stays in branch <code>{{branch}}</code>: nothing is deleted.',
+  skipSlot:
+    'The iteration of slot {{slot}} is interrupted, its changes are rolled back, and the slot takes the next work.',
 };

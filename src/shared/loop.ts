@@ -4,7 +4,7 @@ import type { UpdateState } from './api';
 import type { ChatState } from './chat';
 import type { Locale } from './i18n';
 import { t } from './i18n/instance';
-import { TASK_ORIGINS } from './tasks';
+import { MERGE_STATES, TASK_ORIGINS, TASK_STATUSES } from './tasks';
 
 // Состояние цикла одного проекта, как его видит интерфейс
 export const LOOP_PHASES = [
@@ -40,7 +40,61 @@ export interface LoopStatus {
   message: string | null;
   // Что агент выполняет сейчас: последний начатый и ещё не завершённый вызов инструмента
   activeTool: ActiveTool | null;
+  // Параллельная работа: слоты со своей задачей. При одном слоте список пуст. Очередь слияния — отдельным запросом
+  // (loop.merges): она живёт и между запусками
+  slots: SlotStatus[];
 }
+
+// Слот параллельной работы: копия репозиториев со своей итерацией, веткой и портами
+export interface SlotStatus {
+  slot: number;
+  phase: LoopPhase;
+  iteration: number | null;
+  task: string | null;
+  kind: IterationKind | null;
+  itemId: string | null;
+  branch: string | null;
+  resumeAt: string | null;
+  activeTool: ActiveTool | null;
+  ports: SlotPortLease[];
+}
+
+export interface SlotPortLease {
+  name: string;
+  env: string;
+  port: number;
+}
+
+// Шаг слияния ветки в основную: очередь → перебазирование → разрешение конфликта агентом → проверки → ожидание
+// кнопки человека (ручное слияние) → перемотка ветки. failed — не слилась, ждёт решения человека
+export const MERGE_STEPS = [
+  'queued',
+  'rebasing',
+  'resolving',
+  'verifying',
+  'awaiting',
+  'merging',
+  'failed',
+] as const;
+export type MergeStep = (typeof MERGE_STEPS)[number];
+
+export interface MergeEntryView {
+  id: string;
+  // Задача бэклога; null — работа без задачи (сверка документации, планирование с коммитами)
+  itemId: string | null;
+  title: string;
+  branch: string;
+  target: string;
+  step: MergeStep;
+  reason: string | null;
+  // Коммитов в ветке относительно основной, по всем репозиториям
+  commits: number;
+  queuedAt: string;
+}
+
+// Решение человека по ветке в очереди: слить (ручное слияние или повтор после сбоя) или убрать из очереди
+export const MERGE_ACTIONS = ['merge', 'retry', 'drop'] as const;
+export type MergeAction = (typeof MERGE_ACTIONS)[number];
 
 export interface ActiveTool {
   tool: string;
@@ -104,7 +158,8 @@ export type FinishedOutcome = Exclude<IterationOutcome, 'running'>;
 
 // spec — требования продакт-менеджера к возможности до работы; acceptance — его решение по сданной возможности;
 // docs — сверка документации проекта с кодом, своя итерация раз в несколько задач
-export type IterationKind = 'task' | 'plan' | 'review' | 'spec' | 'acceptance' | 'docs';
+// merge — сессия агента, разрешающая конфликт или красную проверку при слиянии ветки в основную
+export type IterationKind = 'task' | 'plan' | 'review' | 'spec' | 'acceptance' | 'docs' | 'merge';
 
 // Над чем шла итерация: задача бэклога и подзадача (null — итерация над задачей целиком: требования, приёмка,
 // техревью). Снимок на старте: история показывает задачу такой, какой она была, даже если её потом переименовали
@@ -112,6 +167,21 @@ export const iterationWorkSchema = z.object({
   itemId: z.string(),
   itemTitle: z.string(),
   subtask: z.object({ id: z.string(), title: z.string(), origin: z.enum(TASK_ORIGINS) }).nullable(),
+  // Слот параллельной работы, где шла итерация; null — обычный цикл или очередь слияния
+  slot: z.number().int().nullable().default(null),
+  // Метки задачи на старте (solo, эксклюзивные, профили)
+  tags: z.array(z.string()).default([]),
+  // Задачи, после которых эта шла, с их состоянием на старте
+  after: z
+    .array(
+      z.object({
+        id: z.string(),
+        title: z.string(),
+        status: z.enum(TASK_STATUSES),
+        merge: z.enum(MERGE_STATES).nullable(),
+      }),
+    )
+    .default([]),
 });
 export type IterationWork = z.infer<typeof iterationWorkSchema>;
 
@@ -226,6 +296,8 @@ export type LoopEvent =
   | { type: 'files'; projectId: string; keys: LoopFileKey[] }
   // Человек сохранил конфигурацию проекта
   | { type: 'config'; projectId: string }
+  // Очередь слияния параллельной работы изменилась: ветка встала, прошла шаг, слилась или не слилась
+  | { type: 'merges'; projectId: string }
   // Агент упёрся в лимит подписки: next — запасной, который продолжает работу, null — очередь исчерпана
   | { type: 'limit'; projectId: string; agent: string; limit: string; next: string | null }
   // Обсуждение проекта изменилось: новое сообщение, ход ответа агента, применённое предложение

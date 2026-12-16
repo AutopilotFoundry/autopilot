@@ -10,6 +10,19 @@ export type TaskStatus = (typeof TASK_STATUSES)[number];
 export const TASK_ORIGINS = ['human', 'agent', 'pm', 'review', 'acceptance', 'import'] as const;
 export type TaskOrigin = (typeof TASK_ORIGINS)[number];
 
+export const MERGE_STATES = ['pending', 'failed', 'merged'] as const;
+export type MergeState = (typeof MERGE_STATES)[number];
+
+// Предшественница задачи в порядке «после задачи X»: что о ней видно бэклогу и агенту
+export interface ItemHolder {
+  id: string;
+  title: string;
+  status: TaskStatus;
+  merge: MergeState | null;
+  // Что сделано или почему заблокирована: следующей задаче цепочки это контекст («аудит → решения»)
+  note: string | null;
+}
+
 export interface Requirement {
   id: string;
   text: string;
@@ -51,6 +64,12 @@ export interface BacklogItemRecord {
   reviewReturns: number;
   pmReturns: number;
   lastReturned: string[];
+  // Задачи, после которых берётся эта: пока любая из них не сделана (и, при параллельной работе, не слита в основную
+  // ветку), задача ждёт. Цепочка «аудит → решения по нему» без подзадач
+  after: string[];
+  // Слияние ветки сделанной задачи в основную ветку при параллельной работе: pending — ждёт очереди, failed — не
+  // слилась (причина в note), merged — слита; null — слияние не нужно (один слот)
+  merge: MergeState | null;
   // Коммиты, с которых началась задача, до которых её уже смотрел техревьюер и продакт-менеджер, по репозиториям
   bases: Record<string, string>;
   reviewed: Record<string, string>;
@@ -74,7 +93,61 @@ export const taskDraftSchema = z.object({
     )
     .max(10)
     .default([]),
+  // Задачи, после которых берётся эта: id или точное название открытой задачи; prev — предыдущая из того же списка
+  after: z.array(z.string().trim().min(1).max(500)).max(10).optional(),
 });
+// Ссылка на предыдущую задачу того же списка: цепочка «аудит → решения» одним вызовом
+export const AFTER_PREVIOUS = 'prev';
+// Метка задачи, которая при параллельной работе идёт одна, без соседей в других слотах: всегда, сверх
+// эксклюзивных меток настроек
+export const SOLO_TAG = 'solo';
+
+// Короткий номер задачи для агентов и людей: начало её id, по нему задача находится среди открытых
+export const SHORT_TASK_ID = 8;
+export function shortTaskId(id: string): string {
+  return id.slice(0, SHORT_TASK_ID);
+}
+
+// Задача по ссылке агента или человека: полный id, короткий номер (#a1b2c3d4, от 4 знаков, однозначный) или точное
+// название без учёта регистра
+export function findTaskByRef<T extends { id: string; title: string }>(
+  ref: string,
+  items: T[],
+): T | undefined {
+  const text = ref.trim();
+  const prefix = text.replace(/^#/, '').toLowerCase();
+  const byPrefix =
+    prefix.length >= 4 ? items.filter(item => item.id.toLowerCase().startsWith(prefix)) : [];
+  return (
+    items.find(item => item.id === text) ??
+    (byPrefix.length === 1 ? byPrefix[0] : undefined) ??
+    items.find(item => item.title.trim().toLowerCase() === text.toLowerCase())
+  );
+}
+
+// Правка стоящей открытой задачи. id и ссылки after — короткий номер (#a1b2c3d4), полный id или точное название
+// открытой задачи. after заменяет порядок целиком ([] — без порядка); solo — идти одной при параллельной работе
+// (метка solo); position — место в бэклоге с 1; remove — удалить задачу
+export const taskEditSchema = z.object({
+  id: z.string().trim().min(1).max(500),
+  title: z.string().trim().min(1).max(500).optional(),
+  body: z.string().max(8000).optional(),
+  tags: z
+    .array(
+      z
+        .string()
+        .trim()
+        .regex(/^[\w-]+$/)
+        .max(40),
+    )
+    .max(10)
+    .optional(),
+  after: z.array(z.string().trim().min(1).max(500)).max(10).optional(),
+  solo: z.boolean().optional(),
+  position: z.number().int().min(1).optional(),
+  remove: z.boolean().optional(),
+});
+export type TaskEdit = z.infer<typeof taskEditSchema>;
 export type TaskDraft = z.infer<typeof taskDraftSchema>;
 
 export const TASK_PLACES = ['top', 'bottom'] as const;
@@ -87,6 +160,7 @@ export const AGENT_TASK_COMMANDS = [
   'split',
   'block',
   'add',
+  'edit',
   'list',
   'search',
 ] as const;
@@ -95,7 +169,7 @@ export type AgentTaskCommand = (typeof AGENT_TASK_COMMANDS)[number];
 export const agentTaskRequestSchema = z.object({
   token: z.string().min(16).max(200),
   command: z.enum(AGENT_TASK_COMMANDS),
-  // Текст команды (заметка, причина, запрос поиска) или JSON подзадач и задач для split и add
+  // Текст команды (заметка, причина, запрос поиска) или JSON подзадач, задач и правок для split, add и edit
   text: z.string().max(60_000).default(''),
 });
 export type AgentTaskRequest = z.infer<typeof agentTaskRequestSchema>;

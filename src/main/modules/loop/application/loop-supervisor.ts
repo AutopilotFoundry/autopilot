@@ -1,5 +1,5 @@
 import type { RepoTreeState } from '@shared/api';
-import type { LoopStatus, SteerMode, StopMode } from '@shared/loop';
+import type { LoopStatus, MergeAction, MergeEntryView, SteerMode, StopMode } from '@shared/loop';
 import type { ReviewScopeKind } from '@shared/project-config';
 
 import type { GitClient } from '../../../platform/git/git.client';
@@ -69,12 +69,32 @@ export class LoopSupervisor {
     return engine.start({ allowDirty, once: 'review', reviewScope: scope, resume: null });
   }
 
-  public abortIteration(projectId: string): LoopStatus {
-    return this.engine(projectId).abortIteration();
+  public abortIteration(projectId: string, slot: number | null = null): LoopStatus {
+    return this.engine(projectId).abortIteration(slot);
   }
 
-  public steer(projectId: string, text: string, mode: SteerMode): LoopStatus {
-    return this.engine(projectId).steer(text, mode);
+  public steer(
+    projectId: string,
+    text: string,
+    mode: SteerMode,
+    slot: number | null = null,
+  ): LoopStatus {
+    return this.engine(projectId).steer(text, mode, slot);
+  }
+
+  public merges(projectId: string): Promise<MergeEntryView[]> {
+    return this.engine(projectId).merges();
+  }
+
+  public mergeAction(projectId: string, itemId: string, action: MergeAction): Promise<LoopStatus> {
+    return this.engine(projectId).mergeAction(itemId, action);
+  }
+
+  // Удалить копии репозиториев параллельной работы: место на диске; ветки и коммиты остаются
+  public async removeWorktrees(projectId: string): Promise<number> {
+    if (this.isActive(projectId))
+      throw new DomainError('loop-active', t('errors:loopActiveWorkdirs'));
+    return this.deps.engine.parallel.pool.removeAll(await this.deps.projects.get(projectId));
   }
 
   public stop(projectId: string, mode: StopMode): LoopStatus {
