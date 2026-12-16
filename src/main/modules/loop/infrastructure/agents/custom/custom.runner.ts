@@ -18,6 +18,7 @@ import { LineBuffer, runCliSession } from '../cli-session';
 export class CustomRunner implements AgentRunnerPort {
   public readonly label: string;
   public readonly nativeSubagents = false;
+  public readonly browser = false;
 
   public constructor(
     private readonly processes: ProcessRunner,

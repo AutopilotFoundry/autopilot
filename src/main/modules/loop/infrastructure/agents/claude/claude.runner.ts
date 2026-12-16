@@ -37,6 +37,7 @@ const NO_ATTRIBUTION = JSON.stringify({
 export class ClaudeRunner implements AgentRunnerPort {
   public readonly label = 'Claude Code';
   public readonly nativeSubagents = true;
+  public readonly browser = true;
 
   public constructor(
     private readonly processes: ProcessRunner,

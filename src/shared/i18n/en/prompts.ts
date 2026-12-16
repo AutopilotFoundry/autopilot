@@ -279,8 +279,8 @@ describe in analysis.md what needs to change and why, and continue with the rest
 
 ## Browser
 
-This session's browser is the human's Chrome through the mcp__claude-in-chrome__* tools. While the session runs it is
-given to you alone: other agents wait in the queue. Check pages, sign-in and window sizes only in it, in your own tab;
+This session's browser is the browser tools the loop gave you (the human's Chrome or Playwright MCP). While the
+session runs it is given to you alone: other agents wait in the queue. Check pages, sign-in and window sizes only in it, in your own tab;
 open your copy's client in it at its address. Do not launch your own Chromium, Chrome or Playwright (headless too, with
 --remote-debugging-port, via npm i playwright) and do not kill processes you did not start.
 If the browser tools are missing or fail, do not look for a workaround: write in analysis.md what could not be checked.

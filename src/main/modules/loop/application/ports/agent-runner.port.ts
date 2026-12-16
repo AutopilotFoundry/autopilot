@@ -6,7 +6,7 @@ export interface AgentSessionRequest {
   prompt: string;
   model: string;
   effort: string;
-  // Браузер и MCP серверы только задачам, которым они нужны (Claude); другие агенты метку игнорируют
+  // Браузер задачам, которым он нужен: Claude — Chrome человека, Codex — Playwright MCP
   chrome: boolean;
   // Подпись агента соавтором в коммитах (Claude добавляет её сам, если не запретить)
   coAuthor: boolean;
@@ -77,6 +77,8 @@ export interface AgentRunnerPort {
   readonly label: string;
   // Умеет ли CLI своих субагентов (Claude Code — флагом --agents)
   readonly nativeSubagents: boolean;
+  // Агент получает браузер на задачу с браузером; свой агент (custom) — нет
+  readonly browser: boolean;
   run(request: AgentSessionRequest): Promise<AgentSessionResult>;
   probe(model: string, cwd: string): Promise<string>;
   // Короткий ответ на вопрос без инструментов и без доступа к файлам: пересказ отчёта
