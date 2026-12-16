@@ -19,7 +19,6 @@ import { BacklogScreen } from './screens/backlog';
 import { ChatScreen } from './screens/chat';
 import { FilesScreen } from './screens/files';
 import { HomeScreen } from './screens/home';
-import { ImportLegacyScreen } from './screens/import-legacy';
 import { MiniScreen } from './screens/mini';
 import { NewProjectScreen } from './screens/new-project';
 import { OverviewScreen } from './screens/overview';
@@ -48,11 +47,6 @@ const newRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/new',
   component: NewProjectScreen,
-});
-const importRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/import',
-  component: ImportLegacyScreen,
 });
 const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -122,7 +116,6 @@ const routeTree = rootRoute.addChildren([
   appRoute.addChildren([
     homeRoute,
     newRoute,
-    importRoute,
     settingsRoute,
     projectRoute.addChildren([
       overviewRoute,

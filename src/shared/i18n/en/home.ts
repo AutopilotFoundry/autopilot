@@ -11,9 +11,6 @@ export const home = {
     'The agent takes the first task from the backlog, does it in all project repositories, the loop checks the build and lint, commits or rolls back, and moves on to the next one. Here you see what it did and can step in.',
   newProject: 'New project',
   newProjectAbout: 'Choose a folder, describe the idea, set up repositories, checks and models.',
-  import: 'Import an old loop',
-  importAbout:
-    'A folder with loop.bash: settings, prompts, backlog and iteration history move over as a copy.',
   onboarding: {
     agentFound: 'Agent found: {{version}}',
     installAgent: 'Install Claude Code, Codex or OpenCode',

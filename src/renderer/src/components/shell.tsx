@@ -1,13 +1,5 @@
 import { Link, Outlet } from '@tanstack/react-router';
-import {
-  FolderInput,
-  LayoutList,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Plus,
-  Search,
-  Settings2,
-} from 'lucide-react';
+import { LayoutList, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { ReactNode } from 'react';
@@ -130,12 +122,6 @@ export function Shell() {
           </nav>
           <UpdateNotice />
           <div className="flex flex-col gap-0.5 border-t border-line p-2">
-            <Link
-              to="/import"
-              className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] text-text-2 transition-colors hover:bg-surface hover:text-text data-[status=active]:bg-raised data-[status=active]:text-text">
-              <FolderInput className="size-4" aria-hidden />
-              {t('ui:shell.import')}
-            </Link>
             <Link
               to="/settings"
               className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] text-text-2 transition-colors hover:bg-surface hover:text-text data-[status=active]:bg-raised data-[status=active]:text-text">

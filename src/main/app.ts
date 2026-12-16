@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { createBacklogModule } from './modules/backlog';
 import { createChatModule } from './modules/chat';
 import { createIterationModule } from './modules/iteration';
-import { createLegacyImportModule } from './modules/legacy-import';
 import { createLoopModule, readAgentLog } from './modules/loop';
 import type { LoopModule } from './modules/loop';
 import { createProjectModule } from './modules/project';
@@ -124,7 +123,6 @@ export async function createApp(openWindow: (projectId: string | null) => void) 
     bus,
   });
   report.compactor.start();
-  const legacy = createLegacyImportModule(projects, iterations, backlog);
   const chat = createChatModule({ projects, iterations, backlog, loop, bus, clock });
   const updates = new UpdateChecker({
     processes,
@@ -147,7 +145,6 @@ export async function createApp(openWindow: (projectId: string | null) => void) 
     iterations,
     backlog,
     loop,
-    legacy,
     report,
     chat,
     updates,

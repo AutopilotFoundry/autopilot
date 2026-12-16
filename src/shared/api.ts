@@ -80,17 +80,6 @@ export interface CreateProjectInput {
   backlog: string;
 }
 
-export interface LegacyImportPreview {
-  sourceDir: string;
-  rootDir: string;
-  config: ProjectConfig;
-  files: Partial<Record<LoopFileKey, string>>;
-  // Задачи старого бэклога, которые перейдут в базу
-  tasks: { open: number; done: number; blocked: number };
-  iterations: number;
-  warnings: string[];
-}
-
 export interface StatsSummary {
   iterations: number;
   committed: number;
@@ -211,14 +200,6 @@ export interface ApiContract {
   };
   // purge: вместе с проектом в корзину уходит его папка .autopilot
   'projects.remove': { input: { projectId: string; purge: boolean }; output: null };
-  'projects.previewLegacy': {
-    input: { sourceDir: string; rootDir: string };
-    output: LegacyImportPreview;
-  };
-  'projects.importLegacy': {
-    input: { sourceDir: string; rootDir: string };
-    output: ProjectSummary;
-  };
   'projects.defaultPrompts': {
     input: null;
     output: { prompt: string; fixPrompt: string; backlog: string };

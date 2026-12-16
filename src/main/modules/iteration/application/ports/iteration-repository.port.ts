@@ -5,8 +5,6 @@ import type { FileMarks, Iteration } from '../../domain/iteration.entity';
 
 export interface IterationRepositoryPort {
   save(iteration: Iteration): Promise<void>;
-  // Пачка одной транзакцией: перенос истории ложится целиком или никак
-  saveMany(records: IterationRecord[]): Promise<void>;
   findById(iterationId: string): Promise<IterationRecord | null>;
   // Ревью меняет только своё поле: отметки и процесс итерации не трогаются
   setReview(iterationId: string, review: IterationReview): Promise<IterationRecord>;

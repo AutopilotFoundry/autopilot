@@ -210,15 +210,6 @@ export const journal = {
     emptyWith: 'empty answer — {{error}}',
     noMessages: 'No messages',
   },
-  legacy: {
-    noOutcome:
-      'No outcome in the old loop journal: the iteration was running during the import or the script was stopped',
-    commits: 'old loop commits',
-    checksDerived:
-      'Repository checks are derived from their structure (tsconfig, eslint, scripts): review them in the settings',
-    noPrompt: 'prompt.md not found: the prompt has to be written again',
-    project: 'Project',
-  },
   files: {
     badAttachment: 'Invalid attachment name: {{name}}',
     fixRound: 'Fix {{index}}',

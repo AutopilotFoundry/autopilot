@@ -29,7 +29,6 @@ import { agentTaskRequestSchema, TASK_PLACES, TASK_STATUSES, taskDraftSchema } f
 import type { BacklogFilesMigration, BacklogService } from '../../modules/backlog';
 import type { AssistService, ChatService } from '../../modules/chat';
 import type { IterationRepositoryPort } from '../../modules/iteration';
-import type { LegacyImportModule } from '../../modules/legacy-import';
 import type { AgentTaskGateway, LoopSupervisor } from '../../modules/loop';
 import type { ReviewService } from '../../modules/loop';
 import type { LoopFilesPort, ProjectService } from '../../modules/project';
@@ -65,7 +64,6 @@ export interface ApiRouterDeps {
   files: LoopFilesPort;
   iterations: IterationRepositoryPort;
   loops: LoopSupervisor;
-  legacy: LegacyImportModule;
   backlog: BacklogService;
   backlogMigration: BacklogFilesMigration;
   taskGateway: AgentTaskGateway;
@@ -97,7 +95,6 @@ const assistBase = z.object({
   wish: z.string().max(4000).default(''),
   choice: assistChoiceSchema,
 });
-const legacyPaths = z.object({ sourceDir: z.string().min(1), rootDir: z.string().min(1) });
 
 // Вызовы окна и CLI. Каждый вход проверяется схемой: окно — недоверенная сторона, как и любой клиент.
 // Ошибка правил уходит человеку текстом, неожиданная — пишется в лог и уходит общим текстом
@@ -156,7 +153,7 @@ export class ApiRouter {
   }
 
   private projectHandlers() {
-    const { projects, summaries, legacy, backlog, backlogMigration } = this.deps;
+    const { projects, summaries, backlog, backlogMigration } = this.deps;
     return {
       'projects.list': async () => summaries.list(),
       'projects.get': async (input: unknown) =>
@@ -195,16 +192,6 @@ export class ApiRouter {
         const parsed = projectRef.extend({ purge: z.boolean().default(false) }).parse(input);
         await projects.remove(parsed.projectId, parsed.purge);
         return null;
-      },
-      'projects.previewLegacy': async (input: unknown) => {
-        const parsed = legacyPaths.parse(input);
-        return legacy.service.preview(parsed.sourceDir, parsed.rootDir);
-      },
-      'projects.importLegacy': async (input: unknown) => {
-        const parsed = legacyPaths.parse(input);
-        return summaries.details(
-          (await legacy.service.import(parsed.sourceDir, parsed.rootDir)).id,
-        );
       },
     };
   }

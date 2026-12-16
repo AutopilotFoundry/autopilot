@@ -92,7 +92,6 @@ async function bootstrap(): Promise<void> {
     files: autopilot.projects.files,
     iterations: autopilot.iterations.repository,
     loops: autopilot.loop.supervisor,
-    legacy: autopilot.legacy,
     backlog: autopilot.backlog.service,
     backlogMigration: autopilot.backlog.migration,
     taskGateway: autopilot.loop.taskGateway,

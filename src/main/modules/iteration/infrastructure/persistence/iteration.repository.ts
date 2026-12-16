@@ -33,12 +33,6 @@ export class IterationRepository implements IterationRepositoryPort {
     );
   }
 
-  public async saveMany(records: IterationRecord[]): Promise<void> {
-    await this.dataSource.transaction(async manager => {
-      await manager.save(records.map(record => IterationMapper.toPersistence(record, null)));
-    });
-  }
-
   public async findById(iterationId: string): Promise<IterationRecord | null> {
     const row = await this.repository.findOneBy({ id: iterationId });
     return row ? IterationMapper.toRecord(row) : null;
