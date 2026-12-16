@@ -247,7 +247,7 @@ export class TelegramBot {
     return true;
   }
 
-  // «/run@AutopilotBot royalis» → run и аргументы; не команда — null
+  // «/run@AutopilotBot my-app» → run и аргументы; не команда — null
   private parseCommand(text: string): { name: string; args: string } | null {
     const match = /^\/([a-z_]+)(?:@(\S+))?(?:\s+([\s\S]*))?$/i.exec(text.trim());
     if (!match?.[1]) return null;

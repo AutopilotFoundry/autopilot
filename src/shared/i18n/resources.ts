@@ -12,7 +12,6 @@ import { home as enHome } from './en/home';
 import { iteration as enIteration } from './en/iteration';
 import { journal as enJournal } from './en/journal';
 import { layout as enLayout } from './en/layout';
-import { legacy as enLegacy } from './en/legacy';
 import { loop as enLoop } from './en/loop';
 import { progress as enProgress } from './en/progress';
 import { prompts as enPrompts } from './en/prompts';
@@ -38,7 +37,6 @@ import { home as ruHome } from './ru/home';
 import { iteration as ruIteration } from './ru/iteration';
 import { journal as ruJournal } from './ru/journal';
 import { layout as ruLayout } from './ru/layout';
-import { legacy as ruLegacy } from './ru/legacy';
 import { loop as ruLoop } from './ru/loop';
 import { progress as ruProgress } from './ru/progress';
 import { prompts as ruPrompts } from './ru/prompts';
@@ -70,7 +68,6 @@ const en = {
   iteration: enIteration,
   journal: enJournal,
   layout: enLayout,
-  legacy: enLegacy,
   loop: enLoop,
   progress: enProgress,
   prompts: enPrompts,
@@ -101,7 +98,6 @@ export const RESOURCES = {
     iteration: ruIteration,
     journal: ruJournal,
     layout: ruLayout,
-    legacy: ruLegacy,
     loop: ruLoop,
     progress: ruProgress,
     prompts: ruPrompts,
@@ -133,7 +129,6 @@ export const NAMESPACES = [
   'iteration',
   'journal',
   'layout',
-  'legacy',
   'loop',
   'progress',
   'prompts',

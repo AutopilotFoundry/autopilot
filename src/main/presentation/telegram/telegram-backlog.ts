@@ -200,7 +200,7 @@ export class TelegramBacklog {
     return this.list(project, back, done[op]);
   }
 
-  // Новая задача: первая строка — заголовок (теги в начале: [shard] …), остальное — подробности
+  // Новая задача: первая строка — заголовок (теги в начале: [api] …), остальное — подробности
   public async add(project: ProjectSummary, text: string): Promise<OutgoingMessage> {
     const [head = '', ...rest] = text.trim().split('\n');
     const draft = parseBacklog(`- [ ] ${head.trim()}`)[0];

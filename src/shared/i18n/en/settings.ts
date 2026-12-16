@@ -24,7 +24,7 @@ export const settings = {
   resetHints: 'Show the checklist and hints again',
   cli: 'Command line',
   cliAbout:
-    'While the app is running, you can control the loop from the terminal: <k1>autopilot status</k1> <k2>autopilot start royalis</k2> <k3>autopilot stop royalis</k3>. A project is named by its name or folder path.',
+    'While the app is running, you can control the loop from the terminal: <k1>autopilot status</k1> <k2>autopilot start my-app</k2> <k3>autopilot stop my-app</k3>. A project is named by its name or folder path.',
   agents: 'Agents',
   checking: 'Checking…',
   found: 'Found: {{version}}',
@@ -182,7 +182,7 @@ export const settings = {
     howText:
       '<b>Just write text</b> — the bot asks what to do with it: steer the agent right now (keeping the current changes or reverting them), a note for the next iteration, a permanent rule, a note for planning or a backlog task.',
     howProject:
-      'You can omit the project in commands if there is only one or it is already open as a card; otherwise — as the first word: <code>/run royalis</code>.',
+      'You can omit the project in commands if there is only one or it is already open as a card; otherwise — as the first word: <code>/run my-app</code>.',
   },
   languageSystemIs: 'As in the system ({{language}})',
 };

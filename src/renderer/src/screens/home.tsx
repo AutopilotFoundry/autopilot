@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { CheckCircle2, Circle, FolderInput, Plus } from 'lucide-react';
+import { CheckCircle2, Circle, Plus } from 'lucide-react';
 import { Trans } from 'react-i18next';
 
 import type { ProjectSummary } from '@shared/api';
@@ -92,13 +92,6 @@ function Welcome() {
           <span className="text-[13px] leading-relaxed text-text-2">
             {t('home:newProjectAbout')}
           </span>
-        </Link>
-        <Link
-          to="/import"
-          className="group flex flex-col gap-2 rounded-lg border border-line bg-raised p-5 shadow-card transition-colors hover:border-ink">
-          <FolderInput className="size-5 text-ink" aria-hidden />
-          <span className="text-[15px] font-semibold">{t('home:import')}</span>
-          <span className="text-[13px] leading-relaxed text-text-2">{t('home:importAbout')}</span>
         </Link>
       </div>
     </div>

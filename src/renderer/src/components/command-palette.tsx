@@ -147,12 +147,6 @@ export function CommandPalette({
         run: () => void navigate({ to: '/new' }),
       },
       {
-        id: 'import',
-        group: t('ui:palette.app'),
-        label: t('ui:palette.import'),
-        run: () => void navigate({ to: '/import' }),
-      },
-      {
         id: 'settings',
         group: t('ui:palette.app'),
         label: t('ui:palette.appSettings'),

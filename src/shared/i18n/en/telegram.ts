@@ -159,7 +159,7 @@ export const telegram = {
 /note text — a note for the next iteration
 /steer text — steer the agent right now
 /log, /report — journal and report
-If there are several projects, the project name goes first: /run royalis</blockquote>`,
+If there are several projects, the project name goes first: /run my-app</blockquote>`,
   welcome: `✅ <b>The chat is connected to Autopilot</b>
 
 Iteration results, stops and limits will arrive here. You can also control the loops from here.
@@ -298,7 +298,7 @@ Start with the <b>📋 Projects</b> button below. Any text in the chat is a note
     addedNotice: '\n\n✔︎ Added to the end of the queue',
     newTitle: '➕ <b>{{project}}</b> · new task',
     newHint: 'Write it in one message. The first line is the title, then details for the agent.',
-    newTags: '<i>Tags can go first: [shard] [client] Title</i>',
+    newTags: '<i>Tags can go first: [api] [web] Title</i>',
     blockedReason: 'blocked by a human from Telegram',
     changed: 'The backlog has changed — here is a fresh list',
     readFailed: '🗺 <b>{{project}}</b>\nCould not read the backlog: {{error}}',
