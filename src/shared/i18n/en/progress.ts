@@ -23,7 +23,7 @@ export const progress = {
   notes: 'Notes for the agent',
   newNote: 'New note',
   notePlaceholder:
-    'A note for the agent: for example, leave the load alone, finish the guild window. A screenshot — ⌘V or drag it in',
+    'A note for the agent: for example, leave the API alone, finish the settings page. A screenshot — ⌘V or drag it in',
   queued: 'queued',
   when: 'When it applies',
   add: 'Add',
