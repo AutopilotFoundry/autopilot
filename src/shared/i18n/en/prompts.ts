@@ -148,7 +148,8 @@ Task: set up the slot environment for parallel work. Several agents work at once
 repositories (git worktree). For an agent to check its own code live, the slot starts its own servers on its own ports:
 databases and queues (containers), backend, client. The loop gives every slot ports: base + 10 × slot number, and puts
 them in the environment variables of the commands. The start command runs in the copy's working repository folder
-(sibling repositories are ../name); placeholders: {slot} — slot number, {port:name} — the slot's port.
+(sibling repositories are ../name). The loop itself puts the slot ports, the slot number AUTOPILOT_SLOT and the docker
+compose project name COMPOSE_PROJECT_NAME (its own per slot) into its environment — no need to pass them in the command.
 The human's wish:
 {{wish}}
 
@@ -165,11 +166,11 @@ Rules:
 - ports — only what listens on a port and is started by the start command; env — a variable the project really reads
   (if the port is hardcoded and there is no variable, say so in notes). Pick base near the default port but not equal
   to it: base + 10 and base + 20 must not clash with ports the human runs.
-- start must return once everything is ready: containers — docker compose -p <name>-slot{slot} up -d --wait,
+- start must return once everything is ready: containers — docker compose up -d --wait (no -p: the slot's project name is already in the environment),
   background servers with the whole group's output redirected: (cd ../api && npm run dev) > .slot-api.log 2>&1 &.
   Wait for servers to be ready (a loop with nc -z localhost $PORT or curl). Join steps with &&.
 - If the database needs data, suggest filling it in start only when it is empty.
-- stop stops what start started (docker compose -p … stop; the loop stops background servers by their ports itself).
+- stop stops what start started (docker compose stop; the loop stops background servers by their ports itself).
 - copyDirs — files and folders not tracked by git without which the copy will not run (.env and the like).
 - A project without servers needs no environment: empty ports, start and stop and an explanation in notes.
 Do not invent: only what the project shows.`,

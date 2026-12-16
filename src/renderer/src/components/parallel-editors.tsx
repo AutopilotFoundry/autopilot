@@ -202,8 +202,9 @@ export function ParallelCopiesEditor({
 const ENV_TEMPLATES = [
   {
     key: 'compose',
-    start: 'docker compose -p app-slot{slot} up -d --wait',
-    stop: 'docker compose -p app-slot{slot} stop',
+    // Имя compose-проекта слота цикл задаёт сам (COMPOSE_PROJECT_NAME): контейнеры слотов не пересекаются
+    start: 'docker compose up -d --wait',
+    stop: 'docker compose stop',
   },
   {
     key: 'devServer',
@@ -277,7 +278,7 @@ export function ParallelAppEditor({
           id={`${id}-env-start`}
           className="font-mono"
           rows={3}
-          placeholder="docker compose -p app-{slot} up -d --wait"
+          placeholder="docker compose up -d --wait"
           value={settings.start}
           maxLength={2000}
           onChange={event => set('start', event.target.value)}
@@ -308,7 +309,7 @@ export function ParallelAppEditor({
             id={`${id}-env-stop`}
             className="font-mono"
             rows={2}
-            placeholder="docker compose -p app-{slot} down"
+            placeholder="docker compose stop"
             value={settings.stop}
             maxLength={2000}
             onChange={event => set('stop', event.target.value)}
