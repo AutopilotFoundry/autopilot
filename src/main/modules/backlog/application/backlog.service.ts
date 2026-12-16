@@ -5,6 +5,7 @@ import { MAX_SLOTS } from '@shared/project-config';
 import { AFTER_PREVIOUS, findTaskByRef, SOLO_TAG } from '@shared/tasks';
 import type {
   BacklogItemRecord,
+  HumanCheckAction,
   SubtaskRecord,
   TaskDraft,
   TaskEdit,
@@ -233,6 +234,57 @@ export class BacklogService {
   ): Promise<void> {
     const item = await this.require(itemId);
     await this.repository.finishItem(itemId, status, note, by, now);
+    this.changed(item.projectId);
+  }
+
+  // Задача сделана циклом. С проверкой человеком она ждёт его решения: держит задачи «после» неё, пока он не примет
+  // или не вернёт её
+  public async complete(
+    itemId: string,
+    note: string | null,
+    needsCheck: boolean,
+    now: string,
+  ): Promise<void> {
+    const item = await this.require(itemId);
+    await this.repository.finishItem(
+      itemId,
+      'done',
+      note,
+      null,
+      now,
+      needsCheck ? 'pending' : null,
+    );
+    this.changed(item.projectId);
+  }
+
+  public awaitingCheck(projectId: string): Promise<BacklogItemRecord[]> {
+    return this.repository.awaitingCheck(projectId);
+  }
+
+  // Решение человека по проверке: принять — задача сделана окончательно; вернуть — замечание становится подзадачей,
+  // задача снова открыта и первая в бэклоге
+  public async resolveCheck(
+    itemId: string,
+    action: HumanCheckAction,
+    comment: string,
+    now: string,
+  ): Promise<void> {
+    const item = await this.require(itemId);
+    if (item.status !== 'done' || item.check !== 'pending')
+      throw new DomainError('check-missing', t('errors:checkMissing'));
+    if (action === 'accept') {
+      await this.repository.updateItem(itemId, { check: 'accepted' });
+    } else {
+      const text = comment.trim();
+      if (!text) throw new DomainError('check-comment', t('errors:checkComment'));
+      const [title = text, ...rest] = text.split('\n');
+      await this.repository.returnItem(
+        item.projectId,
+        itemId,
+        { title: title.slice(0, 300), body: rest.join('\n').trim(), tags: [], origin: 'human' },
+        now,
+      );
+    }
     this.changed(item.projectId);
   }
 

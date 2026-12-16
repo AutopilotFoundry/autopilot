@@ -2,8 +2,8 @@ import type { BacklogItemRecord } from '@shared/tasks';
 
 import type { ItemState } from '../application/ports/backlog-repository.port';
 
-// Порядок задач «после задачи X». Задача готова к работе, когда каждая её предшественница сделана и её ветка не ждёт
-// слияния. Удалённая предшественница порядок не держит; заблокированная держит, пока человек её не решит
+// Порядок задач «после задачи X». Задача готова к работе, когда каждая её предшественница сделана, её ветка не ждёт
+// слияния и её не ждёт проверка человеком. Удалённая предшественница порядок не держит; заблокированная держит, пока человек её не решит
 export class TaskOrderPolicy {
   public isReady(item: BacklogItemRecord, states: Map<string, ItemState>): boolean {
     return item.after.every(id => {
@@ -36,6 +36,11 @@ export class TaskOrderPolicy {
   }
 
   private isSettled(state: ItemState): boolean {
-    return state.status === 'done' && state.merge !== 'pending' && state.merge !== 'failed';
+    return (
+      state.status === 'done' &&
+      state.merge !== 'pending' &&
+      state.merge !== 'failed' &&
+      state.check !== 'pending'
+    );
   }
 }

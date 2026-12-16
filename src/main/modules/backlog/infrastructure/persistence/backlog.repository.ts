@@ -4,7 +4,13 @@ import { Between, In, MoreThan, Not } from 'typeorm';
 import { z } from 'zod';
 
 import { itemSearchTexts, matchesQuery } from '@shared/tasks';
-import type { BacklogItemRecord, SubtaskRecord, TaskPlace, TaskStatus } from '@shared/tasks';
+import type {
+  BacklogItemRecord,
+  HumanCheckState,
+  SubtaskRecord,
+  TaskPlace,
+  TaskStatus,
+} from '@shared/tasks';
 
 import type {
   BacklogRepositoryPort,
@@ -23,9 +29,10 @@ import { SubtaskOrmEntity } from './subtask-orm.entity';
 
 type Finished = Exclude<TaskStatus, 'open'>;
 
-// Снова открытая задача или подзадача. Слияние ветки есть только у задачи: открытая, она уходит из очереди слияния
+// Снова открытая задача или подзадача. Слияние ветки и проверка человеком есть только у задачи: открытая, она уходит
+// из очереди слияния и с проверки
 const REOPENED = { status: 'open' as const, note: null, finishedAt: null, finishedBy: null };
-const REOPENED_ITEM = { ...REOPENED, mergeState: null };
+const REOPENED_ITEM = { ...REOPENED, mergeState: null, humanCheck: null };
 
 // Прежние значения пачки правок агента: поля правленых задач (колонки как в базе) и места открытых задач
 const editUndoSchema = z.object({
@@ -372,10 +379,19 @@ export class BacklogRepository implements BacklogRepositoryPort {
         : {}),
       ...(patch.after !== undefined ? { after: JSON.stringify(patch.after) } : {}),
       ...(patch.merge !== undefined ? { mergeState: patch.merge } : {}),
+      ...(patch.check !== undefined ? { humanCheck: patch.check } : {}),
       ...(patch.bases !== undefined ? { bases: JSON.stringify(patch.bases) } : {}),
       ...(patch.reviewed !== undefined ? { reviewed: JSON.stringify(patch.reviewed) } : {}),
       ...(patch.accepted !== undefined ? { accepted: JSON.stringify(patch.accepted) } : {}),
     };
+  }
+
+  public async awaitingCheck(projectId: string): Promise<BacklogItemRecord[]> {
+    const rows = await this.items.find({
+      where: { projectId, status: 'done', humanCheck: 'pending' },
+      order: { finishedAt: 'ASC' },
+    });
+    return this.withSubtasks(rows);
   }
 
   public async merging(projectId: string): Promise<BacklogItemRecord[]> {
@@ -389,13 +405,27 @@ export class BacklogRepository implements BacklogRepositoryPort {
   public async states(ids: string[]): Promise<Map<string, ItemState>> {
     if (ids.length === 0) return new Map();
     const rows = await this.items.find({
-      select: { id: true, title: true, status: true, mergeState: true, note: true },
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        mergeState: true,
+        humanCheck: true,
+        note: true,
+      },
       where: { id: In(ids) },
     });
     return new Map(
       rows.map(row => [
         row.id,
-        { id: row.id, title: row.title, status: row.status, merge: row.mergeState, note: row.note },
+        {
+          id: row.id,
+          title: row.title,
+          status: row.status,
+          merge: row.mergeState,
+          check: row.humanCheck,
+          note: row.note,
+        },
       ]),
     );
   }
@@ -406,11 +436,15 @@ export class BacklogRepository implements BacklogRepositoryPort {
     note: string | null,
     by: string | null,
     now: string,
+    check: HumanCheckState | null = null,
   ): Promise<void> {
     await this.dataSource.transaction(async manager => {
       await manager
         .getRepository(BacklogItemOrmEntity)
-        .update({ id: itemId }, { status, note, finishedAt: now, finishedBy: by });
+        .update(
+          { id: itemId },
+          { status, note, finishedAt: now, finishedBy: by, humanCheck: check },
+        );
       await manager
         .getRepository(SubtaskOrmEntity)
         .update({ itemId, status: 'open' }, { status, note, finishedAt: now, finishedBy: by });
@@ -480,29 +514,53 @@ export class BacklogRepository implements BacklogRepositoryPort {
     now: string,
   ): Promise<SubtaskRecord[]> {
     if (entries.length === 0) return [];
-    return this.dataSource.transaction(async manager => {
-      const repository = manager.getRepository(SubtaskOrmEntity);
-      const start = await this.subtaskSlot(manager, itemId, after, entries.length);
-      const rows = entries.map((entry, index) =>
-        repository.create({
-          id: randomUUID(),
-          itemId,
-          title: entry.title,
-          body: entry.body,
-          tags: JSON.stringify(entry.tags),
-          status: 'open',
-          origin: entry.origin,
-          position: start + index,
-          note: null,
-          createdAt: now,
-          finishedAt: null,
-          createdBy,
-          finishedBy: null,
-        }),
-      );
-      await repository.save(rows);
-      return rows.map(row => BacklogMapper.subtask(row));
+    return this.dataSource.transaction(manager =>
+      this.insertSubtasksIn(manager, itemId, entries, after, createdBy, now),
+    );
+  }
+
+  public async returnItem(
+    projectId: string,
+    itemId: string,
+    entry: NewEntry,
+    now: string,
+  ): Promise<void> {
+    await this.dataSource.transaction(async manager => {
+      await manager.getRepository(BacklogItemOrmEntity).update({ id: itemId }, REOPENED_ITEM);
+      await this.insertSubtasksIn(manager, itemId, [entry], null, null, now);
+      await this.reorder(manager, projectId, itemId, 0);
     });
+  }
+
+  private async insertSubtasksIn(
+    manager: EntityManager,
+    itemId: string,
+    entries: NewEntry[],
+    after: string | null,
+    createdBy: string | null,
+    now: string,
+  ): Promise<SubtaskRecord[]> {
+    const repository = manager.getRepository(SubtaskOrmEntity);
+    const start = await this.subtaskSlot(manager, itemId, after, entries.length);
+    const rows = entries.map((entry, index) =>
+      repository.create({
+        id: randomUUID(),
+        itemId,
+        title: entry.title,
+        body: entry.body,
+        tags: JSON.stringify(entry.tags),
+        status: 'open',
+        origin: entry.origin,
+        position: start + index,
+        note: null,
+        createdAt: now,
+        finishedAt: null,
+        createdBy,
+        finishedBy: null,
+      }),
+    );
+    await repository.save(rows);
+    return rows.map(row => BacklogMapper.subtask(row));
   }
 
   public async updateSubtask(subtaskId: string, patch: SubtaskPatch): Promise<void> {
