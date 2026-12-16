@@ -30,6 +30,7 @@ const PHASE_TONE: Record<LoopPhase, Tone> = {
   'waiting-limit': 'warn',
   'waiting-schedule': 'idle',
   'waiting-power': 'idle',
+  'waiting-check': 'warn',
   stopping: 'fail',
 };
 
