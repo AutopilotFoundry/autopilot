@@ -257,6 +257,7 @@ export const journal = {
     waiting_other: 'Ждёт твоей проверки: {{count}} задачи',
   },
   parallel: {
+    portsFreed: 'Порты слота освобождены: остановлено серверов агента — {{count}}',
     slotPaused: 'Слот {{slot}} выключен: доведёт свою задачу и новых не возьмёт',
     slotResumed: 'Слот {{slot}} включён',
     liveWait: 'Ждёт браузер и приложение: их держит {{holder}}',
