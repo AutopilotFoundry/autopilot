@@ -46,6 +46,14 @@ export function ChatScreen() {
   const attachments = useAttachments(projectId);
   const [confirmReset, setConfirmReset] = useState(false);
   const bottom = useRef<HTMLDivElement | null>(null);
+  const input = useRef<HTMLTextAreaElement | null>(null);
+  // Новый разговор начинают, чтобы сразу написать: поле ввода снова в фокусе, как при открытии вкладки. Кадр спустя —
+  // после того как закрытый диалог вернёт фокус своей кнопке
+  const startNew = (): void =>
+    reset.mutate(
+      { projectId },
+      { onSuccess: () => requestAnimationFrame(() => input.current?.focus()) },
+    );
   const state = chat.data;
   const count = state?.messages.length ?? 0;
 
@@ -104,6 +112,7 @@ export function ChatScreen() {
           {send.error ? <p className="text-[12.5px] text-fail">{errorText(send.error)}</p> : null}
           <AttachDropZone attachments={attachments}>
             <Textarea
+              ref={input}
               rows={3}
               // Вкладка обсуждения открывается ради разговора: поле ввода сразу в фокусе
               autoFocus
@@ -170,7 +179,7 @@ export function ChatScreen() {
           label: t('chat:newChat'),
           onClick: () => {
             setConfirmCold(false);
-            reset.mutate({ projectId });
+            startNew();
           },
         }}
         onConfirm={() => {
@@ -191,7 +200,7 @@ export function ChatScreen() {
         busy={reset.isPending}
         onConfirm={() => {
           setConfirmReset(false);
-          reset.mutate({ projectId });
+          startNew();
         }}>
         {t('chat:reset')}
       </ConfirmDialog>
