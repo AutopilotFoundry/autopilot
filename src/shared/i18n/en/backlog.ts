@@ -123,6 +123,11 @@ export const backlog = {
   top: 'To the top',
   bottom: 'To the end',
   order: {
+    howTitle: 'How does order work?',
+    how1: 'Example: “Audit the windows” and “Fix the windows after the audit”. On the second one you set “take after” the first.',
+    how2: 'Until the audit is done (with parallel slots, also merged), the fixes are not taken, while other tasks go on as usual.',
+    how3: 'The audit is done — the fixes are taken, and the agent gets the audit result in its task: what was found and decided.',
+    how4: 'A task after several waits for all of them. Cycles are refused: A after B and B after A will not save.',
     solo: 'Runs alone',
     soloAbout:
       'With parallel slots the task waits until the other slots are free and runs without neighbours. For migrations and wide changes that conflict with everything. This is the [solo] tag.',

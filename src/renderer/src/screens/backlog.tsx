@@ -40,6 +40,7 @@ import {
   useAttachments,
 } from '../components/attachments';
 import { ConfirmDialog, useConfirm } from '../components/confirm';
+import { HowItWorks } from '../components/how-it-works';
 import { LoadMore, useRevealed } from '../components/infinite-list';
 import { Pagination } from '../components/pagination';
 import { SplitView, usePane } from '../components/resizable';
@@ -677,6 +678,16 @@ function OrderSection({
       defaultOpen={item.after.length > 0 || solo}>
       <div className="flex flex-col gap-3">
         <p className="text-[12.5px] leading-relaxed text-text-3">{t('backlog:order.about')}</p>
+        <HowItWorks
+          storageKey="task-order"
+          title={t('backlog:order.howTitle')}
+          steps={[
+            t('backlog:order.how1'),
+            t('backlog:order.how2'),
+            t('backlog:order.how3'),
+            t('backlog:order.how4'),
+          ]}
+        />
         {item.after.length > 0 ? (
           <ul className="flex flex-col gap-1.5">
             {item.after.map(after => (

@@ -22,6 +22,7 @@ import { useAction, useMerges } from '../lib/queries';
 import { phaseMeta, TONE_TEXT } from '../lib/vocabulary';
 
 import { useConfirm } from './confirm';
+import { HowItWorks } from './how-it-works';
 import { KindMark, PhaseDot } from './marks';
 import { AbortDialog, SteerDialog } from './slot-actions';
 import { Button, IconButton, SectionTitle } from './ui';
@@ -189,6 +190,19 @@ function MergeQueue({ projectId, entries }: { projectId: string; entries: MergeE
         }>
         <span id="merges-title">{t('progress:merge.heading', { count: entries.length })}</span>
       </SectionTitle>
+      <HowItWorks
+        storageKey="merge-queue"
+        title={t('progress:merge.howTitle')}
+        steps={[
+          t('progress:merge.how1'),
+          t('progress:merge.how2'),
+          t('progress:merge.how3'),
+          t('progress:merge.how4'),
+          t('progress:merge.how5'),
+          t('progress:merge.how6'),
+        ]}
+        note={t('progress:merge.howNote')}
+      />
       <ol className="flex flex-col divide-y divide-line rounded-lg border border-line bg-raised shadow-card">
         {entries.map((entry, index) => (
           <MergeRow key={entry.id} projectId={projectId} entry={entry} position={index + 1} />
