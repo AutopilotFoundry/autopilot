@@ -1,6 +1,6 @@
 {
   "name": "autopilot",
-  "version": "0.1.46",
+  "version": "0.1.47",
   "description": "Autopilot — a desktop remote for an autonomous development loop: Claude Code, Codex or any CLI agent",
   "private": true,
   "main": "out/main/index.js",
