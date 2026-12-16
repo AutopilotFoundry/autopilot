@@ -168,12 +168,15 @@ export class ParallelLoop {
     return this.message;
   }
 
-  // Стоп запуска: мягкий ждёт конца работы слотов, жёсткий обрывает всё, с откатом — откатывает итерации слотов
+  // Стоп запуска: мягкий ждёт конца работы слотов, жёсткий обрывает всё, с откатом — откатывает итерации слотов.
+  // Итерация, которая при мягком стопе ещё ждёт браузер, не начинается: агент ничего не сделал, её подзадача
+  // остаётся в бэклоге
   public stop(mode: StopMode): void {
     for (const context of this.contexts()) {
       context.skipPause();
       if (mode === 'now') context.abort();
-      if (mode === 'revert') context.abortIteration();
+      if (mode === 'revert' || (mode === 'soft' && context.waitsForLiveApp))
+        context.abortIteration();
     }
     this.waker.wake();
   }
