@@ -373,6 +373,10 @@ export interface ApiContract {
     input: { requestId: string; target: AssistTarget; wish: string; choice: AssistChoice };
     output: AssistSetupAnswer;
   };
+  'assist.environment': {
+    input: { requestId: string; target: AssistTarget; wish: string; choice: AssistChoice };
+    output: AssistEnvironmentAnswer;
+  };
   'assist.cancel': { input: { requestId: string }; output: null };
   // Обсуждение проекта с агентом
   'chat.state': { input: { projectId: string }; output: ChatState };

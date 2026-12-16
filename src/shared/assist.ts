@@ -63,6 +63,23 @@ export const assistSetupSchema = z.object({
 });
 export type AssistSetup = z.infer<typeof assistSetupSchema>;
 
+// Окружение слота для параллельной работы: порты, команды подъёма и остановки, папки из проекта. Человек видит
+// предложение с пояснениями и применяет его сам
+export const assistEnvironmentSchema = z.object({
+  ports: z.array(slotPortSchema).max(10).catch([]).default([]),
+  start: clippedText(2000).default(''),
+  stop: clippedText(2000).default(''),
+  copyDirs: z.array(z.string().trim().min(1).max(200)).max(20).catch([]).default([]),
+  notes: cappedList(z.string().min(1), 8).default([]),
+});
+export type AssistEnvironment = z.infer<typeof assistEnvironmentSchema>;
+
+export interface AssistEnvironmentAnswer {
+  environment: AssistEnvironment;
+  agent: string;
+  costUsd: number | null;
+}
+
 export interface AssistSetupAnswer {
   setup: AssistSetup;
   agent: string;

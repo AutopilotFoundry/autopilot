@@ -8,6 +8,7 @@ import { errorText } from '../lib/api';
 import { t } from '../lib/i18n';
 import { useAction } from '../lib/queries';
 
+import { AiEnvironmentButton } from './ai-assist';
 import { useConfirm } from './confirm';
 import { HowItWorks } from './how-it-works';
 import { Button, ChipsInput, ChoiceCards, Field, IconButton, Input, Switch, Textarea } from './ui';
@@ -197,7 +198,26 @@ export function ParallelCopiesEditor({
 }
 
 // Запуск приложения: браузерные проверки по одному слоту и порты, если серверы всё же идут параллельно
-export function ParallelAppEditor({ config, patch }: EditorProps) {
+// Готовые команды окружения: заготовка, которую человек правит под свой проект
+const ENV_TEMPLATES = [
+  {
+    key: 'compose',
+    start: 'docker compose -p app-slot{slot} up -d --wait',
+    stop: 'docker compose -p app-slot{slot} stop',
+  },
+  {
+    key: 'devServer',
+    start:
+      '(npm run dev -- --port {port:web}) > .slot-dev.log 2>&1 & until nc -z localhost {port:web}; do sleep 1; done',
+    stop: '',
+  },
+] as const;
+
+export function ParallelAppEditor({
+  config,
+  patch,
+  projectId,
+}: EditorProps & { projectId: string }) {
   const id = useId();
   const settings = config.parallel;
   const set = useParallelField(patch);
@@ -228,6 +248,27 @@ export function ParallelAppEditor({ config, patch }: EditorProps) {
         onPorts={ports => set('ports', ports)}
         onStep={step => set('portStep', step)}
       />
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-sunken px-3.5 py-2.5">
+        <p className="min-w-0 flex-1 text-[12.5px] leading-relaxed text-text-2">
+          {t('editors:parallel.envAssistAbout')}
+        </p>
+        <AiEnvironmentButton
+          target={{ projectId }}
+          config={config}
+          onApply={environment =>
+            patch(current => ({
+              ...current,
+              parallel: {
+                ...current.parallel,
+                ports: environment.ports,
+                start: environment.start,
+                stop: environment.stop,
+                copyDirs: [...new Set([...current.parallel.copyDirs, ...environment.copyDirs])],
+              },
+            }))
+          }
+        />
+      </div>
       <Field
         label={t('editors:parallel.envStart')}
         htmlFor={`${id}-env-start`}
@@ -241,6 +282,22 @@ export function ParallelAppEditor({ config, patch }: EditorProps) {
           maxLength={2000}
           onChange={event => set('start', event.target.value)}
         />
+        <div className="flex flex-wrap gap-1.5">
+          {ENV_TEMPLATES.map(template => (
+            <button
+              key={template.key}
+              type="button"
+              className={SUGGESTION_CLASS}
+              onClick={() =>
+                patch(current => ({
+                  ...current,
+                  parallel: { ...current.parallel, start: template.start, stop: template.stop },
+                }))
+              }>
+              {t(`editors:parallel.envTemplate.${template.key}`)}
+            </button>
+          ))}
+        </div>
       </Field>
       {settings.start.trim() ? (
         <Field

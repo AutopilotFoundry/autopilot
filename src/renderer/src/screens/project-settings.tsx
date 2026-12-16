@@ -206,7 +206,9 @@ const VIEWS: Record<string, SectionView> = {
         stop: DEFAULT_PARALLEL.stop,
       },
     }),
-    render: ({ config, patch }) => <ParallelAppEditor config={config} patch={patch} />,
+    render: ({ config, patch, projectId }) => (
+      <ParallelAppEditor config={config} patch={patch} projectId={projectId} />
+    ),
   },
   'parallel-exclusive': {
     reset: config => ({

@@ -1,5 +1,5 @@
-import type { AssistField, AssistSetup } from '@shared/assist';
-import { assistSetupSchema } from '@shared/assist';
+import type { AssistEnvironment, AssistField, AssistSetup } from '@shared/assist';
+import { assistEnvironmentSchema, assistSetupSchema } from '@shared/assist';
 import { focusPrompt, TASK_FOCUS_KINDS } from '@shared/project-config';
 import type { ProjectConfig } from '@shared/project-config';
 
@@ -40,16 +40,24 @@ export class AssistPolicy {
 
   // null — ответ не разобрался
   public parseSetup(text: string): AssistSetup | null {
-    const start = text.indexOf('{');
-    const end = text.lastIndexOf('}');
-    if (start === -1 || end <= start) return null;
-    let json: unknown;
-    try {
-      json = JSON.parse(text.slice(start, end + 1));
-    } catch {
-      return null;
-    }
-    const parsed = assistSetupSchema.safeParse(json);
+    const parsed = assistSetupSchema.safeParse(jsonOf(text));
+    return parsed.success ? parsed.data : null;
+  }
+
+  public environmentPrompt(input: {
+    config: ProjectConfig;
+    repos: { name: string; dir: string }[];
+    wish: string;
+  }): string {
+    return t('prompts:assist.environment', {
+      intro: this.intro(input.config, input.repos),
+      wish: input.wish.trim() || t('prompts:assist.noWish'),
+    });
+  }
+
+  // null — ответ не разобрался
+  public parseEnvironment(text: string): AssistEnvironment | null {
+    const parsed = assistEnvironmentSchema.safeParse(jsonOf(text));
     return parsed.success ? parsed.data : null;
   }
 
@@ -69,5 +77,17 @@ export class AssistPolicy {
         ? t('prompts:assist.introGoals', { goals: config.goals.trim() })
         : '',
     });
+  }
+}
+
+// JSON из ответа агента: от первой фигурной скобки до последней; null — не JSON
+function jsonOf(text: string): unknown {
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start === -1 || end <= start) return null;
+  try {
+    return JSON.parse(text.slice(start, end + 1));
+  } catch {
+    return null;
   }
 }

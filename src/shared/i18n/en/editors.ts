@@ -918,6 +918,9 @@ export const editors = {
     setupEveryTask: 'Prepare before every task',
     setupEveryTaskAbout:
       'For projects where dependencies change often. Slower: the command runs before each task of the slot.',
+    envAssistAbout:
+      'Not sure what to write here? The agent looks at the project (docker-compose, .env, scripts) and suggests ports and commands — you see them before applying.',
+    envTemplate: { compose: 'Template: Docker Compose', devServer: 'Template: npm dev server' },
     envStart: 'Start the slot environment',
     envStartHint:
       'The slot’s own servers on its ports: database and queue containers, API, client — from its copy, so the agent checks its own code, not the shared one. Runs at the start of a run in every slot and must return once everything is ready: containers with -d and --wait, background servers with the whole group’s output to a file: (cd app && npm start) > app.log 2>&1 &. Slot ports are in the environment and in {port:name}, the slot number in {slot}. Empty — servers are shared.',
@@ -927,7 +930,7 @@ export const editors = {
     ports: 'Ports',
     addPort: 'Add a port',
     portsHint:
-      'Needed only if checks, preparation or the agent start a server (a dev server, an API, tests with a server): otherwise two slots take the same port. Checks without a server (tsc, eslint, a build) — leave it empty. Each slot gets its own port: the base port + step × slot number, a busy one is skipped; it is in the environment variable and in {port:name}.',
+      'Needed only if checks, preparation or the agent start a server (a dev server, an API, tests with a server): otherwise two slots take the same port. Checks without a server (tsc, eslint, a build) — leave it empty. Each slot gets its own port: the base port + step × slot number, a busy one is skipped; it is in the environment variable and in {port:name}. Example: name api, variable PORT, base 3000 — slot 1 gets PORT=3010, slot 2 PORT=3020, and the project server must listen on PORT.',
     portName: 'Name',
     portEnv: 'Variable',
     portBase: 'Base port',
