@@ -35,6 +35,7 @@ import { CostAnomalyPolicy } from './domain/polices/cost-anomaly.policy';
 import { DocsUpkeepPolicy } from './domain/polices/docs-upkeep.policy';
 import { DurationAnomalyPolicy } from './domain/polices/duration-anomaly.policy';
 import { GitGuardPolicy } from './domain/polices/git-guard.policy';
+import { HumanCheckPolicy } from './domain/polices/human-check.policy';
 import { IterationOutcomePolicy } from './domain/polices/iteration-outcome.policy';
 import { LimitPolicy } from './domain/polices/limit.policy';
 import { RunBudgetPolicy } from './domain/polices/run-budget.policy';
@@ -99,6 +100,7 @@ export function createLoopModule(deps: LoopModuleDeps) {
     backlog: deps.backlog.service,
     policy: new CodeReviewPolicy(),
   });
+  const checks = new HumanCheckPolicy();
   const acceptance = new AcceptanceService({
     iterations: deps.iterations.repository,
     files: deps.projects.files,
@@ -110,6 +112,9 @@ export function createLoopModule(deps: LoopModuleDeps) {
     branches,
     taskView,
     git: deps.git,
+    checks,
+    notifier: deps.notifier,
+    openProject: deps.openProject,
   });
   const profiles = new AgentProfilePolicy();
   const prompts = new PromptRenderer();
@@ -164,6 +169,7 @@ export function createLoopModule(deps: LoopModuleDeps) {
       schedule: new SchedulePolicy(),
       onRunFinished: deps.onRunFinished,
       openProject: deps.openProject,
+      checks,
       parallel: {
         pool: new WorktreePool(deps.git, deps.processes, deps.worktreesDir),
         scheduling: new SlotSchedulingPolicy(),

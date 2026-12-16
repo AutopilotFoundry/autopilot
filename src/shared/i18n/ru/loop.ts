@@ -22,6 +22,7 @@ export const loop = {
     'waiting-limit': 'Ждёт лимит',
     'waiting-schedule': 'Ждёт рабочего окна',
     'waiting-power': 'Ждёт зарядки',
+    'waiting-check': 'Ждёт твоей проверки',
     stopping: 'Останавливается',
   },
   iterationTitle: {

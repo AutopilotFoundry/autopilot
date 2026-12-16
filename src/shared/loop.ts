@@ -19,6 +19,7 @@ export const LOOP_PHASES = [
   'waiting-limit',
   'waiting-schedule',
   'waiting-power',
+  'waiting-check',
   'stopping',
 ] as const;
 export type LoopPhase = (typeof LOOP_PHASES)[number];

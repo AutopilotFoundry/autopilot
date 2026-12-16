@@ -11,6 +11,7 @@ import type { BacklogService } from '../../../backlog';
 import type { Project, ProjectService, SlotProject } from '../../../project';
 import { SlotRun } from '../../domain/loop-run.entity';
 import type { LoopRun } from '../../domain/loop-run.entity';
+import type { HumanCheckPolicy } from '../../domain/polices/human-check.policy';
 import type { RunBudgetPolicy } from '../../domain/polices/run-budget.policy';
 import type { BusySlot, SlotSchedulingPolicy } from '../../domain/polices/slot-scheduling.policy';
 import type { AcceptanceService } from '../acceptance.service';
@@ -36,6 +37,7 @@ export interface ParallelLoopDeps extends RunContextDeps {
   verification: VerificationService;
   budget: RunBudgetPolicy;
   scheduling: SlotSchedulingPolicy;
+  checks: HumanCheckPolicy;
   pool: WorktreePool;
   merges: MergeQueue;
   bus: EventBus;
@@ -99,6 +101,8 @@ export class ParallelLoop {
   private lane: { run: SlotRun; context: RunContext; project: SlotProject } | null = null;
   private readonly waker = new Waker();
   private readonly limits = new AgentLimits();
+  // Ожидание проверки человеком уже записано в журнал
+  private checkWaitLogged = false;
   // Очередь к живому приложению на весь запуск; null — настройка выключена
   private readonly live: LiveAppLock | null;
   private readonly numbers: IterationNumbers;
@@ -397,6 +401,16 @@ export class ParallelLoop {
       if (await this.deps.iterationRunner.docsDue(project))
         return this.take(slot, { kind: 'docs' });
     }
+    // Проверка человеком в режиме остановки: пока есть непроверенные задачи, новых не брать
+    const awaiting = (await this.deps.backlog.awaitingCheck(project.id)).length;
+    if (this.deps.checks.holdsLoop(project.config.workflow.humanCheck, awaiting)) {
+      // Журнал говорит об ожидании один раз, а не каждому свободному слоту
+      if (!this.checkWaitLogged)
+        await this.main.log('info', t('journal:check.waiting', { count: awaiting }));
+      this.checkWaitLogged = true;
+      return null;
+    }
+    this.checkWaitLogged = false;
     const { items: ready } = await this.deps.backlog.ready(project.id);
     const busy: BusySlot[] = others.map(entry => ({
       itemId: entry.item?.id ?? null,
@@ -405,8 +419,8 @@ export class ParallelLoop {
     const picked = this.deps.scheduling.pick(ready, busy, project.config.parallel);
     if (picked) return this.take(slot, { kind: 'item', item: picked });
     if (picked === null) return null;
-    // Готовых задач нет. Пока другие слоты работают или очередь сливает, новые задачи могут появиться
-    if (others.length > 0 || (await this.deps.merges.hasWork(project))) return null;
+    // Готовых задач нет. Пока другие слоты работают, очередь сливает или человек проверяет, работа может появиться
+    if (others.length > 0 || awaiting > 0 || (await this.deps.merges.hasWork(project))) return null;
     const author = taskAuthor(project.config.workflow);
     if (author === 'human') {
       const waiting = await this.deps.backlog.ready(project.id);
@@ -509,8 +523,7 @@ export class ParallelLoop {
           const accepted = await this.deps.acceptance.run(context, work.item);
           this.run.recordIteration(accepted.costUsd, !accepted.decided);
         } else {
-          await this.deps.backlog.finish(work.item.id, 'done', null, null, context.now());
-          await context.log('info', t('journal:engine.taskDone', { title: work.item.title }));
+          await this.deps.acceptance.complete(context, work.item, null);
         }
       } else {
         await this.deps.acceptance.markStart(context, work.item);
