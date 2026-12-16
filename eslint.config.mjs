@@ -25,7 +25,7 @@ export default tseslint.config(
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
       '@typescript-eslint/no-explicit-any': 'error',
-      // Мапперы — классы со статическими методами, как в Royalis
+      // Мапперы — классы со статическими методами
       '@typescript-eslint/no-extraneous-class': ['error', { allowStaticOnly: true }],
     },
   },
