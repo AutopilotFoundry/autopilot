@@ -73,7 +73,8 @@ interface Slot {
   job: Job['kind'] | null;
   // Выключен человеком: доводит свою задачу и новую работу не берёт, пока его не включат
   paused: boolean;
-  // Окружение слота поднято командой из настроек: гасится в конце запуска
+  // Окружение слота поднято командой из настроек: живёт между задачами, гасится в конце запуска
+  // и у выключенного слота, когда он довёл свою задачу
   started: boolean;
 }
 
@@ -258,13 +259,7 @@ export class ParallelLoop {
       paused: false,
       started: false,
     };
-    // Учтён до подъёма: и наполовину поднятое окружение гасится в конце запуска
     this.slots.push(slot);
-    if (project.config.parallel.start.trim()) {
-      slot.started = true;
-      await context.log('info', t('journal:parallel.envStart'));
-      await this.deps.pool.start(project, context.signal);
-    }
   }
 
   private async openLane(
@@ -369,6 +364,9 @@ export class ParallelLoop {
           break;
         }
         if (!(await this.host.workingConditions(slot.context))) break;
+        // Выключенный слот без задачи окружение не держит; включённый поднимает его перед работой
+        if (slot.paused && slot.item === null) await this.stopEnvironment(slot);
+        else await this.startEnvironment(slot);
         const job = await this.claim(slot);
         if (job === 'stop') break;
         if (job === null) {
@@ -500,7 +498,16 @@ export class ParallelLoop {
     }
   }
 
-  // Конец запуска: окружение гасится своей командой, затем порты слота освобождаются от оставшихся серверов
+  // Окружение слота поднимается один раз и живёт, пока слот работает. Учтено до подъёма: и наполовину поднятое
+  // окружение гасится
+  private async startEnvironment(slot: Slot): Promise<void> {
+    if (slot.started || !slot.project.config.parallel.start.trim()) return;
+    slot.started = true;
+    await slot.context.log('info', t('journal:parallel.envStart'));
+    await this.deps.pool.start(slot.project, slot.context.signal);
+  }
+
+  // Конец запуска или выключенный слот: окружение гасится своей командой, затем порты слота освобождаются от оставшихся серверов
   private async stopEnvironment(slot: Slot): Promise<void> {
     if (slot.started) {
       await slot.context.log('info', t('journal:parallel.envStop'));
