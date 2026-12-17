@@ -1,4 +1,5 @@
 import type { UpdateState } from '@shared/api';
+import { AUTOPILOT_REPOSITORY } from '@shared/brand';
 import { compareVersions, isNewerVersion } from '@shared/version';
 
 import type { EventBus } from '../../shared/event-bus';
@@ -6,9 +7,8 @@ import { t } from '../../shared/i18n';
 import type { Notifier } from '../desktop/desktop';
 import type { ProcessRunner } from '../process/process-runner';
 
-// Репозиторий приватный: API GitHub без входа отдаёт 404. Теги видит git с доступами человека
-// (связка ключей, ssh), без запроса пароля — так проверка работает у всех, кому открыт репозиторий
-const REPOSITORY = 'https://github.com/Leroyalle/autopilot';
+// Теги читает git (ls-remote), а не API GitHub: у API без входа лимит запросов, а git видит теги открытого
+// репозитория у всех
 const CHECK_EVERY_MS = 5 * 60_000;
 const FIRST_CHECK_MS = 10_000;
 // published/vX ставит CI после того, как установщики выложены в релиз: о несобранной версии приложение молчит
@@ -57,7 +57,7 @@ export class UpdateChecker {
   public async check(): Promise<UpdateState> {
     const result = await this.deps.processes.run(
       'git',
-      ['ls-remote', '--tags', '--refs', `${REPOSITORY}.git`],
+      ['ls-remote', '--tags', '--refs', `${AUTOPILOT_REPOSITORY}.git`],
       { cwd: this.deps.cwd, env: { GIT_TERMINAL_PROMPT: '0' }, timeoutMs: 30_000 },
     );
     const checkedAt = new Date().toISOString();
@@ -77,7 +77,7 @@ export class UpdateChecker {
       this.state = {
         current: this.deps.currentVersion,
         latest,
-        url: latest ? `${REPOSITORY}/releases/tag/v${latest}` : null,
+        url: latest ? `${AUTOPILOT_REPOSITORY}/releases/tag/v${latest}` : null,
         checkedAt,
         error: null,
       };

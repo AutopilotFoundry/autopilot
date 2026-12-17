@@ -42,7 +42,7 @@ export class ProjectSummaryQuery {
       status: this.loops.status(project.id),
       lastIteration,
       openTasks: ready.length + waiting,
-      nextTask: ready[0]?.title ?? null,
+      nextTask: ready[0] ? { id: ready[0].id, title: ready[0].title } : null,
       configError: project.configError,
     };
   }

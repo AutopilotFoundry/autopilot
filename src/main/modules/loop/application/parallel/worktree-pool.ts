@@ -34,17 +34,24 @@ export class WorktreePool {
     return join(this.root, projectId);
   }
 
+  // Папка копии слота N
+  public slotRoot(projectId: string, lane: number): string {
+    return join(this.projectDir(projectId), `slot-${lane}`);
+  }
+
   // Копия слота на коммите target: существующая чистится (незаконченное перебазирование отменяется, правки уходят
   // в stash) и встаёт на target, новая создаётся. created — копию создали сейчас: её надо подготовить.
-  // lane — номер слота, очередь слияния получает номер за последним возможным слотом
+  // lane — номер слота, очередь слияния получает номер за последним возможным слотом. held — порты окружения,
+  // которое уже поднято на копии: слот остаётся на них, иначе порты подбираются заново
   public async open(
     project: Project,
     lane: number,
     name: string,
     target: string,
+    held: SlotPortLease[] | null = null,
   ): Promise<{ project: SlotProject; created: boolean }> {
     const slotRoot = join(this.projectDir(project.id), name);
-    const leases = await this.leasePorts(project, lane);
+    const leases = held ?? (await this.leasePorts(project, lane));
     const slot = new SlotProject(project, lane, slotRoot, leases);
     let created = false;
     // Вложенные репозитории — после внешнего: копия внешнего уже создала их папку
@@ -80,6 +87,21 @@ export class WorktreePool {
       await mkdir(dirname(to), { recursive: true });
       await cloneDir(this.processes, from, to);
     }
+  }
+
+  // Готовая копия слота как есть, без git: окружение поднимается на том, что в ней лежит. Копии нет хотя бы
+  // у одного репозитория — ошибка: её создаёт запуск цикла
+  public async attach(project: Project, lane: number): Promise<SlotProject> {
+    const slot = new SlotProject(project, lane, this.slotRoot(project.id, lane), []);
+    for (const repo of project.config.repos)
+      if (!(await this.isWorktree(project.sourceDir(repo), slot.repoDir(repo))))
+        throw new DomainError('slot-copy', t('errors:slotCopyMissing', { slot: lane }));
+    return new SlotProject(project, lane, slot.slotRoot, await this.leasePorts(project, lane));
+  }
+
+  // Копия слота есть на диске
+  public hasCopy(projectId: string, lane: number): Promise<boolean> {
+    return exists(this.slotRoot(projectId, lane));
   }
 
   // Подготовка копии командой из настроек; сбой — ошибка с хвостом вывода

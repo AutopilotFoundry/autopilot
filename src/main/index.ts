@@ -8,6 +8,7 @@ import {
   nativeTheme,
   shell,
 } from 'electron';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import 'reflect-metadata';
 
@@ -226,6 +227,8 @@ function createQuit(autopilot: AutopilotApp): () => Promise<void> {
       autopilot.loop.supervisor.stopAll('now');
     }
     confirmed = true;
+    // Серверы и контейнеры слотов не переживают приложение: их команды остановки отрабатывают до выхода
+    await autopilot.loop.supervisor.stopEnvironments();
     app.quit();
   };
   app.on('before-quit', event => {
@@ -244,6 +247,15 @@ function desktopActions(autopilot: AutopilotApp) {
         properties: ['openDirectory', 'createDirectory'],
       });
       return result.canceled ? null : (result.filePaths[0] ?? null);
+    },
+    async saveImage(name: string, png: Buffer): Promise<string | null> {
+      const result = await dialog.showSaveDialog({
+        defaultPath: join(app.getPath('downloads'), name),
+        filters: [{ name: 'PNG', extensions: ['png'] }],
+      });
+      if (result.canceled || !result.filePath) return null;
+      await writeFile(result.filePath, png);
+      return result.filePath;
     },
     openExternal(url: string): Promise<void> {
       return shell.openExternal(url);

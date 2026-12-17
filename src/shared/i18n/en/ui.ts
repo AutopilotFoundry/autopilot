@@ -160,6 +160,7 @@ export const ui = {
     allProjects: 'All projects',
     search: 'Search and commands',
     searchShortcut: 'Search and commands ({{shortcut}})',
+    searchHint: 'Projects, actions, settings',
     projects: 'Projects',
     newProject: 'New project',
     configBroken: 'configuration cannot be read',

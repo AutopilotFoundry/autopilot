@@ -45,6 +45,8 @@ export const journal = {
     stashStopped: 'autopilot: changes of the stopped iteration {{at}}',
   },
   runner: {
+    trailerFailed:
+      'The Autopilot mark was not added to the commits of {{repo}}: the rebase failed, the commits are unchanged',
     start: 'Iteration {{number}}: {{work}} · {{model}}, {{effort}}',
     startBrowser: 'Iteration {{number}}: {{work}} · {{model}}, {{effort}}, browser',
     planning: 'planning',

@@ -47,6 +47,8 @@ export const journal = {
     stashStopped: 'autopilot: правки остановленной итерации {{at}}',
   },
   runner: {
+    trailerFailed:
+      'Отметка Autopilot не дописалась в коммиты {{repo}}: перебазирование не прошло, коммиты как были',
     start: 'Итерация {{number}}: {{work}} · {{model}}, {{effort}}',
     startBrowser: 'Итерация {{number}}: {{work}} · {{model}}, {{effort}}, браузер',
     planning: 'планирование',

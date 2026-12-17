@@ -24,6 +24,7 @@ import { agentTitle } from '../components/config-editors';
 import { ConfirmDialog } from '../components/confirm';
 import { JournalDock } from '../components/journal-dock';
 import { OutcomeMark, PhaseDot } from '../components/marks';
+import { SearchButton } from '../components/shell';
 import { AbortDialog, CheckDialog, isCheck, SteerDialog } from '../components/slot-actions';
 import { Banner, Button, IconButton } from '../components/ui';
 import { ApiError, call, errorText } from '../lib/api';
@@ -74,11 +75,14 @@ export function ProjectLayout() {
               {shortPath(details.rootDir)}
             </button>
           </div>
-          <LoopControls
-            projectId={projectId}
-            status={details.status}
-            disabled={details.config === null}
-          />
+          <div className="flex shrink-0 items-start gap-3">
+            <SearchButton />
+            <LoopControls
+              projectId={projectId}
+              status={details.status}
+              disabled={details.config === null}
+            />
+          </div>
         </div>
         <Instrument details={details} />
         <nav className="no-drag -mb-px flex gap-1" aria-label={t('layout:sections')}>
@@ -117,8 +121,9 @@ function Instrument({ details }: { details: ProjectDetails }) {
   const meta = phaseMeta(status.phase);
   const resumeIn = status.resumeAt ? new Date(status.resumeAt).getTime() - now : null;
   const stopped = status.phase === 'stopped';
+  const next = stopped ? details.nextTask : null;
   const task = stopped
-    ? details.nextTask
+    ? (next?.title ?? null)
     : (status.task ?? (isBusy(status.phase) ? t('layout:planning') : null));
   return (
     <div className="no-drag mt-4 mb-3 flex min-h-[42px] items-center gap-5 border-y border-line py-2 text-[13px]">
@@ -148,7 +153,17 @@ function Instrument({ details }: { details: ProjectDetails }) {
             {!stopped && status.kind ? (
               <span className="text-text-3">{kindLabel(status.kind)} · </span>
             ) : null}
-            {task}
+            {next ? (
+              <Link
+                to="/projects/$projectId/backlog"
+                params={{ projectId: details.id }}
+                search={{ item: next.id }}
+                className="text-text hover:underline">
+                {next.title}
+              </Link>
+            ) : (
+              task
+            )}
           </>
         ) : (
           <span className="text-text-3">

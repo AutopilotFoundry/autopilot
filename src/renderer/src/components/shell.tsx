@@ -1,6 +1,6 @@
 import { Link, Outlet } from '@tanstack/react-router';
 import { LayoutList, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings2 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { ReactNode } from 'react';
 
@@ -23,6 +23,9 @@ const SIDEBAR: PaneOptions = { initial: 244, min: 200, max: 420, collapsible: tr
 // Свёрнутая панель — полоса иконок: кнопки окна macOS и переходы остаются на месте
 // Свёрнутая панель на macOS вмещает кнопки окна (от x 16, ширина около 52) с тем же отступом справа
 const RAIL_WIDTH = window.loop.platform === 'darwin' ? 84 : 56;
+
+// Открыть командную палитру: кнопка поиска в шапке любого экрана
+const PaletteContext = createContext<() => void>(() => undefined);
 
 // Оболочка окна: слева проекты с состоянием их циклов, справа выбранный экран
 export function Shell() {
@@ -77,14 +80,6 @@ export function Shell() {
             {t('ui:shell.allProjects')}
             <kbd className="ml-auto font-mono text-[11px] text-text-3">{MOD_LABEL}0</kbd>
           </Link>
-          <button
-            type="button"
-            onClick={openPalette}
-            className="mx-2 mb-3 flex items-center gap-2.5 rounded-md border border-line bg-surface px-2.5 py-1.5 text-[13px] text-text-3 transition-colors hover:border-line-strong hover:text-text-2">
-            <Search className="size-4" aria-hidden />
-            {t('ui:shell.search')}
-            <kbd className="ml-auto font-mono text-[11px]">{MOD_LABEL}K</kbd>
-          </button>
           <div className="flex items-center justify-between px-4 pb-2">
             <span className="text-[12px] font-medium text-text-3">{t('ui:shell.projects')}</span>
             <Link
@@ -134,7 +129,9 @@ export function Shell() {
       )}
       <ResizeHandle pane={sidebar} label={t('ui:shell.width')} />
       <main className="flex min-w-0 flex-1 flex-col bg-surface">
-        <Outlet />
+        <PaletteContext.Provider value={openPalette}>
+          <Outlet />
+        </PaletteContext.Provider>
       </main>
       <CommandPalette
         open={paletteOpen}
@@ -161,8 +158,28 @@ export function ScreenHeader({
         <h1 className="truncate text-[17px] font-semibold tracking-[-0.01em]">{title}</h1>
         {subtitle ? <p className="truncate text-[12.5px] text-text-3">{subtitle}</p> : null}
       </div>
-      {actions ? <div className="no-drag flex items-center gap-2">{actions}</div> : null}
+      <div className="no-drag flex items-center gap-2">
+        {actions}
+        <SearchButton />
+      </div>
     </header>
+  );
+}
+
+// Поиск по всему приложению в шапке экрана: проекты, экраны, действия цикла и настройки проекта и приложения.
+// Стоит в шапке, а не над списком проектов, чтобы не читаться как фильтр проектов
+export function SearchButton() {
+  const open = useContext(PaletteContext);
+  return (
+    <button
+      type="button"
+      onClick={open}
+      title={t('ui:shell.searchShortcut', { shortcut: `${MOD_LABEL}K` })}
+      className="no-drag flex h-8 w-[220px] items-center gap-2 rounded-md border border-line bg-raised px-2.5 text-[12.5px] text-text-3 transition-colors hover:border-line-strong hover:text-text-2">
+      <Search className="size-4 shrink-0" aria-hidden />
+      <span className="truncate">{t('ui:shell.searchHint')}</span>
+      <kbd className="ml-auto font-mono text-[11px]">{MOD_LABEL}K</kbd>
+    </button>
   );
 }
 

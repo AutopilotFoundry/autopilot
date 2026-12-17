@@ -191,6 +191,10 @@ A project is its name or folder path. `autopilot help` lists everything.
 
 The interface, notifications, the Telegram bot, the CLI and the prompts for agents are available in English and Russian. Choose the language in **Settings → Language**; by default Autopilot follows the system language and falls back to English.
 
+## Contributing
+
+Autopilot is open source. Missing a feature or found a bug? Fork the repository and open a pull request — every one gets reviewed. See [CONTRIBUTING.md](CONTRIBUTING.md); ideas and bugs go to [issues](../../issues).
+
 ## Development
 
 ```bash

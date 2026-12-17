@@ -368,6 +368,33 @@ export class GitClient {
     return { ok: false, conflicts: await this.conflictedFiles(dir) };
   }
 
+  // Дописать трейлер в сообщения коммитов base..HEAD: rebase переигрывает их с теми же деревьями, меняются только
+  // сообщения и sha. Хуки проекта не запускаются (код уже проверен), тот же трейлер не дублируется, незакоммиченное
+  // откладывается и возвращается. false — не вышло: перебазирование отменено, коммиты как были
+  public async addTrailer(dir: string, base: string, trailer: string): Promise<boolean> {
+    const amend = `git commit --amend --no-edit --no-verify --allow-empty --trailer '${trailer.replaceAll("'", '')}'`;
+    const result = await this.runner.run(
+      'git',
+      [
+        '-C',
+        dir,
+        '-c',
+        'core.hooksPath=/dev/null',
+        'rebase',
+        '-q',
+        '--autostash',
+        '--rebase-merges',
+        '--exec',
+        amend,
+        base,
+      ],
+      { cwd: dir, timeoutMs: GIT_TIMEOUT_MS, env: { GIT_EDITOR: 'true' } },
+    );
+    if (result.code === 0) return true;
+    if (await this.rebaseInProgress(dir)) await this.rebaseAbort(dir);
+    return false;
+  }
+
   // Перебазирование не закончено, пока в папке git лежит его состояние (rebase-merge или rebase-apply). REBASE_HEAD
   // для этого не годится: git оставляет его и после конца перебазирования
   public async rebaseInProgress(dir: string): Promise<boolean> {

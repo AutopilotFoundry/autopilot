@@ -7,7 +7,11 @@ import type { ProjectSummary } from '@shared/api';
 
 import { call } from '../lib/api';
 import { t } from '../lib/i18n';
-import { projectSettingsSections, projectSettingsTabs } from '../lib/settings-index';
+import {
+  appSettingsSections,
+  projectSettingsSections,
+  projectSettingsTabs,
+} from '../lib/settings-index';
 
 interface Command {
   id: string;
@@ -153,6 +157,22 @@ export function CommandPalette({
         run: () => void navigate({ to: '/settings' }),
       },
     );
+    // Настройки приложения ищутся из любого места, и без открытого проекта
+    for (const section of appSettingsSections())
+      list.push({
+        id: `setting-app-${section.id}`,
+        group: t('ui:palette.appSettings'),
+        label: section.title,
+        hint: section.about,
+        keywords: section.keywords,
+        run: () =>
+          void navigate({
+            to: '/settings',
+            search: section.advanced
+              ? { mode: 'advanced', section: section.id }
+              : { section: section.id },
+          }),
+      });
     return list;
   }, [current, projects, navigate]);
 

@@ -76,6 +76,9 @@ export function connectLiveEvents(
       case 'merges':
         void client.invalidateQueries({ queryKey: keys.merges(event.projectId) });
         break;
+      case 'environments':
+        void client.invalidateQueries({ queryKey: keys.environments(event.projectId) });
+        break;
       case 'notes':
         void client.invalidateQueries({ queryKey: keys.notes(event.projectId) });
         break;

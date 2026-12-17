@@ -147,6 +147,7 @@ export function OverviewScreen() {
           projectId={projectId}
           status={project.data.status}
           slotCount={project.data.config?.parallel.slots ?? 1}
+          hasEnvironment={Boolean(project.data.config?.parallel.start.trim())}
         />
       ) : null}
 

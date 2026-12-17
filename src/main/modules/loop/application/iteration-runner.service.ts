@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { join, relative } from 'node:path';
 
+import { AUTOPILOT_TRAILER } from '@shared/brand';
 import { ATTACHMENTS_DIR, attachmentsText } from '@shared/loop';
 import type { AgentNote, IterationCommit } from '@shared/loop';
 import { focusPrompt, TASK_FOCUS_KINDS, taskAuthor } from '@shared/project-config';
@@ -395,6 +396,7 @@ export class IterationRunner {
         return;
       }
       case 'committed': {
+        if (project.config.loop.trailer) await this.markCommits(context, result.committedRepos);
         const commits = await this.collectCommits(result.committedRepos);
         // Планка храповиков опускается до нового уровня в репозиториях с коммитами
         const repos = result.committedRepos.map(entry => entry.repo);
@@ -686,6 +688,16 @@ export class IterationRunner {
         return { repo, dir, head: await this.deps.git.head(dir) };
       }),
     );
+  }
+
+  // Отметка Autopilot в принятых коммитах до того, как итерация их запомнит: sha после неё новые. Сбой не мешает
+  // принятию: коммиты остаются без отметки, причина — в журнале
+  private async markCommits(context: RunContext, repos: RepoHead[]): Promise<void> {
+    for (const entry of repos) {
+      const marked = await this.deps.git.addTrailer(entry.dir, entry.head, AUTOPILOT_TRAILER);
+      if (!marked)
+        await context.log('warn', t('journal:runner.trailerFailed', { repo: entry.repo.name }));
+    }
   }
 
   private async collectCommits(repos: RepoHead[]): Promise<IterationCommit[]> {

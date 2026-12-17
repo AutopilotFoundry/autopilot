@@ -22,6 +22,7 @@ import type { RunContextDeps } from '../run-context';
 import type { VerificationService } from '../verification.service';
 
 import type { MergeQueue } from './merge-queue';
+import type { SlotEnvironments } from './slot-environments';
 import type { WorktreePool } from './worktree-pool';
 
 // Как часто свободный слот сам перепроверяет бэклог, если его не разбудило событие
@@ -39,6 +40,7 @@ export interface ParallelLoopDeps extends RunContextDeps {
   scheduling: SlotSchedulingPolicy;
   checks: HumanCheckPolicy;
   pool: WorktreePool;
+  environments: SlotEnvironments;
   merges: MergeQueue;
   bus: EventBus;
 }
@@ -76,9 +78,6 @@ interface Slot {
   job: Job['kind'] | null;
   // Выключен человеком: доводит свою задачу и новую работу не берёт, пока его не включат
   paused: boolean;
-  // Окружение слота поднято командой из настроек: живёт между задачами, гасится в конце запуска
-  // и у выключенного слота, когда он довёл свою задачу
-  started: boolean;
 }
 
 // Будильник свободных слотов и очереди слияния: новая задача, конец работы слота, слитая ветка, стоп
@@ -160,6 +159,7 @@ export class ParallelLoop {
           : t('journal:parallel.start', { slots: count, target: this.target }),
       );
       for (let number = 1; number <= count; number += 1) await this.openSlot(number);
+      this.deps.environments.copiesChanged(project.id);
       this.lane = await this.openLane(count);
       this.run.enter('working');
       this.publish();
@@ -249,6 +249,7 @@ export class ParallelLoop {
       number,
       `slot-${number}`,
       this.target,
+      this.deps.environments.leases(this.main.project.id, number),
     );
     const context = this.slotContext$(
       project,
@@ -265,7 +266,6 @@ export class ParallelLoop {
       item: null,
       job: null,
       paused: false,
-      started: false,
     };
     this.slots.push(slot);
   }
@@ -520,7 +520,7 @@ export class ParallelLoop {
     // Расклад задач поменялся: пустая дозаправка больше не повод не звать продакт-менеджера
     this.refillDry = false;
     // Поднятое окружение живёт весь запуск на портах слота: между задачами его не трогать
-    if (!slot.started) await this.freePorts(slot);
+    if (!this.environmentUp(slot)) await this.freePorts(slot);
     await this.detach(slot);
     if (item?.status === 'done' && item.merge === null) {
       await this.deps.backlog.update(item.id, { merge: 'pending' });
@@ -529,28 +529,37 @@ export class ParallelLoop {
     }
   }
 
-  // Окружение слота поднимается один раз и живёт, пока слот работает. Учтено до подъёма: и наполовину поднятое
-  // окружение гасится
-  private async startEnvironment(slot: Slot): Promise<void> {
-    if (slot.started || !slot.project.config.parallel.start.trim()) return;
-    slot.started = true;
-    await slot.context.log('info', t('journal:parallel.envStart'));
-    await this.deps.pool.start(slot.project, slot.context.signal);
+  private environmentUp(slot: Slot): boolean {
+    return this.deps.environments.isUp(this.main.project.id, slot.number);
   }
 
-  // Конец запуска или выключенный слот: окружение гасится своей командой, затем порты слота освобождаются от оставшихся серверов
+  // Окружение слота поднимается один раз и живёт, пока слот работает; погашенное человеком посреди запуска
+  // поднимается снова перед следующей работой слота. Наполовину поднятое реестр гасит сам
+  private async startEnvironment(slot: Slot): Promise<void> {
+    if (this.environmentUp(slot) || !slot.project.config.parallel.start.trim()) return;
+    await slot.context.log('info', t('journal:parallel.envStart'));
+    await this.deps.environments.start(slot.project, false, slot.context.signal);
+  }
+
+  // Конец запуска или выключенный слот: окружение гасится своей командой, затем порты слота освобождаются от
+  // оставшихся серверов. Окружение, поднятое человеком, живёт дальше вместе с его серверами
   private async stopEnvironment(slot: Slot): Promise<void> {
-    if (slot.started) {
+    if (this.deps.environments.isHeld(this.main.project.id, slot.number)) return;
+    if (this.environmentUp(slot)) {
       await slot.context.log('info', t('journal:parallel.envStop'));
-      const failed = await this.deps.pool.stop(slot.project);
+      const failed = await this.deps.environments.stop(this.main.project.id, slot.number);
       if (failed)
         await slot.context.log(
           'warn',
           t('journal:parallel.envStopFailed', { code: String(failed.code), output: failed.output }),
         );
-      slot.started = false;
     }
     await this.freePorts(slot);
+  }
+
+  // Копия слота запуска: окружение, которое человек поднимает посреди запуска, встаёт на её порты
+  public slotProject(number: number): SlotProject | null {
+    return this.slots.find(slot => slot.number === number)?.project ?? null;
   }
 
   // Серверы, которые агент слота оставил на его портах, гасятся, когда задача слота закончена и в конце запуска:

@@ -654,6 +654,9 @@ export const editors = {
     coAuthor: 'The agent signs as co-author',
     coAuthorAbout:
       'A Co-Authored-By line in the agent’s commits. Off: commits are in your name only',
+    trailer: 'Autopilot mark in commits',
+    trailerAbout:
+      'The loop appends “{{trailer}}” to the message of accepted commits. The author and the changes stay the same; GitHub shows that the autopilot did the work.',
     agentMerge: 'The agent may merge into main and master',
     agentMergeAbout:
       'git merge, switching to main or master, gh pr merge. Off: the command is cut off for any agent',

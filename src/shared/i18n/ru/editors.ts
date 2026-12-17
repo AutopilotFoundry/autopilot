@@ -650,6 +650,9 @@ export const editors = {
     coAuthor: 'Агент подписывается соавтором',
     coAuthorAbout:
       'Строка Co-Authored-By в коммитах агента. Выключено: коммиты только от твоего имени',
+    trailer: 'Отметка Autopilot в коммитах',
+    trailerAbout:
+      'Цикл дописывает в конец сообщения принятых коммитов строку «{{trailer}}». Автор и изменения коммита те же; на GitHub видно, что работу сделал автопилот.',
     agentMerge: 'Агенту можно вливать в main и master',
     agentMergeAbout:
       'git merge, переход на main или master, gh pr merge. Выключено: команда обрывается у любого агента',
