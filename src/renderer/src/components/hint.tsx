@@ -22,9 +22,11 @@ export const HINT_IDS = [
   'setup.tags',
   'setup.prompts',
 ] as const;
-export type HintId = (typeof HINT_IDS)[number];
+// Предложения (поделиться результатом): закрываются по одному, «Скрыть все подсказки» настройки их не трогает
+export const OFFER_IDS = ['offer.share'] as const;
+export type HintId = (typeof HINT_IDS)[number] | (typeof OFFER_IDS)[number];
 
-function useHintDismissal(): {
+export function useHintDismissal(): {
   dismissed: (id: HintId) => boolean;
   dismiss: (ids: readonly HintId[]) => void;
   ready: boolean;

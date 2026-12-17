@@ -1,18 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { Check, Copy, GitBranch, GitCommitHorizontal, Sparkles } from 'lucide-react';
+import { Check, Copy, GitBranch, GitCommitHorizontal, Share2, Sparkles, X } from 'lucide-react';
 import { useState } from 'react';
 
 import { parseBacklog } from '@shared/backlog';
 import type { ProjectReport, ReportRange } from '@shared/report';
 
+import { useHintDismissal } from '../components/hint';
 import { MarkdownText } from '../components/markdown-text';
 import { OutcomeMark } from '../components/marks';
-import { Banner, Button, Readout, Readouts, SectionTitle } from '../components/ui';
+import { ShareDialog } from '../components/share-dialog';
+import { Banner, Button, IconButton, Readout, Readouts, SectionTitle } from '../components/ui';
 import { call, errorText } from '../lib/api';
 import { dateTime, duration, usd } from '../lib/format';
 import { t } from '../lib/i18n';
 import { keys, useProject } from '../lib/queries';
+import { reportNumbers } from '../lib/share-card';
+
+// С какого числа сделанных задач отчёт сам предлагает поделиться результатом
+const SHARE_OFFER_TASKS = 3;
 
 const RANGES: { range: ReportRange }[] = [
   { range: 'since-last' },
@@ -41,6 +47,8 @@ export function ReportScreen() {
     onSuccess: () => client.invalidateQueries({ queryKey: ['report', projectId] }),
   });
   const summaryModel = project.data?.config?.models.summary;
+  const [sharing, setSharing] = useState(false);
+  const shareable = report.data ? reportNumbers(report.data).tasks > 0 : false;
 
   return (
     <div className="mx-auto flex max-w-[1240px] flex-col gap-6 px-8 py-6">
@@ -71,6 +79,13 @@ export function ReportScreen() {
             </Button>
           ) : null}
           <Button
+            icon={Share2}
+            disabled={!shareable}
+            title={shareable ? undefined : t('stats:share.empty')}
+            onClick={() => setSharing(true)}>
+            {t('stats:share.open')}
+          </Button>
+          <Button
             icon={Sparkles}
             busy={summarize.isPending}
             disabled={!report.data || report.data.iterations === 0 || report.data.summary !== null}
@@ -96,7 +111,25 @@ export function ReportScreen() {
       {report.isPending ? (
         <div className="h-40 animate-pulse rounded-lg bg-raised" aria-busy />
       ) : null}
+      {report.data && reportNumbers(report.data).tasks >= SHARE_OFFER_TASKS ? (
+        <ShareOffer
+          key={report.data.to}
+          tasks={reportNumbers(report.data).tasks}
+          workMs={report.data.workMs}
+          onShare={() => setSharing(true)}
+        />
+      ) : null}
       {report.data ? <ReportBody report={report.data} /> : null}
+      {report.data && project.data ? (
+        <ShareDialog
+          open={sharing}
+          onOpenChange={setSharing}
+          projectId={projectId}
+          projectName={project.data.name}
+          range={range}
+          report={report.data}
+        />
+      ) : null}
     </div>
   );
 }
@@ -398,5 +431,46 @@ function MemorySection({ id, title, text }: { id: string; title: string; text: s
         {text}
       </div>
     </section>
+  );
+}
+
+// Предложение поделиться удачным периодом: «Позже» прячет его до следующего открытия отчёта, «Не предлагать» —
+// навсегда (настройки приложения, сбрасывается вместе с подсказками)
+function ShareOffer({
+  tasks,
+  workMs,
+  onShare,
+}: {
+  tasks: number;
+  workMs: number;
+  onShare: () => void;
+}) {
+  const { dismissed, dismiss, ready } = useHintDismissal();
+  const [later, setLater] = useState(false);
+  if (!ready || later || dismissed('offer.share')) return null;
+  return (
+    <aside className="relative flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-ink/25 bg-ink-soft/40 py-3 pr-11 pl-4">
+      <Share2 className="size-4 shrink-0 text-ink" aria-hidden />
+      <p className="min-w-0 flex-1 text-[13px] text-text">
+        {t('stats:share.offer', { count: tasks, time: duration(workMs) })}
+      </p>
+      <div className="flex items-center gap-3 text-[12.5px]">
+        <Button size="sm" variant="primary" icon={Share2} onClick={onShare}>
+          {t('stats:share.open')}
+        </Button>
+        <button
+          type="button"
+          className="text-text-3 hover:text-text-2"
+          onClick={() => dismiss(['offer.share'])}>
+          {t('stats:share.never')}
+        </button>
+      </div>
+      <IconButton
+        icon={X}
+        label={t('stats:share.later')}
+        className="absolute top-1.5 right-1.5"
+        onClick={() => setLater(true)}
+      />
+    </aside>
   );
 }

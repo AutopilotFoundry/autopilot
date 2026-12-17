@@ -1,5 +1,50 @@
 // Отчёт и аналитика проекта
 export const stats = {
+  share: {
+    offer_one:
+      '{{count}} task and {{time}} of agent work — and you never opened the editor. Send the card to your team: let them live like this too',
+    offer_other:
+      '{{count}} tasks and {{time}} of agent work — and you never opened the editor. Send the card to your team: let them live like this too',
+    close: 'Close',
+    later: 'Later',
+    never: 'Do not offer again',
+    open: 'Share',
+    title: 'Share the result',
+    about: 'A card of this report period and a README badge. Both link to Autopilot.',
+    card: 'Card',
+    showCost: 'Show the cost',
+    copy: 'Copy image',
+    copied: 'Copied',
+    save: 'Save PNG',
+    saved: 'Saved',
+    badge: 'README badge',
+    badgeAbout:
+      'Paste it into the README: the numbers are for the whole project, copy it again to refresh them.',
+    copyMarkdown: 'Copy Markdown',
+    badgeValue_one: '{{count}} task shipped · {{rate}}% green',
+    badgeValue_other: '{{count}} tasks shipped · {{rate}}% green',
+    empty: 'Nothing to share for this period yet',
+    post_one:
+      '{{count}} task shipped while I was busy with other things: Autopilot cleared the backlog on its own.',
+    post_other:
+      '{{count}} tasks shipped while I was busy with other things: Autopilot cleared the backlog on its own.',
+    postTitle: 'Post text',
+    postAbout:
+      'A link on an image is not clickable: paste the image with this text, or open a network — the text and the link are already there.',
+    copyPost: 'Copy the text',
+    // Карточка-картинка
+    cta: 'Try Autopilot',
+    language: 'Card language',
+    headline_one: '{{count}} task shipped',
+    headline_other: '{{count}} tasks shipped',
+    brag: 'and not a line from me.',
+    commits_one: 'commit',
+    commits_other: 'commits',
+    green: 'checks green',
+    worked: 'agent time',
+    cost: 'cost',
+    tagline: 'AI agents clear your backlog while you sleep',
+  },
   range: {
     'since-last': 'Since the last report',
     'last-run': 'Last run',

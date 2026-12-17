@@ -22,15 +22,16 @@ export function dateTime(iso: string): string {
   }).format(date);
 }
 
-export function duration(ms: number): string {
+// translate — переводчик другого языка, когда текст уходит не в окно (карточка «Поделиться» на выбранном языке)
+export function duration(ms: number, translate: typeof t = t): string {
   const minutes = Math.max(0, Math.round(ms / 60_000));
-  if (minutes < 1) return t('common:format.underMinute');
-  if (minutes < 60) return t('common:format.minutes', { minutes });
+  if (minutes < 1) return translate('common:format.underMinute');
+  if (minutes < 60) return translate('common:format.minutes', { minutes });
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   return rest === 0
-    ? t('common:format.hours', { hours })
-    : t('common:format.hoursMinutes', { hours, minutes: rest });
+    ? translate('common:format.hours', { hours })
+    : translate('common:format.hoursMinutes', { hours, minutes: rest });
 }
 
 export function between(startIso: string, endIso: string | null, now: number): string {
@@ -38,8 +39,8 @@ export function between(startIso: string, endIso: string | null, now: number): s
 }
 
 // Расход меньше цента не превращается в «0,00 $»
-export function usd(value: number): string {
-  const money = new Intl.NumberFormat(intlTag(), {
+export function usd(value: number, tag: string = intlTag()): string {
+  const money = new Intl.NumberFormat(tag, {
     style: 'currency',
     currency: 'USD',
     maximumFractionDigits: 2,
