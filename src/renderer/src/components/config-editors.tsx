@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, FolderPlus, Plus, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Trans } from 'react-i18next';
 
+import { AUTOPILOT_TRAILER } from '@shared/brand';
 import {
   AGENT_PROVIDERS,
   agentChain,
@@ -1716,6 +1717,13 @@ export function BranchEditor({ config, patch }: { config: ProjectConfig; patch: 
           onChange={value => set('coAuthor', value)}
           label={t('editors:ce.coAuthor')}
           description={t('editors:ce.coAuthorAbout')}
+        />
+        <Switch
+          id={`${id}-trailer`}
+          checked={config.loop.trailer}
+          onChange={value => set('trailer', value)}
+          label={t('editors:ce.trailer')}
+          description={t('editors:ce.trailerAbout', { trailer: AUTOPILOT_TRAILER })}
         />
       </section>
     </div>

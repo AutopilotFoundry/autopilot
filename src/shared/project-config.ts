@@ -497,6 +497,9 @@ const loopSettingsObject = z.object({
   agentMerge: z.boolean().default(false),
   // Агент подписывает свои коммиты соавтором (Co-Authored-By). Выключено: коммиты только от имени человека
   coAuthor: z.boolean().default(false),
+  // Принятые коммиты получают трейлер Shipped-With со ссылкой на Autopilot. Дописывает цикл после принятия итерации,
+  // не агент: подпись есть у каждого коммита, автор и содержимое не меняются
+  trailer: z.boolean().default(true),
   git: gitSettingsSchema,
   // Агент столько минут без событий (висит на команде или ожидании): запись в журнал и уведомление; 0 — не следить
   silenceAlertMin: z
@@ -1005,6 +1008,7 @@ export function defaultLoopSettings(): LoopSettings {
     agentPush: false,
     agentMerge: false,
     coAuthor: false,
+    trailer: true,
     git: defaultGit(),
     silenceAlertMin: 15,
     bannedCommands: [],
