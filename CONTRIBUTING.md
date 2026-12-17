@@ -23,3 +23,7 @@ Open an [issue](../../issues/new). For a bug, include the Autopilot version (Set
 6. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org) (`feat(loop): …`, `fix(settings): …`); commitlint checks them.
 
 In the description, say what changed and why, and how you checked it. Screenshots help for interface changes.
+
+## License of contributions
+
+Autopilot is licensed under the [Functional Source License 1.1](LICENSE.md). By opening a pull request, you agree that your contribution is licensed under the same terms and that Autopilot Foundry may also use it in commercial editions of Autopilot.
