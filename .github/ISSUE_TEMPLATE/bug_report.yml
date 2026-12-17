@@ -1,0 +1,25 @@
+name: Bug report
+description: Something does not work — two fields, a minute of your time
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did and what went wrong. Russian is fine — можно по-русски.
+      placeholder: Started the loop with 3 slots, the second one froze on “setting up the copy”
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version and system
+      description: The version is at the bottom of the sidebar.
+      placeholder: 0.1.72, macOS
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Journal lines or a screenshot (optional)
+      description: The journal opens with ⌘J. Remove anything private.

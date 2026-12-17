@@ -1,0 +1,18 @@
+name: Feature idea
+description: Something Autopilot could do for you — one field is enough
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What you want and what it would help with. Russian is fine — можно по-русски.
+      placeholder: See from my phone which slot is stuck, so I do not have to open the laptop at night
+    validations:
+      required: true
+  - type: checkboxes
+    id: build
+    attributes:
+      label: Want to build it?
+      options:
+        - label: I would like to open a pull request for this
