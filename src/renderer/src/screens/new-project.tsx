@@ -29,6 +29,7 @@ import {
 import { Hint } from '../components/hint';
 import { MarkdownEditor } from '../components/markdown-editor';
 import { applySetup, QuickSetupCard, SetupSummary } from '../components/quick-setup';
+import type { SetupChoice } from '../components/quick-setup';
 import { ScreenHeader } from '../components/shell';
 import { Banner, Button, Input } from '../components/ui';
 import { call, errorText } from '../lib/api';
@@ -93,6 +94,7 @@ export function NewProjectScreen() {
   // Итог быстрой настройки с ИИ: сводка остаётся над шагами, чтобы было видно, на чём поедет цикл
   const [assisted, setAssisted] = useState<{
     setup: AssistSetup;
+    choice: SetupChoice;
     meta: { agent: string; costUsd: number | null };
   } | null>(null);
   const attach = useAction('projects.attach');
@@ -178,7 +180,7 @@ export function NewProjectScreen() {
           </ol>
 
           {assisted && step > 0 ? (
-            <SetupSummary setup={assisted.setup} meta={assisted.meta} />
+            <SetupSummary setup={assisted.setup} choice={assisted.choice} meta={assisted.meta} />
           ) : null}
 
           {step === 0 ? (
@@ -288,7 +290,11 @@ export function NewProjectScreen() {
               {config && inspection?.exists && !inspection.hasLoopConfig ? (
                 assisted ? (
                   <>
-                    <SetupSummary setup={assisted.setup} meta={assisted.meta} />
+                    <SetupSummary
+                      setup={assisted.setup}
+                      choice={assisted.choice}
+                      meta={assisted.meta}
+                    />
                     <div className="flex flex-wrap gap-2">
                       <Button variant="primary" busy={create.isPending} onClick={submit}>
                         {t('wizard:create')}
@@ -306,10 +312,12 @@ export function NewProjectScreen() {
                   <QuickSetupCard
                     rootDir={inspection.path}
                     config={config}
-                    onDone={(setup, meta) => {
-                      setConfig(current => (current ? applySetup(current, setup) : current));
+                    onDone={(setup, choice, meta) => {
+                      setConfig(current =>
+                        current ? applySetup(current, setup, choice) : current,
+                      );
                       if (setup.backlog.trim()) setBacklog(`${setup.backlog.trim()}\n`);
-                      setAssisted({ setup, meta });
+                      setAssisted({ setup, choice, meta });
                     }}
                   />
                 )

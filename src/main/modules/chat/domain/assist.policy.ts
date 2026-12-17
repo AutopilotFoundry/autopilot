@@ -1,7 +1,8 @@
-import type { AssistEnvironment, AssistField, AssistSetup } from '@shared/assist';
+import type { AssistEnvironment, AssistField, AssistMode, AssistSetup } from '@shared/assist';
 import { assistEnvironmentSchema, assistSetupSchema } from '@shared/assist';
 import { focusPrompt, TASK_FOCUS_KINDS } from '@shared/project-config';
 import type { ProjectConfig } from '@shared/project-config';
+import type { WorkStyle } from '@shared/work-style';
 
 import { t } from '../../../shared/i18n';
 
@@ -28,11 +29,16 @@ export class AssistPolicy {
     config: ProjectConfig;
     repos: { name: string; dir: string }[];
     wish: string;
+    mode: AssistMode;
+    style: WorkStyle;
   }): string {
     const focus = TASK_FOCUS_KINDS.map(kind => `${kind} — ${focusPrompt(kind)}`).join('; ');
     return t('prompts:assist.setup', {
       intro: this.intro(input.config, input.repos),
       wish: input.wish.trim() || t('prompts:assist.noWish'),
+      mode: t(`prompts:assist.modes.${input.mode}`),
+      style: t(`prompts:assist.styles.${input.style}`),
+      environment: t('prompts:assist.environmentRules'),
       kinds: TASK_FOCUS_KINDS.join(', '),
       focus,
     });
@@ -52,6 +58,7 @@ export class AssistPolicy {
     return t('prompts:assist.environment', {
       intro: this.intro(input.config, input.repos),
       wish: input.wish.trim() || t('prompts:assist.noWish'),
+      rules: t('prompts:assist.environmentRules'),
     });
   }
 

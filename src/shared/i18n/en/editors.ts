@@ -50,8 +50,9 @@ export const editors = {
     mode: {
       title: 'Work mode',
       about:
-        'Ready combinations of models and saving thresholds. Choosing one changes the models and thresholds below.',
-      keywords: 'preset economy quality balanced cheap expensive',
+        'How you want to work with the loop and how much to spend. A work style sets who adds tasks and what you check; a spending mode sets models and saving thresholds.',
+      keywords:
+        'preset economy quality balanced cheap expensive style autopilot together control human check',
     },
     docs: {
       title: 'Project document',

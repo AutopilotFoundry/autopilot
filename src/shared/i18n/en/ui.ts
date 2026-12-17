@@ -90,14 +90,11 @@ export const ui = {
     context: 'context ~{{tokens}}k',
   },
   quickSetup: {
-    mode: {
-      economy: 'Economy',
-      balanced: 'Balanced',
-      quality: 'Maximum quality',
-    },
     title: 'Quick setup with AI',
     about:
-      'Tell in a couple of phrases what the project is and what you want from it. The agent studies the folder and fills in the idea, goals, work mode, checks and first tasks by itself. You will see what was set up and why, and everything can be adjusted. You can skip this and set it up by hand step by step.',
+      'Choose how you want to work and tell in a couple of phrases what the project is. The agent studies the folder and fills in the idea, goals, checks, slot environment, review rules, protected paths and first tasks. You will see what was set up and why, and everything can be adjusted. You can skip this and set it up by hand step by step.',
+    modeQuestion: 'How much to spend?',
+    styleLabel: 'Style:',
     wish: 'What the project is and what you want',
     wishHint:
       'For example: “A Telegram bot for doctor appointments. A stable MVP within a week, no extra features, small budget”',
@@ -171,6 +168,45 @@ export const ui = {
     collapsed: 'Collapsed panel',
     expand: 'Expand the panel',
     expandShortcut: 'Expand the panel ({{shortcut}})',
+  },
+  workStyle: {
+    label: 'Work style',
+    question: 'How do you want to work?',
+    custom: 'Process settings are your own: none of the styles matches them.',
+    autopilot: {
+      name: 'Autopilot',
+      about:
+        'The agent adds tasks itself, edits the plan and finishes features to the end. You check only marked tasks',
+    },
+    partner: {
+      name: 'Together',
+      about:
+        'A product manager adds tasks when the backlog is empty, the agent only reorders the plan. You check marked tasks',
+    },
+    control: {
+      name: 'Under control',
+      about:
+        'Only you add tasks. The loop does them one at a time and waits until you check each one',
+    },
+  },
+  firstRun: {
+    title: 'First start of the loop',
+    about:
+      'The loop works on its own for hours. Before the first start make sure the project is set up: this decides what it does and how much it spends.',
+    checks: 'Checks after every iteration',
+    checksMissing: 'no checks: broken code may get committed',
+    style: 'Work style',
+    styleCustom: 'your own settings',
+    mode: 'Spending mode',
+    modeCustom: 'your own models and thresholds',
+    backlog: 'Tasks in the backlog',
+    backlogEmpty: 'empty: the agent will plan by itself',
+    backlogEmptyHuman: 'empty: only you add tasks, the loop will stop',
+    environment: 'Slot environment',
+    environmentSet: 'set',
+    environmentMissing: 'not set: slots work without their own servers',
+    settings: 'Open settings',
+    start: 'Everything is set, start',
   },
   presets: {
     label: 'Work mode',

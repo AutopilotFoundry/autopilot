@@ -121,40 +121,81 @@ Task: {{task}}
 First look at the project (README, agent documentation, manifests, structure). Answer only with the field text, in English,
 without an introduction, a heading or a code block.`,
     noWish: '(the human wrote nothing: choose sensibly by the project)',
+    modes: {
+      economy: 'economy — cheap models and few fixes; only the fastest checks',
+      balanced: 'balanced — a strong model on tasks, medium ones for the rest',
+      quality: 'maximum quality — strong models, strict checks and review',
+    },
+    styles: {
+      autopilot:
+        'autopilot — the agent adds tasks itself, edits the plan and finishes features to the end; the human checks only marked tasks',
+      partner:
+        'together — a product manager adds tasks on an empty backlog, the agent only reorders the plan; the human checks marked tasks',
+      control:
+        'under control — only the human adds tasks, the loop does them one at a time and waits for each to be checked',
+    },
     setup: `{{intro}}
 
 Task: quickly set up the autonomous loop for this project. Study the project (README, agent documentation, manifests,
-build and check scripts, structure) and take the human’s wish into account — it sets the tone:
+build and check scripts, docker-compose, .env.example, commitlint and CI configs, git history, structure) and take the
+human’s wish into account — it sets the tone:
 {{wish}}
+
+The human has already chosen the spending mode: {{mode}}.
+And the work style: {{style}}.
+Fit the rest to them: the number and strictness of checks, the first tasks, the review rules.
 
 Answer only with JSON without explanations around it:
 {
   "name": "Project name",
   "idea": "What we build, for whom, the key parts and the stack — 3–7 sentences",
   "goals": "Goals and the quality bar as a list of lines '- ...'",
-  "mode": "economy | balanced | quality — how much to spend: economy is cheaper, quality is stricter and more expensive",
   "focus": ["task kinds the agent may add by itself: {{kinds}}"],
-  "checks": [{"repo": "a repository name from the list", "checks": [{"name": "typecheck", "command": "npm run typecheck"}]}],
-  "parallel": {"setup": "the command that prepares a fresh copy of the repositories for parallel work (installing dependencies, e.g. npm ci) or an empty string", "ports": [{"name": "web", "env": "PORT", "base": 3000}]},
-  "backlog": "3–6 first tasks in the format '- [ ] Title\\n  what to do and the DoD' — or an empty string if it is too early",
+  "repos": [{"repo": "a repository name from the list", "kind": "app | lib", "checks": [{"name": "typecheck", "command": "npm run typecheck"}], "rebuild": "the build command of a library that sibling repositories read, or an empty string"}],
+  "environment": {"setup": "the command that prepares a fresh copy of the repositories (installing dependencies: npm ci, pnpm install --frozen-lockfile, yarn install --immutable, bun install, pip install -r ..., go mod download) or an empty string", "ports": [{"name": "web", "env": "PORT", "base": 3000}], "start": "start command or an empty string", "stop": "stop command or an empty string", "copyDirs": [".env"]},
+  "layers": ["the layers a finished feature of this project consists of, e.g. “server”, “client”, “migrations” — 2–6 lines"],
+  "reviewRules": "4–10 short lines for the code reviewer: what to watch by the stack and risks of the project, what not to count as a defect",
+  "backlogRules": "3–8 short lines: which tasks the agent must not or should not add in this project",
+  "commitRules": "commit and branch rules if the project shows its own convention (commitlint, a pattern in history, CONTRIBUTING), otherwise an empty string",
+  "protectedPaths": [{"pattern": "a git style path from the repository root, e.g. .env* or migrations/**", "access": "write — do not change | all — do not change or read"}],
+  "backlog": "3–6 first tasks in the format '- [ ] Title\\n  what to do and the DoD' — or an empty string if it is too early or only the human adds tasks",
   "summary": [{"title": "What is set up", "detail": "Why — in one sentence, clear to a newcomer"}]
 }
 Task kinds: {{focus}}.
+kind: lib — a library or shared package that other repositories of the project build and read; otherwise app.
 Checks — only commands that really exist in the project and run fast (build, types, linter, tests). Do not invent.
-The summary has 4–8 points: mode, focus, checks, first tasks and everything the human should pay attention to.`,
+protectedPaths — only what the agent really must not touch: secrets (access all), applied migrations, generated and
+vendored code (access write). At most 8; if nothing is visible — an empty list.
+The slot environment follows these rules:
+{{environment}}
+The summary has 4–10 points: focus, checks, environment, rules, first tasks and everything the human should pay attention to.`,
+    environmentRules: `Several agents work at once, each in its own copy of all the repositories (git worktree). For an agent to check
+its own code live, the slot starts its own servers on its own ports: databases and queues (containers), backend, client.
+The loop gives every slot ports: base + 10 × slot number, and puts them in the environment variables of the commands.
+The start command runs in the copy's working repository folder (sibling repositories are ../name). The loop itself puts
+the slot ports, the slot number AUTOPILOT_SLOT and the docker compose project name COMPOSE_PROJECT_NAME (its own per
+slot) into its environment — no need to pass them in the command.
+Study docker-compose, .env.example and .env, start scripts (dev, start), server configs — which ports and variables they
+read, what depends on what.
+- ports — only what listens on a port and is started by the start command; env — a variable the project really reads
+  (if the port is hardcoded and there is no variable, tell the human). Pick base near the default port but not equal
+  to it: base + 10 and base + 20 must not clash with ports the human runs.
+- start must return once everything is ready: containers — docker compose up -d --wait (no -p: the slot's project name
+  is already in the environment), background servers with the whole group's output redirected:
+  (cd ../api && npm run dev) > .slot-api.log 2>&1 &. Wait for servers to be ready (a loop with nc -z localhost $PORT
+  or curl). Join steps with &&.
+- If the database needs data, suggest filling it in start only when it is empty.
+- stop stops what start started (docker compose stop; the loop stops background servers by their ports itself).
+- copyDirs — files and folders not tracked by git without which the copy will not run (.env and the like).
+- A project without servers needs no environment: empty ports, start and stop.
+Do not invent: only what the project shows.`,
     environment: `{{intro}}
 
-Task: set up the slot environment for parallel work. Several agents work at once, each in its own copy of all the
-repositories (git worktree). For an agent to check its own code live, the slot starts its own servers on its own ports:
-databases and queues (containers), backend, client. The loop gives every slot ports: base + 10 × slot number, and puts
-them in the environment variables of the commands. The start command runs in the copy's working repository folder
-(sibling repositories are ../name). The loop itself puts the slot ports, the slot number AUTOPILOT_SLOT and the docker
-compose project name COMPOSE_PROJECT_NAME (its own per slot) into its environment — no need to pass them in the command.
+Task: set up the slot environment for parallel work.
 The human's wish:
 {{wish}}
 
-Study the project: docker-compose, .env.example and .env, package.json scripts (dev, start), server configs — which
-ports and variables they read, what depends on what. Answer with JSON only, no text around it:
+Answer with JSON only, no text around it:
 {
   "ports": [{"name": "web", "env": "PORT", "base": 3000}],
   "start": "start command",
@@ -163,17 +204,7 @@ ports and variables they read, what depends on what. Answer with JSON only, no t
   "notes": ["what the human should check or change in the project — one sentence"]
 }
 Rules:
-- ports — only what listens on a port and is started by the start command; env — a variable the project really reads
-  (if the port is hardcoded and there is no variable, say so in notes). Pick base near the default port but not equal
-  to it: base + 10 and base + 20 must not clash with ports the human runs.
-- start must return once everything is ready: containers — docker compose up -d --wait (no -p: the slot's project name is already in the environment),
-  background servers with the whole group's output redirected: (cd ../api && npm run dev) > .slot-api.log 2>&1 &.
-  Wait for servers to be ready (a loop with nc -z localhost $PORT or curl). Join steps with &&.
-- If the database needs data, suggest filling it in start only when it is empty.
-- stop stops what start started (docker compose stop; the loop stops background servers by their ports itself).
-- copyDirs — files and folders not tracked by git without which the copy will not run (.env and the like).
-- A project without servers needs no environment: empty ports, start and stop and an explanation in notes.
-Do not invent: only what the project shows.`,
+{{rules}}`,
     introIdea: '\nThe idea the human has already written:\n{{idea}}\n',
     introGoals: '\nThe goals the human has already written:\n{{goals}}\n',
     intro: `You help a human set up Autopilot — an autonomous development loop where an agent takes tasks from the backlog,

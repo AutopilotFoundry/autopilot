@@ -8,7 +8,7 @@ import type {
   EnvironmentInfo,
   TelegramLink,
 } from '@shared/api';
-import { ASSIST_FIELDS, assistChoiceSchema } from '@shared/assist';
+import { ASSIST_FIELDS, ASSIST_MODES, assistChoiceSchema } from '@shared/assist';
 import { AUTOPILOT_LINK_NAMES, AUTOPILOT_LINKS, SHARE_TARGETS, shareUrl } from '@shared/brand';
 import { issueWithPath } from '@shared/i18n';
 import {
@@ -28,6 +28,7 @@ import { MAX_SLOTS, projectConfigSchema, REVIEW_SCOPES } from '@shared/project-c
 import { reportRangeSchema } from '@shared/report';
 import { HUMAN_CHECK_ACTIONS } from '@shared/tasks';
 import { agentTaskRequestSchema, TASK_PLACES, TASK_STATUSES, taskDraftSchema } from '@shared/tasks';
+import { WORK_STYLES } from '@shared/work-style';
 
 import type { BacklogFilesMigration, BacklogService } from '../../modules/backlog';
 import type { AssistService, ChatService } from '../../modules/chat';
@@ -590,7 +591,12 @@ export class ApiRouter {
           .parse(input);
         return this.deps.assist.field(parsed);
       },
-      'assist.setup': async (input: unknown) => this.deps.assist.setup(assistBase.parse(input)),
+      'assist.setup': async (input: unknown) =>
+        this.deps.assist.setup(
+          assistBase
+            .extend({ mode: z.enum(ASSIST_MODES), style: z.enum(WORK_STYLES) })
+            .parse(input),
+        ),
       'assist.environment': async (input: unknown) =>
         this.deps.assist.environment(assistBase.parse(input)),
       'assist.cancel': (input: unknown) => {

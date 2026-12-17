@@ -71,7 +71,9 @@ Modules follow DDD layers without a DI framework: dependencies are wired explici
     `autopilot-note` blocks (`ChatProposalPolicy`); the human applies them with a button, the backlog with a file
     version check. The conversation is `.autopilot/chat.json`, earlier ones `.autopilot/chat-archive`.
     `AssistService` — AI hints in forms (`assist.field`: idea, goals, rules) and quick setup of a new project
-    (`assist.setup`, answer per `assistSetupSchema`); the human picks the agent and model in a confirmation dialog. Both
+    (`assist.setup`, answer per `assistSetupSchema`: repos, slot environment, rules, protected paths, first tasks). The
+    human picks the work style (`shared/work-style.ts`, sets workflow) and the spending mode (presets) before it runs,
+    and the agent and model in a confirmation dialog. Both
     and the discussion go through `ReadOnlyAgent`. The wizard draft works without writing the project to the database.
 - `src/main/platform` — mechanics without rules: processes (a process group on macOS and Linux, `taskkill /T` on
   Windows; the shell is the login shell or cmd.exe), git, the database (TypeORM, better-sqlite3, migrations in

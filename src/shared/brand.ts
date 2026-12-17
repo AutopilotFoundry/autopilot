@@ -1,5 +1,5 @@
 // Где взять Autopilot: ссылки в трейлере коммитов, бейдже README и карточке ночи ведут на последний релиз
-export const AUTOPILOT_REPOSITORY = 'https://github.com/Leroyalle/autopilot';
+export const AUTOPILOT_REPOSITORY = 'https://github.com/autopilot-foundry/autopilot';
 export const AUTOPILOT_ISSUES_URL = `${AUTOPILOT_REPOSITORY}/issues/new`;
 export const AUTOPILOT_CONTRIBUTING_URL = `${AUTOPILOT_REPOSITORY}/blob/main/CONTRIBUTING.md`;
 export const AUTOPILOT_DOWNLOAD_URL = `${AUTOPILOT_REPOSITORY}/releases/latest`;

@@ -1,4 +1,4 @@
-import { Link, Outlet, useParams } from '@tanstack/react-router';
+import { Link, Outlet, useNavigate, useParams } from '@tanstack/react-router';
 import {
   CircleStop,
   FastForward,
@@ -22,6 +22,7 @@ import type { ReviewScopeKind } from '@shared/project-config';
 
 import { agentTitle } from '../components/config-editors';
 import { ConfirmDialog } from '../components/confirm';
+import { FirstRunChecklist } from '../components/first-run';
 import { JournalDock } from '../components/journal-dock';
 import { OutcomeMark, PhaseDot } from '../components/marks';
 import { SearchButton } from '../components/shell';
@@ -385,6 +386,10 @@ function LoopControls({
   const skip = useAction('loop.skipPause');
   const stash = useAction('loop.discardDirty', () => [keys.tree(projectId)]);
   const tree = useWorkingTree(projectId, dirtyPrompt !== null);
+  const navigate = useNavigate();
+  // Первый запуск цикла: вместо обычного подтверждения — сводка настроек и путь в них. Проект без единой итерации
+  // ещё ни разу не работал, после первой итерации вопрос не повторяется
+  const firstRun = confirm === 'start' && project.data?.lastIteration === null;
   const startError = start.error ?? plan.error ?? review.error;
 
   const launch = (kind: 'start' | 'plan' | 'review', allowDirty: boolean): void => {
@@ -553,16 +558,35 @@ function LoopControls({
           if (!open) setConfirm(null);
         }}
         tone="primary"
-        title={t(`layout:confirm.${confirm ?? 'start'}`)}
-        confirmLabel={t(`layout:confirmLabel.${confirm ?? 'start'}`)}
+        title={firstRun ? t('ui:firstRun.title') : t(`layout:confirm.${confirm ?? 'start'}`)}
+        confirmLabel={
+          firstRun ? t('ui:firstRun.start') : t(`layout:confirmLabel.${confirm ?? 'start'}`)
+        }
         busy={start.isPending || plan.isPending || review.isPending || stop.isPending}
+        secondary={
+          firstRun
+            ? {
+                label: t('ui:firstRun.settings'),
+                onClick: () => {
+                  setConfirm(null);
+                  void navigate({
+                    to: '/projects/$projectId/settings',
+                    params: { projectId },
+                    search: { tab: 'project', section: 'mode' },
+                  });
+                },
+              }
+            : undefined
+        }
         onConfirm={() => {
           const kind = confirm;
           setConfirm(null);
           if (kind === 'stop') stop.mutate({ projectId, mode: 'soft' });
           else if (kind) launch(kind, false);
         }}>
-        {confirm ? (
+        {firstRun && project.data ? (
+          <FirstRunChecklist project={project.data} />
+        ) : confirm ? (
           <ActionDescription
             kind={confirm}
             project={project.data ?? null}

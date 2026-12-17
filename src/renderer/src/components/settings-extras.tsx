@@ -2,7 +2,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
 
+import type { AssistMode } from '@shared/assist';
 import type { AgentProvider, ProjectConfig } from '@shared/project-config';
+import { withWorkStyle, WORK_STYLES, workStyleOf } from '@shared/work-style';
 
 import { call, errorText } from '../lib/api';
 import { t } from '../lib/i18n';
@@ -13,7 +15,7 @@ import { Button, IconButton, Input, Select } from './ui';
 type Patch = (change: (config: ProjectConfig) => ProjectConfig) => void;
 
 interface Preset {
-  id: 'economy' | 'balanced' | 'quality';
+  id: AssistMode;
   models: Record<'claude' | 'codex', ProjectConfig['models']>;
   loop: Pick<
     ProjectConfig['loop'],
@@ -135,31 +137,79 @@ export function withPreset(config: ProjectConfig, id: Preset['id']): ProjectConf
   };
 }
 
+// Режим, которому соответствуют модели и пороги; null — человек настроил по-своему
+export function presetOf(config: ProjectConfig): AssistMode | null {
+  return PRESETS.find(preset => presetMatches(preset, config))?.id ?? null;
+}
+
 export function PresetPicker({ config, patch }: { config: ProjectConfig; patch: Patch }) {
   const active = PRESETS.find(preset => presetMatches(preset, config));
-  const apply = (preset: Preset): void => patch(current => withPreset(current, preset.id));
   return (
     <div className="flex flex-col gap-2">
-      <div
-        className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-2"
-        role="radiogroup"
-        aria-label={t('ui:presets.label')}>
-        {PRESETS.map(preset => (
-          <button
-            key={preset.id}
-            type="button"
-            role="radio"
-            aria-checked={active?.id === preset.id}
-            onClick={() => apply(preset)}
-            className="flex flex-col gap-1 rounded-lg border border-line bg-raised px-4 py-3 text-left transition-colors hover:border-line-strong aria-checked:border-ink aria-checked:bg-ink-soft">
-            <span className="text-[13.5px] font-semibold">{t(`ui:presets.${preset.id}.name`)}</span>
-            <span className="text-[12px] leading-snug text-text-3">
-              {t(`ui:presets.${preset.id}.about`)}
-            </span>
-          </button>
-        ))}
-      </div>
+      <ChoiceCards
+        label={t('ui:presets.label')}
+        options={PRESETS.map(preset => preset.id)}
+        value={active?.id ?? null}
+        onChange={id => patch(current => withPreset(current, id))}
+        name={id => t(`ui:presets.${id}.name`)}
+        about={id => t(`ui:presets.${id}.about`)}
+      />
       {!active ? <p className="text-[12.5px] text-text-3">{t('ui:presets.custom')}</p> : null}
+    </div>
+  );
+}
+
+// Стиль работы: сколько свободы у агента и где вмешивается человек; выставляет настройки процесса
+export function WorkStylePicker({ config, patch }: { config: ProjectConfig; patch: Patch }) {
+  const active = workStyleOf(config);
+  return (
+    <div className="flex flex-col gap-2">
+      <ChoiceCards
+        label={t('ui:workStyle.label')}
+        options={WORK_STYLES}
+        value={active}
+        onChange={style => patch(current => withWorkStyle(current, style))}
+        name={style => t(`ui:workStyle.${style}.name`)}
+        about={style => t(`ui:workStyle.${style}.about`)}
+      />
+      {!active ? <p className="text-[12.5px] text-text-3">{t('ui:workStyle.custom')}</p> : null}
+    </div>
+  );
+}
+
+// Выбор одного варианта карточками с названием и пояснением
+export function ChoiceCards<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  name,
+  about,
+}: {
+  label: string;
+  options: readonly T[];
+  value: T | null;
+  onChange: (value: T) => void;
+  name: (value: T) => string;
+  about: (value: T) => string;
+}) {
+  return (
+    <div
+      className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-2"
+      role="radiogroup"
+      aria-label={label}>
+      {options.map(option => (
+        <button
+          key={option}
+          type="button"
+          role="radio"
+          aria-checked={value === option}
+          onClick={() => onChange(option)}
+          className="flex flex-col gap-1 rounded-lg border border-line bg-raised px-4 py-3 text-left transition-colors hover:border-line-strong aria-checked:border-ink aria-checked:bg-ink-soft">
+          <span className="text-[13.5px] font-semibold">{name(option)}</span>
+          <span className="text-[12px] leading-snug text-text-3">{about(option)}</span>
+        </button>
+      ))}
     </div>
   );
 }
