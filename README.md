@@ -87,7 +87,7 @@ Project files live in `<project>/.autopilot/` and are hidden from git automatica
 - Attachments: images and files for notes, corrections and backlog tasks, added with a button, pasted or dropped.
 - **Finish to the end** mode: the agent completes a feature in every layer (logic, wiring, interface, content, verification). An independent acceptance step checks it against layers, quality aspects and your reference, and returns what is missing as subtasks.
 - **Project discussion**: talk to an agent about the backlog, plans and settings, even while the loop runs. It only reads; its proposals (new tasks, edits and order of existing ones, settings) apply with a button.
-- **AI suggestions** for the idea, goals and review rules, and a quick setup of a new project from a couple of sentences.
+- **AI suggestions** for the idea, goals and review rules, and a quick setup of a new project from a couple of sentences: pick a work style and budget, the agent fills in checks, slot environment, rules and first tasks.
 
 </details>
 
