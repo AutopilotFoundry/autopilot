@@ -46,7 +46,12 @@ import {
 } from '../components/parallel-editors';
 import { ResizeHandle, usePane } from '../components/resizable';
 import type { PaneOptions } from '../components/resizable';
-import { CopyFromProject, PresetPicker, VariablesEditor } from '../components/settings-extras';
+import {
+  CopyFromProject,
+  PresetPicker,
+  VariablesEditor,
+  WorkStylePicker,
+} from '../components/settings-extras';
 import { Banner, Button, Input } from '../components/ui';
 import { BrowserEditor, HumanCheckEditor, WorkflowEditor } from '../components/workflow-editors';
 import { errorText } from '../lib/api';
@@ -76,7 +81,20 @@ interface SectionView {
 
 // Содержимое разделов; названия, вкладки и слова для поиска — в lib/settings-index
 const VIEWS: Record<string, SectionView> = {
-  mode: { render: ({ config, patch }) => <PresetPicker config={config} patch={patch} /> },
+  mode: {
+    render: ({ config, patch }) => (
+      <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-2">
+          <p className="text-[13px] font-medium">{t('ui:workStyle.label')}</p>
+          <WorkStylePicker config={config} patch={patch} />
+        </div>
+        <div className="flex flex-col gap-2">
+          <p className="text-[13px] font-medium">{t('ui:presets.label')}</p>
+          <PresetPicker config={config} patch={patch} />
+        </div>
+      </div>
+    ),
+  },
   general: {
     render: ({ config, patch, rootDir }) => (
       <GeneralEditor config={config} patch={patch} rootDir={rootDir} />
