@@ -99,7 +99,7 @@ export function projectCard(
     blocks.push(work.join('\n'));
   } else if (project.nextTask) {
     blocks.push(
-      `${t('telegram:card.nextTitle')}\n<blockquote>${escapeHtml(cut(project.nextTask, 200))}</blockquote>`,
+      `${t('telegram:card.nextTitle')}\n<blockquote>${escapeHtml(cut(project.nextTask.title, 200))}</blockquote>`,
     );
   }
   if (merges.length > 0)
@@ -166,7 +166,7 @@ export function mergeTag(entry: MergeEntryView): string {
 function currentTask(project: ProjectSummary): string | null {
   if (project.status.phase !== 'stopped' && project.status.iteration !== null)
     return `${KIND_EMOJI[project.status.kind ?? 'task']} ${t('desktop:tray.iteration', { number: project.status.iteration })} · ${project.status.task ?? t('telegram:card.planning')}`;
-  return project.nextTask ? t('telegram:card.nextShort', { task: project.nextTask }) : null;
+  return project.nextTask ? t('telegram:card.nextShort', { task: project.nextTask.title }) : null;
 }
 
 export function tasksCount(count: number): string {
