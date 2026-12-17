@@ -1,7 +1,7 @@
 {
   "name": "autopilot",
   "license": "FSL-1.1-ALv2",
-  "version": "0.1.73",
+  "version": "0.1.74",
   "description": "Autopilot — a desktop remote for an autonomous development loop: Claude Code, Codex or any CLI agent",
   "private": true,
   "main": "out/main/index.js",
