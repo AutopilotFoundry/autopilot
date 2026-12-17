@@ -195,6 +195,10 @@ The interface, notifications, the Telegram bot, the CLI and the prompts for agen
 
 Autopilot is open source. Missing a feature or found a bug? Fork the repository and open a pull request — every one gets reviewed. See [CONTRIBUTING.md](CONTRIBUTING.md); ideas and bugs go to [issues](../../issues).
 
+## License
+
+[Functional Source License 1.1](LICENSE.md) (FSL-1.1-ALv2). Use, modify and share Autopilot freely — for yourself, your team and your company; the one thing you cannot do is offer it as a competing product or service. Every release becomes [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) two years after it is published.
+
 ## Development
 
 ```bash
