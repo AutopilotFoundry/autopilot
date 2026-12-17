@@ -6,10 +6,12 @@ import type {
   AssistChoice,
   AssistEnvironmentAnswer,
   AssistField,
+  AssistMode,
   AssistSetupAnswer,
   AssistTarget,
 } from '@shared/assist';
 import { agentChain, agentKey, projectConfigSchema } from '@shared/project-config';
+import type { WorkStyle } from '@shared/work-style';
 
 import type { Clock } from '../../../shared/clock';
 import { DomainError } from '../../../shared/domain-error';
@@ -66,10 +68,18 @@ export class AssistService {
     target: AssistTarget;
     wish: string;
     choice: AssistChoice;
+    mode: AssistMode;
+    style: WorkStyle;
   }): Promise<AssistSetupAnswer> {
     const project = await this.resolve(input.target);
     const reply = await this.ask(input.requestId, project, input.choice, 'setup', repos =>
-      this.deps.policy.setupPrompt({ config: project.config, repos, wish: input.wish }),
+      this.deps.policy.setupPrompt({
+        config: project.config,
+        repos,
+        wish: input.wish,
+        mode: input.mode,
+        style: input.style,
+      }),
     );
     const setup = this.deps.policy.parseSetup(reply.answer);
     if (setup === null) throw new DomainError('assist-unreadable', t('errors:assistUnreadable'));

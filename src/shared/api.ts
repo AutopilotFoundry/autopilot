@@ -3,6 +3,7 @@ import type {
   AssistChoice,
   AssistEnvironmentAnswer,
   AssistField,
+  AssistMode,
   AssistSetupAnswer,
   AssistTarget,
 } from './assist';
@@ -39,6 +40,7 @@ import type {
   TaskStatus,
 } from './tasks';
 import type { ThemeId } from './themes';
+import type { WorkStyle } from './work-style';
 
 export interface ProjectSummary {
   id: string;
@@ -391,7 +393,14 @@ export interface ApiContract {
     output: AssistAnswer;
   };
   'assist.setup': {
-    input: { requestId: string; target: AssistTarget; wish: string; choice: AssistChoice };
+    input: {
+      requestId: string;
+      target: AssistTarget;
+      wish: string;
+      choice: AssistChoice;
+      mode: AssistMode;
+      style: WorkStyle;
+    };
     output: AssistSetupAnswer;
   };
   'assist.environment': {
