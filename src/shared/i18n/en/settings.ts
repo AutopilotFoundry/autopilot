@@ -124,6 +124,75 @@ export const settings = {
       about: 'Cold light and ice',
     },
   },
+  // Разделы экрана настроек приложения для поиска: название, описание, ключевые слова
+  about: {
+    title: 'Open source',
+    text: 'Autopilot is open source. Missing a feature or found a bug? Fork it and open a pull request — every one gets reviewed. Ideas and bugs go to issues.',
+    contribute: 'How to contribute',
+    issue: 'Report a bug',
+  },
+  section: {
+    agents: {
+      title: 'Agents',
+      about: 'Paths to Claude Code, Codex and OpenCode and your own CLI agents.',
+      keywords: 'agent cli path claude codex opencode custom command limit binary',
+    },
+    appearance: {
+      title: 'Theme',
+      about: 'Colour theme of the window.',
+      keywords: 'appearance theme dark light colour color look',
+    },
+    language: {
+      title: 'Language',
+      about: 'Interface, notifications, the Telegram bot and prompts.',
+      keywords: 'language locale english russian interface translation',
+    },
+    notify: {
+      title: 'Notifications',
+      about: 'Failures, loop stops, run reports and update checks.',
+      keywords: 'notifications alerts failure stop report updates version',
+    },
+    telegram: {
+      title: 'Telegram',
+      about: 'Bot that controls the loop and sends notifications.',
+      keywords: 'telegram bot token chat remote phone',
+    },
+    digest: {
+      title: 'Daily digest',
+      about: 'Summary of the day across projects to Telegram or a webhook.',
+      keywords: 'digest summary daily webhook schedule time',
+    },
+    about: {
+      title: 'Open source',
+      about: 'Source code, your changes through pull requests, bugs and ideas.',
+      keywords: 'about github open source fork pull request pr issue bug idea contribute help',
+    },
+    env: {
+      title: 'Environment',
+      about: 'Git version and PATH that agents and checks see.',
+      keywords: 'environment git path shell variables',
+    },
+    tray: {
+      title: 'Tray',
+      about: 'Keep working in the tray after the window closes.',
+      keywords: 'tray background close window menu bar',
+    },
+    mini: {
+      title: 'Mini window',
+      about: 'Small window with the loop status on top of others.',
+      keywords: 'mini window compact always on top floating',
+    },
+    data: {
+      title: 'Data',
+      about: 'Application data folder and reset of hints.',
+      keywords: 'data folder database hints onboarding reset',
+    },
+    cli: {
+      title: 'Command line',
+      about: 'Control the loop from the terminal.',
+      keywords: 'cli terminal command line shell autopilot',
+    },
+  },
   telegram: {
     commands: {
       status: 'projects and what they are doing, a card with buttons',

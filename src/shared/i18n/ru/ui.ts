@@ -159,6 +159,7 @@ export const ui = {
     allProjects: 'Все проекты',
     search: 'Поиск и команды',
     searchShortcut: 'Поиск и команды ({{shortcut}})',
+    searchHint: 'Проекты, действия, настройки',
     projects: 'Проекты',
     newProject: 'Новый проект',
     configBroken: 'конфигурация не читается',

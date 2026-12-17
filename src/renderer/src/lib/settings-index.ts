@@ -106,3 +106,45 @@ export function matchesSettings(section: SettingsSectionMeta, query: string): bo
 export function sectionTab(id: string | undefined): ProjectSettingsTab | null {
   return SECTIONS.find(section => section.id === id)?.tab ?? null;
 }
+
+// Разделы настроек приложения: основной экран и расширенный (mode=advanced). Поиск палитры находит их из любого
+// места, экран раскрывает нужный режим и прокручивает к разделу
+export const APP_SETTINGS_SECTION_IDS = [
+  'agents',
+  'appearance',
+  'language',
+  'notify',
+  'telegram',
+  'digest',
+  'about',
+  'env',
+  'tray',
+  'mini',
+  'data',
+  'cli',
+] as const;
+export type AppSettingsSection = (typeof APP_SETTINGS_SECTION_IDS)[number];
+
+const ADVANCED_APP_SECTIONS: readonly AppSettingsSection[] = ['env', 'tray', 'mini', 'data', 'cli'];
+
+export interface AppSettingsSectionMeta {
+  id: AppSettingsSection;
+  advanced: boolean;
+  title: string;
+  about: string;
+  keywords: string;
+}
+
+export function appSettingsSections(): AppSettingsSectionMeta[] {
+  return APP_SETTINGS_SECTION_IDS.map(id => ({
+    id,
+    advanced: isAdvancedAppSection(id),
+    title: t(`settings:section.${id}.title`),
+    about: t(`settings:section.${id}.about`),
+    keywords: t(`settings:section.${id}.keywords`),
+  }));
+}
+
+export function isAdvancedAppSection(id: AppSettingsSection): boolean {
+  return ADVANCED_APP_SECTIONS.includes(id);
+}

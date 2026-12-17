@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { ArrowLeft, ArrowRight, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bug, FolderGit2, GitPullRequest, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Trans } from 'react-i18next';
 
@@ -23,6 +23,12 @@ import { Banner, Button, Field, IconButton, Input, Kbd, Switch } from '../compon
 import { call, errorText } from '../lib/api';
 import { t } from '../lib/i18n';
 import { keys, useAction, useEnvironment, useSettings, useUpdate } from '../lib/queries';
+import { scrollToElement } from '../lib/scroll';
+import type { AppSettingsSection } from '../lib/settings-index';
+
+function appSectionAnchor(id: AppSettingsSection): string {
+  return `app-settings-${id}`;
+}
 
 export function AppSettingsScreen() {
   const search = useSearch({ from: '/_app/settings' });
@@ -51,6 +57,16 @@ export function AppSettingsScreen() {
   useEffect(() => {
     if (settings.data && draft === null) setDraft(settings.data);
   }, [settings.data, draft]);
+  // Раздел из поиска палитры встаёт в вид, когда экран отрисован
+  const loaded = draft !== null;
+  useEffect(() => {
+    const id = search.section;
+    if (!id || !loaded) return;
+    requestAnimationFrame(() => {
+      const target = document.getElementById(appSectionAnchor(id));
+      if (target) scrollToElement(target, 'smooth');
+    });
+  }, [search.section, search.mode, loaded]);
   if (!draft) return null;
   const dirty = JSON.stringify(draft) !== JSON.stringify(settings.data);
   return (
@@ -67,7 +83,10 @@ export function AppSettingsScreen() {
                 <ArrowLeft className="size-4" aria-hidden />
                 {t('settings:back')}
               </button>
-              <section className="flex flex-col gap-3" aria-labelledby="envinfo-title">
+              <section
+                className="flex flex-col gap-3"
+                id={appSectionAnchor('env')}
+                aria-labelledby="envinfo-title">
                 <h2 id="envinfo-title" className="text-[15px] font-semibold">
                   {t('settings:env')}
                 </h2>
@@ -96,6 +115,7 @@ export function AppSettingsScreen() {
               </section>
               <section
                 className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-5"
+                id={appSectionAnchor('tray')}
                 aria-labelledby="tray-title">
                 <h2 id="tray-title" className="text-[15px] font-semibold">
                   {t('settings:tray')}
@@ -110,6 +130,7 @@ export function AppSettingsScreen() {
               </section>
               <section
                 className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-5"
+                id={appSectionAnchor('mini')}
                 aria-labelledby="mini-title">
                 <div className="flex items-center justify-between">
                   <h2 id="mini-title" className="text-[15px] font-semibold">
@@ -137,7 +158,10 @@ export function AppSettingsScreen() {
                   label={t('settings:miniTop')}
                 />
               </section>
-              <section className="flex flex-col gap-3" aria-labelledby="data-title">
+              <section
+                className="flex flex-col gap-3"
+                id={appSectionAnchor('data')}
+                aria-labelledby="data-title">
                 <h2 id="data-title" className="text-[15px] font-semibold">
                   {t('settings:data')}
                 </h2>
@@ -154,7 +178,10 @@ export function AppSettingsScreen() {
                   </Button>
                 </div>
               </section>
-              <section className="flex flex-col gap-2" aria-labelledby="cli-title">
+              <section
+                className="flex flex-col gap-2"
+                id={appSectionAnchor('cli')}
+                aria-labelledby="cli-title">
                 <h2 id="cli-title" className="text-[15px] font-semibold">
                   {t('settings:cli')}
                 </h2>
@@ -173,7 +200,10 @@ export function AppSettingsScreen() {
             </>
           ) : (
             <>
-              <section className="flex flex-col gap-4" aria-labelledby="env-title">
+              <section
+                className="flex flex-col gap-4"
+                id={appSectionAnchor('agents')}
+                aria-labelledby="env-title">
                 <h2 id="env-title" className="text-[15px] font-semibold">
                   {t('settings:agents')}
                 </h2>
@@ -210,7 +240,10 @@ export function AppSettingsScreen() {
                   onChange={customAgents => setDraft({ ...draft, customAgents })}
                 />
               </section>
-              <section className="flex flex-col gap-3" aria-labelledby="theme-title">
+              <section
+                className="flex flex-col gap-3"
+                id={appSectionAnchor('appearance')}
+                aria-labelledby="theme-title">
                 <h2 id="theme-title" className="text-[15px] font-semibold">
                   {t('settings:appearance')}
                 </h2>
@@ -219,7 +252,10 @@ export function AppSettingsScreen() {
                   onChange={theme => saveAppearance.mutate({ theme })}
                 />
               </section>
-              <section className="flex flex-col gap-3" aria-labelledby="language-title">
+              <section
+                className="flex flex-col gap-3"
+                id={appSectionAnchor('language')}
+                aria-labelledby="language-title">
                 <div>
                   <h2 id="language-title" className="text-[15px] font-semibold">
                     {t('settings:language')}
@@ -233,6 +269,7 @@ export function AppSettingsScreen() {
               </section>
               <section
                 className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-5"
+                id={appSectionAnchor('notify')}
                 aria-labelledby="notify-title">
                 <h2 id="notify-title" className="text-[15px] font-semibold">
                   {t('settings:notify')}
@@ -267,8 +304,13 @@ export function AppSettingsScreen() {
                 />
                 <UpdateCheck />
               </section>
-              <TelegramSection draft={draft} setDraft={setDraft} />
-              <DigestSection draft={draft} setDraft={setDraft} />
+              <div id={appSectionAnchor('telegram')}>
+                <TelegramSection draft={draft} setDraft={setDraft} />
+              </div>
+              <div id={appSectionAnchor('digest')}>
+                <DigestSection draft={draft} setDraft={setDraft} />
+              </div>
+              <ContributeSection />
               <button
                 type="button"
                 onClick={() => void navigate({ search: { mode: 'advanced' } })}
@@ -609,5 +651,39 @@ function ThemePreview({ theme, half = false }: { theme: ThemeId; half?: boolean 
         <span className="size-1.5 rounded-full bg-warn" />
       </span>
     </span>
+  );
+}
+
+// Autopilot — открытый проект: ссылки на репозиторий, ошибки и то, как предложить свою правку
+function ContributeSection() {
+  return (
+    <section
+      id={appSectionAnchor('about')}
+      className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-5"
+      aria-labelledby="about-title">
+      <div>
+        <h2 id="about-title" className="text-[15px] font-semibold">
+          {t('settings:about.title')}
+        </h2>
+        <p className="mt-1 text-[13px] leading-relaxed text-text-2">{t('settings:about.text')}</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button icon={FolderGit2} onClick={() => void call('app.openLink', { link: 'repository' })}>
+          GitHub
+        </Button>
+        <Button
+          variant="ghost"
+          icon={GitPullRequest}
+          onClick={() => void call('app.openLink', { link: 'contributing' })}>
+          {t('settings:about.contribute')}
+        </Button>
+        <Button
+          variant="ghost"
+          icon={Bug}
+          onClick={() => void call('app.openLink', { link: 'issues' })}>
+          {t('settings:about.issue')}
+        </Button>
+      </div>
+    </section>
   );
 }
