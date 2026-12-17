@@ -1,288 +1,313 @@
 # CLAUDE.md
 
-Autopilot — настольное приложение (Electron, macOS, Windows, Linux) для автономного цикла разработки любым
-CLI агентом: Claude Code, Codex или своей командой. Пульт заводит проекты,
-хранит их промпты и бэклог, запускает цикл «задача из бэклога → сессия агента → проверка репозиториев → починка →
-коммит или откат» и показывает его ход. Имя — автопилот разработки: цикл сам ведёт проект, пока человека нет.
+Autopilot is a desktop app (Electron; macOS, Windows, Linux) for an autonomous development loop driven by any CLI
+agent: Claude Code, Codex or a custom command. The console sets up projects, keeps their prompts and backlog, runs the
+loop "task from the backlog → agent session → repository checks → fixes → commit or rollback" and shows its progress.
+The name says it: the loop flies the project on its own while the human is away.
 
-## Команды
+## Commands
 
 ```bash
-npm run dev            # electron-vite dev: окно с горячей перезагрузкой интерфейса
-npm run build          # сборка main, preload и renderer в out/
-npm start              # запуск собранного (electron-vite preview)
-npm run typecheck      # tsc по tsconfig.node.json и tsconfig.web.json
+npm run dev            # electron-vite dev: window with hot reload of the interface
+npm run build          # build main, preload and renderer into out/
+npm start              # run the build (electron-vite preview)
+npm run typecheck      # tsc over tsconfig.node.json and tsconfig.web.json
 npm run lint           # eslint src --max-warnings 0
-npm run format         # prettier --write . (стиль из @saintleroyalle/core)
-npm run rebuild:native # пересборка better-sqlite3 под Electron (после смены версии Electron)
-npm run dist:mac       # dmg и zip (arm64, x64); dist:win — NSIS (x64, arm64); dist:linux — AppImage и deb
-npm run icons          # рендер иконок из resources/brand/*.svg (только macOS: qlmanage, sips)
+npm run format         # prettier --write . (style from @saintleroyalle/core)
+npm run rebuild:native # rebuild better-sqlite3 for Electron (after an Electron version change)
+npm run dist:mac       # dmg and zip (arm64, x64); dist:win — NSIS (x64, arm64); dist:linux — AppImage and deb
+npm run icons          # render icons from resources/brand/*.svg (macOS only: qlmanage, sips)
 bin/autopilot.mjs      # CLI: list, status, start, stop [--now|--revert], note [--always|--plan], steer, plan, log, call
 ```
 
-Готово — значит `npm run typecheck` и `npm run lint` чистые и `npm run build` проходит. Тестов нет.
-Конфиги prettier, eslint, commitlint, lint-staged и tsconfig base — из `@saintleroyalle/core`, поверх них правила
-проекта (strict, react-hooks, запрет приведений). husky: перед коммитом lint-staged (prettier и eslint по
-изменённым файлам), сообщение коммита проверяет commitlint.
-Снимки окна для проверки вёрстки: `AUTOPILOT_CAPTURE="файл.png#/маршрут[#ШxВ][#light];…" npx electron-vite preview --skipBuild`.
-Каждая система собирается на своей машине (нативный модуль SQLite): `.github/workflows/release.yml` собирает
-все три по тегу `v*`. Иконки — из `resources/brand`, результат рендера коммитится.
+Done means `npm run typecheck` and `npm run lint` are clean and `npm run build` passes. There are no tests.
+The prettier, eslint, commitlint, lint-staged and base tsconfig configs come from `@saintleroyalle/core`, with project
+rules on top (strict, react-hooks, no casts). husky: lint-staged before a commit (prettier and eslint over changed
+files), commitlint checks the commit message.
+Window snapshots for layout checks: `AUTOPILOT_CAPTURE="file.png#/route[#WxH][#light];…" npx electron-vite preview --skipBuild`.
+Each system is built on its own machine (native SQLite module): `.github/workflows/release.yml` builds all three on a
+`v*` tag. Icons come from `resources/brand`; the rendered result is committed.
 
-## Устройство главного процесса
+## Main process structure
 
-Модули по слоям DDD без DI-фреймворка: зависимости собираются явно, без контейнера.
+Modules follow DDD layers without a DI framework: dependencies are wired explicitly, no container.
 
-- `src/main/modules/<модуль>` — `domain` (сущности и политики без ввода-вывода), `application` (сервисы-сценарии
-  и порты — интерфейсы того, что сервису нужно снаружи), `infrastructure` (ORM-сущность → маппер → репозиторий,
-  файлы, CLI). Модуль собирается функцией `create<Модуль>Module(deps)` в `<модуль>.module.ts`, наружу видно только
-  то, что экспортирует его `index.ts`; другие модули импортируют из `modules/<модуль>`, не из глубины.
-  - `project` — проект и его `config.json`, файлы `.autopilot`, разбор папки, `ProjectService`.
-  - `iteration` — итерация и её история.
-  - `backlog` — бэклог в базе: задачи (`backlog_items`: возможность с требованиями продакт-менеджера и ходом приёмки)
-    и подзадачи (`backlog_subtasks`, по одной на итерацию). Сделанное и заблокированное остаётся историей с поиском.
-    `created_by`/`finished_by` — итерация агента: её откат отменяет то, что агент сделал с бэклогом, правки человека
-    остаются. Markdown только на границах (мастер, обсуждение, «Вставить списком», перенос): `BacklogMarkdownPolicy`.
-    Файлы прежних версий (backlog.md, done.md, blocked.md) при старте и подключении переносятся в базу одной
-    транзакцией и остаются рядом с суффиксом `.imported` (`BacklogFilesMigration`).
-  - `loop` — цикл. Агенты — адаптеры в `infrastructure/agents` (claude, codex, custom) за портом
-    `AgentRegistryPort`; каждый пишет лог сессии в общем формате событий (`agent-log.ts`). Промпт идёт на stdin.
-    `ReviewService` — ревью итерации, которое цикл не ждёт: отметка, `git revert` при остановленном цикле или задача
-    агенту первой в бэклоге. Очередь запасных агентов (`agent.fallbacks`, у каждого свои модели по профилям)
-    подменяет агента при лимите (`AgentSessionService`); `loop.limitReturn` решает, пробовать ли вернуться к нему.
-    Метки задач меняют профиль всей очереди и, точечно, модель отдельного агента (`sessionModel`). Субагенты
-    проекта (`config.subagents`) Claude получает флагом `--agents`, агенты без своих субагентов — ролями в промпте.
-    Свои CLI можно завести библиотекой в настройках приложения (`customAgents`); агент, не найденный на машине,
-    в очередь не выбирается, и запуск проверяет всю очередь.
-    Сам цикл: `LoopSupervisor` (движки по проектам, восстановление после падения), `LoopEngine` (запуск:
-    ветка, лимиты, журнал), `IterationRunner` (сессия → проверка → починки → итог), `AgentSessionService`
-    (лимит подписки, защита файлов цикла), `VerificationService`, `RollbackService`, политики в `domain/polices`.
-  - `report` — отчёт, аналитика и гигиена памяти. `ReportService` — отчёт за период: сводка из итераций и дописанного в файлы памяти цикла (без модели), пересказ
-    дешёвым профилем «Отчёт» по кнопке — модель видит только выжимку, ответ кэшируется по её содержанию.
-    Итерация на старте запоминает размеры файлов памяти (`file_marks`), по ним находится дописанное за период.
-    `InsightsService` — аналитика (`AnalyticsBuilder`, считается в памяти), размеры промпта и файлов в токенах,
-    сжатие decisions/analysis дешёвой моделью с копией в logs. `DigestService` — ежедневная сводка; доставка
-    (Telegram, вебхук) в `platform/notify`, расписание — `presentation/desktop/digest-scheduler.ts`.
-  - `settings` — настройки приложения.
-  - `chat` — обсуждение проекта с агентом (вкладка «Обсуждение»). `ChatService` ведёт ход за ходом сессией только
-    для чтения (`readOnly`: Claude без Edit/Write, Codex в песочнице read-only) по очереди агентов с моделью профиля
-    «Планирование»; Claude продолжает сессию (`--resume`), остальные получают историю. Состояние проекта на каждый
-    ход — `ChatPromptPolicy`. Изменения агент присылает блоками `autopilot-backlog`, `autopilot-config`,
-    `autopilot-note` (`ChatProposalPolicy`); применяет их человек кнопкой, бэклог — с проверкой версии файла.
-    Разговор — `.autopilot/chat.json`, прежние — `.autopilot/chat-archive`.
-    `AssistService` — подсказки ИИ в формах (`assist.field`: идея, цели, правила) и быстрая настройка нового проекта
-    (`assist.setup`, ответ по `assistSetupSchema`); агента и модель выбирает человек в окне подтверждения. Обе
-    функции и обсуждение идут через `ReadOnlyAgent`. Черновик мастера работает без записи проекта в базу.
-- `src/main/platform` — техника без правил: процессы (группа процессов на macOS и Linux, `taskkill /T` на Windows;
-  оболочка — логин-оболочка или cmd.exe), git, база (TypeORM,
-  better-sqlite3, миграции в `platform/database/migrations`), уведомления и блокировка сна, атомарная запись.
-- `src/main/shared` — ядро: `DomainError`, `Clock`, `EventBus`.
-- `src/main/presentation` — IPC (`ApiRouter` проверяет каждый вход zod, `ProjectSummaryQuery` собирает сводку
-  для окна из трёх модулей), сокет CLI, окно, трей, Telegram бот (`presentation/telegram`): одна живая панель,
-  карточка проекта, бэклог, указания, поправка с откатом, фото и файлы; решающие действия с подтверждением.
-- `src/main/app.ts` — корень композиции; `src/main/index.ts` — жизненный цикл Electron.
-- `src/preload` — мост `window.loop`: `invoke(канал, вход)` и `subscribe(событие)`, больше ничего.
-- `src/renderer` — React 18, TanStack Query (кэш правится событиями в `lib/events.ts`, без опроса) и Router
-  (hash история), Tailwind 4, Radix Dialog, CodeMirror 6.
+- `src/main/modules/<module>` — `domain` (entities and policies without I/O), `application` (use case services and
+  ports — interfaces for what a service needs from outside), `infrastructure` (ORM entity → mapper → repository,
+  files, CLI). A module is assembled by `create<Module>Module(deps)` in `<module>.module.ts`; only what its `index.ts`
+  exports is visible outside, and other modules import from `modules/<module>`, never from deep paths.
+  - `project` — the project and its `config.json`, the `.autopilot` files, folder parsing, `ProjectService`.
+  - `iteration` — an iteration and its history.
+  - `backlog` — the backlog in the database: tasks (`backlog_items`: a feature with product manager requirements and
+    acceptance progress) and subtasks (`backlog_subtasks`, one per iteration). Done and blocked items stay as searchable
+    history. `created_by`/`finished_by` — the agent iteration: rolling it back undoes what the agent did to the backlog,
+    human edits stay. Markdown only at the edges (wizard, discussion, "Paste as a list", migration):
+    `BacklogMarkdownPolicy`. Files of earlier versions (backlog.md, done.md, blocked.md) move into the database in one
+    transaction at start and on connect, and stay next to it with the `.imported` suffix (`BacklogFilesMigration`).
+  - `loop` — the loop. Agents are adapters in `infrastructure/agents` (claude, codex, custom) behind
+    `AgentRegistryPort`; each writes the session log in a shared event format (`agent-log.ts`). The prompt goes to stdin.
+    `ReviewService` — iteration review the loop does not wait for: a mark, `git revert` when the loop is stopped, or a
+    task for the agent at the top of the backlog. The fallback agent queue (`agent.fallbacks`, each with its own models
+    per profile) replaces the agent on a limit (`AgentSessionService`); `loop.limitReturn` decides whether to try to go
+    back to it. Task tags change the profile of the whole queue and, selectively, the model of a single agent
+    (`sessionModel`). Claude gets project subagents (`config.subagents`) via `--agents`; agents without their own
+    subagents get them as roles in the prompt. Custom CLIs can be added as a library in the app settings
+    (`customAgents`); an agent missing on the machine is not picked for the queue, and a run checks the whole queue.
+    The loop itself: `LoopSupervisor` (engines per project, crash recovery), `LoopEngine` (a run: branch, limits,
+    journal), `IterationRunner` (session → checks → fixes → outcome), `AgentSessionService` (subscription limit,
+    protection of loop files), `VerificationService`, `RollbackService`, policies in `domain/polices`.
+  - `report` — report, analytics and memory hygiene. `ReportService` — a report for a period: a summary of iterations
+    and of what was appended to the loop memory files (no model), a retelling by the cheap "Report" profile on a button
+    press — the model sees only the digest, the answer is cached by its content. An iteration records the sizes of the
+    memory files at start (`file_marks`); they locate what was appended in a period. `InsightsService` — analytics
+    (`AnalyticsBuilder`, computed in memory), prompt and file sizes in tokens, compaction of decisions/analysis by a
+    cheap model with a copy in logs. `DigestService` — the daily digest; delivery (Telegram, webhook) in
+    `platform/notify`, the schedule in `presentation/desktop/digest-scheduler.ts`.
+  - `settings` — app settings.
+  - `chat` — discussing the project with an agent (the "Discussion" tab). `ChatService` runs turn by turn in a
+    read-only session (`readOnly`: Claude without Edit/Write, Codex in a read-only sandbox) through the agent queue with
+    the "Planning" profile model; Claude continues the session (`--resume`), others get the history. The project state
+    for each turn — `ChatPromptPolicy`. The agent sends changes as `autopilot-backlog`, `autopilot-config` and
+    `autopilot-note` blocks (`ChatProposalPolicy`); the human applies them with a button, the backlog with a file
+    version check. The conversation is `.autopilot/chat.json`, earlier ones `.autopilot/chat-archive`.
+    `AssistService` — AI hints in forms (`assist.field`: idea, goals, rules) and quick setup of a new project
+    (`assist.setup`, answer per `assistSetupSchema`); the human picks the agent and model in a confirmation dialog. Both
+    and the discussion go through `ReadOnlyAgent`. The wizard draft works without writing the project to the database.
+- `src/main/platform` — mechanics without rules: processes (a process group on macOS and Linux, `taskkill /T` on
+  Windows; the shell is the login shell or cmd.exe), git, the database (TypeORM, better-sqlite3, migrations in
+  `platform/database/migrations`), notifications and sleep blocking, atomic writes.
+- `src/main/shared` — the core: `DomainError`, `Clock`, `EventBus`.
+- `src/main/presentation` — IPC (`ApiRouter` validates every input with zod, `ProjectSummaryQuery` builds the summary
+  for the window from three modules), the CLI socket, the window, the tray, the Telegram bot (`presentation/telegram`):
+  one live panel, the project card, backlog, notes, steering with rollback, photos and files; decisive actions are
+  confirmed.
+- `src/main/app.ts` — the composition root; `src/main/index.ts` — the Electron lifecycle.
+- `src/preload` — the `window.loop` bridge: `invoke(channel, input)` and `subscribe(event)`, nothing else.
+- `src/renderer` — React 18, TanStack Query (the cache is updated by events in `lib/events.ts`, no polling) and Router
+  (hash history), Tailwind 4, Radix Dialog, CodeMirror 6.
 
-## Данные и устойчивость
+## Data and resilience
 
-- SQLite в userData (`autopilot.db`): проекты, итерации, журнал идущих запусков (`loop_runs`), настройки. Схема только
-  миграциями TypeORM; колонки с явным типом (esbuild не пишет метаданные декораторов), имена snake_case.
-- Всё о проекте, кроме бэклога (он в базе), — в его папке `.autopilot/`: `config.json`, промпты, decisions/analysis/failures,
-  `logs/loop.jsonl`, `logs/iteration-NNN[-fixK].jsonl`, `attachments/` — картинки и файлы человека к указаниям,
-  поправкам и задачам (в тексте задач — ссылками `![имя](.autopilot/attachments/…)`). Папка скрыта от git через
-  `.git/info/exclude`.
-- История итераций в окне — пагинация (`iterations.page`, `components/pagination.tsx`): фильтр по итогу, поиск
-  и подсчёт выполняет база. Списки без страниц рисуются порциями (`components/infinite-list.tsx`); границы панелей тянутся и сворачиваются (`components/resizable.tsx`). Журнал цикла — нижняя панель проекта
+- SQLite in userData (`autopilot.db`): projects, iterations, the journal of running runs (`loop_runs`), settings. The
+  schema changes only through TypeORM migrations; columns have explicit types (esbuild does not emit decorator
+  metadata), names are snake_case.
+- Everything about a project except the backlog (it is in the database) lives in its `.autopilot/` folder:
+  `config.json`, prompts, decisions/analysis/failures, `logs/loop.jsonl`, `logs/iteration-NNN[-fixK].jsonl`,
+  `attachments/` — the human's images and files for notes, steering and tasks (linked in task text as
+  `![name](.autopilot/attachments/…)`). The folder is hidden from git via `.git/info/exclude`.
+- Iteration history in the window is paginated (`iterations.page`, `components/pagination.tsx`): the database does the
+  outcome filter, search and counting. Lists without pages render in chunks (`components/infinite-list.tsx`); panel
+  borders drag and collapse (`components/resizable.tsx`). The loop journal is the project's bottom panel
   (`components/journal-dock.tsx`, ⌘J).
-- Конфигурация и промпты перечитываются перед каждой итерацией. Их меняет только человек: правку агента сессия
-  откатывает (`ProtectedFilesSnapshot`), правку через приложение принимает. Так же защищён `notes.json` — очередь
-  указаний человека: `next` расходуется следующей итерацией, `plan` — сессией планирования, `always` действует до
-  отмены; прерванная человеком итерация возвращает израсходованные.
-- Поправка на ходу (`loop.steer`): сессия агента обрывается (`RunContext.steer`) и продолжается с указанием — у
-  Claude той же сессией (`--resume`, id из события init), у остальных заново с указанием в конце промпта. Режим
-  `revert` сначала откатывает правки итерации (коммиты — в ветку `-failed-N-steer-K`, остальное — в stash). Так же
-  обрывается команда, попавшая под `loop.bannedCommands` (`CommandBanPolicy`).
-- Проверка бэклога (`loop.backlogReview`, выключена по умолчанию): после итерации с новыми задачами модель профиля
-  «Отчёт» сверяет их с фокусом, последними заблокированными задачами и правилами человека (`BacklogReviewPolicy`);
-  отклонённые блокируются с причиной или остаются с предупреждением. Сбой проверки задачи не трогает.
-- Долгая итерация (`loop.durationAlertFactor`): дольше медианы недавних в N раз (не меньше 10 мин) — журнал и
-  уведомление (`DurationAnomalyPolicy`), сессия не рвётся.
-- `LoopStatus.activeTool` — последний начатый и не завершённый вызов инструмента: прибор в шапке показывает его и время.
-- `config.focus` — виды задач, которые агент заводит сам (новое, доработка, надёжность, производительность); не все
-  включены — промпт получает приписку с запретом (`focusAddendum`).
-- Сессия агента: после итога (`result` у Claude, конец хода у Codex) процесс, не вышедший за 60 с, добивается
-  (`cli-session.ts`); без событий дольше `loop.silenceAlertMin` — запись в журнал и уведомление, сессия не рвётся.
-- Стоп `revert` обрывает итерацию путём прерывания (откат в ветку -failed-N и stash) и не даёт циклу продолжиться.
-- Падение приложения: при старте процессы агентов оборванных итераций добиваются (pid проверяется по команде),
-  итерации получают итог «оборвано», запуски из `loop_runs` продолжаются в своих ветках.
-- Запись файлов цикла и конфигурации атомарная (временный файл и rename).
-- Запретные пути (`config.protectedPaths`, по умолчанию пусто): `ProtectedPathsGuard` снимает состояние репозиториев
-  перед сессией (HEAD, `git stash create`, содержимое неотслеживаемых защищённых файлов) и после неё возвращает
-  тронутое, закоммиченное — отдельным коммитом. Claude получает те же пути в `--disallowedTools`, все агенты — раздел промпта.
-- Пуш и слияние агентом (`loop.agentPush`, `loop.agentMerge`, по умолчанию выключены): `GitGuardPolicy` даёт шаблоны,
-  по которым `AgentSessionService` обрывает команду у любого агента, и правила `Bash(git push:*)` для Claude.
-  Отправку ветки после запуска делает сам цикл (`loop.pushBranch`).
-- Память цикла (`config.memory.compactTokens`, по умолчанию 12 000, 0 — выключено): `MemoryCompactor` (модуль
-  report) после законченной итерации переносит старшие записи разросшихся decisions/analysis в `.autopilot/archive`
-  (`InsightsService.rotate`, `MemoryRotationPolicy`), модель не участвует. Архив и файл подряд — неизменная история, поэтому
-  отметки отчёта (`file_marks`) считаются по ней. Агент получает `memoryArchiveAddendum`: искать в архиве поиском.
-- Лимит подписки (`LimitPolicy`): сначала событие агента (`rate_limit_event` у Claude), затем тексты ошибок сессии
-  (итог с ошибкой, error, stderr, строки вне потока; не весь вывод), у своего CLI — `limitPattern` и `limitExitCodes`.
-  Время сброса разбирается из текста, ожидание идёт до него. Сессия с ошибкой за секунды без действий — «агент недоступен».
-  Лимиты агентов хранятся по `agentKey`, не по месту в очереди.
-- Независимое ревью (`config.review`): `CodeReviewService` — итерация вида `review` раз в N итераций с коммитами,
-  по кнопке или разовым запуском (`loop.reviewOnce`, scope `new` или `project`; в идущем цикле — перед следующей
-  итерацией). Что: `new` — по каждому репозиторию коммиты после отметки прошлого ревью (`.autopilot/review-marks.json`),
-  первое ревью — от ответвления от основной ветки, в самой основной ветке — весь репозиторий; `project` — аудит целиком.
-  Кто: `reviewerQueue` — первый ревьюер (auto — агент другого провайдера) и остальные агенты очереди на случай лимита,
-  у каждого своя модель ревью (`review.models`, иначе профиль «Планирование»). Ревьюер пишет JSON находок в logs, его
-  правки откатываются, находки не ниже `minSeverity` встают задачами `[review]` в начало бэклога; отметка двигается
-  после разборчивого отчёта. Неудачей цикла ревью не считается.
-- Ход работы (`config.workflow`): `delivery` iterative или complete — во втором `workflowAddendum` требует довести
-  возможность во всех слоях `layers` с наполнением `content` (none, sample, full) и ставить недоделанное следующими
-  задачами. `newTasks` (`taskAuthor` — с учётом того, есть ли продакт-менеджер): agent — агент заводит задачи сам;
-  pm — на пустом бэклоге и по кнопке планирует продакт-менеджер (`AcceptanceService.plan`, итерация plan его моделью,
-  задачи с origin pm), агент только делит свою; human — `LoopEngine` завершает запуск на пустом бэклоге.
-  Работа: цикл берёт первую открытую задачу; задача без подзадач получает одну — саму себя. Итерация делает одну
-  подзадачу. Агент работает с бэклогом командой `autopilot task` (show, done, split, block, add, list, search): сессия
-  получает токен (`AgentTaskGateway`, права по роли: work, plan, read) и папку с обёрткой в начале PATH
-  (`installAgentCli`: исполняемый файл приложения в режиме Node запускает `bin/autopilot.mjs`), команда идёт в сокет
-  приложения (`agent.task`). Промпт получает задачу, требования, ход подзадач и короткий список команд
-  (`AgentTaskViewPolicy`). Закоммиченная, но не отмеченная подзадача закрывается циклом.
-  Приёмка (`workflow.acceptance`, только в complete; `acceptanceActive` — включена хотя бы одна из двух ролей):
-  продакт-менеджер (`acceptance.pm`: свои модели по очереди ревьюеров, `maxReturns`, `scope` task или flow — только
-  сделанное или сценарий целиком, `check` auto, code или live, `strictness`, `aspects`, `criteria`) до работы пишет
-  требования итерацией вида `spec` — сверяет её с целью проекта и эталоном, делит на подзадачи или отклоняет. Когда
-  все подзадачи закрыты, `AcceptanceService` даёт техревью (`acceptance.techReview`) — ревьюер «Ревью кода» смотрит
-  только коммиты задачи (базы — в строке задачи), в повторном круге — после прошлого (`scope` round) или снова всё
-  (`scope` task); порог и правила — `techReviewSettings` поверх «Ревью кода». Сдвигает отметку обычного
-  ревью, если закрыл всё непроверенное. Пока техревью находит важное, продакт-менеджер не запускается. Затем
-  продакт-менеджер итерацией `acceptance` решает по требованиям (браузер — по `check` и `browser.mode`). Возвраты —
-  подзадачи той же задачи; у ролей свои счётчики: техревью исчерпало — его замечания решает продакт-менеджер,
-  продакт-менеджер исчерпал или ролей больше нет — задача блокируется. Правила — `AcceptancePolicy`, правки
-  проверяющих откатываются, бэклог им только для чтения. Задачи [review] (находки ревью — подзадачами одной задачи)
-  приёмку не проходят.
-- Браузер (`config.browser.mode`): tagged — по меткам, always — задачам и починкам, never — никому. Ответ инструмента
-  «extension is not connected» даёт одно предупреждение и уведомление за запуск; `app.checkBrowser` проверяет связь
-  короткой сессией haiku с `--chrome`.
-- Настройки проекта разбиты на вкладки; разделы, вкладки и слова для поиска лежат в `renderer/src/lib/settings-index.ts`,
-  по ним ищут поле экрана и командная палитра.
-- Документация (`config.docs`: `scope` auto или listed, `files`, `optimize`, `everyIterations`, по умолчанию 10):
-  после N задач с коммитами с прошлой сверки — своя итерация вида `docs` (`DocsUpkeepPolicy`, `docsUpkeepPrompt` с
-  коммитами по репозиториям); без правок она «пустая», но не неудача. Смена агента добавляет его файл (`withAgentDocs`).
-- Итерация хранит `work` — снимок задачи и подзадачи (с origin) на старте: «Ход» показывает вид итерации, задачу
-  и её подзадачи (`backlog.get`), ссылка открывает задачу в бэклоге (`?item=`).
+- Config and prompts are reread before every iteration. Only the human changes them: the session rolls back an agent
+  edit (`ProtectedFilesSnapshot`) and accepts an edit made through the app. `notes.json` — the queue of human notes —
+  is protected the same way: `next` is consumed by the next iteration, `plan` by a planning session, `always` lasts
+  until cancelled; an iteration interrupted by the human returns the consumed ones.
+- Steering (`loop.steer`): the agent session is cut (`RunContext.steer`) and continues with the note — for Claude in
+  the same session (`--resume`, id from the init event), for others anew with the note at the end of the prompt. The
+  `revert` mode first rolls back the iteration's changes (commits to the `-failed-N-steer-K` branch, the rest to the
+  stash). A command matching `loop.bannedCommands` is cut the same way (`CommandBanPolicy`).
+- Backlog review (`loop.backlogReview`, off by default): after an iteration with new tasks, the "Report" profile model
+  checks them against the focus, recently blocked tasks and the human's rules (`BacklogReviewPolicy`); rejected ones
+  are blocked with a reason or kept with a warning. A failed check leaves the tasks alone.
+- Long iteration (`loop.durationAlertFactor`): N times longer than the median of recent ones (at least 10 min) — a
+  journal entry and a notification (`DurationAnomalyPolicy`); the session is not cut.
+- `LoopStatus.activeTool` — the last started and unfinished tool call: the header gauge shows it and its time.
+- `config.focus` — the kinds of tasks the agent creates on its own (new, improvement, reliability, performance); when
+  not all are on, the prompt gets a prohibiting addendum (`focusAddendum`).
+- Agent session: after the result (`result` for Claude, end of turn for Codex), a process that does not exit within
+  60 s is killed (`cli-session.ts`); no events for longer than `loop.silenceAlertMin` — a journal entry and a
+  notification, the session is not cut.
+- The `revert` stop cuts the iteration through interruption (rollback to the -failed-N branch and the stash) and keeps
+  the loop from continuing.
+- App crash: at start, agent processes of cut iterations are killed (the pid is checked by command), the iterations
+  get the "interrupted" outcome, and runs from `loop_runs` continue in their branches.
+- Writes of loop files and config are atomic (temporary file and rename).
+- Protected paths (`config.protectedPaths`, empty by default): `ProtectedPathsGuard` snapshots the repositories before
+  the session (HEAD, `git stash create`, contents of untracked protected files) and afterwards restores what was
+  touched, a committed change as a separate commit. Claude gets the same paths in `--disallowedTools`, all agents a
+  prompt section.
+- Push and merge by the agent (`loop.agentPush`, `loop.agentMerge`, off by default): `GitGuardPolicy` provides the
+  patterns `AgentSessionService` uses to cut the command for any agent, and `Bash(git push:*)` rules for Claude.
+  The loop itself pushes the branch after a run (`loop.pushBranch`).
+- Loop memory (`config.memory.compactTokens`, 12 000 by default, 0 — off): `MemoryCompactor` (report module) after a
+  finished iteration moves the oldest entries of overgrown decisions/analysis to `.autopilot/archive`
+  (`InsightsService.rotate`, `MemoryRotationPolicy`), no model involved. Archive plus file is an unchanged history, so
+  the report marks (`file_marks`) are counted over it. The agent gets `memoryArchiveAddendum`: search the archive.
+- Subscription limit (`LimitPolicy`): first the agent event (`rate_limit_event` for Claude), then the session error
+  texts (error result, error, stderr, lines outside the stream; not the whole output), for a custom CLI
+  `limitPattern` and `limitExitCodes`. The reset time is parsed from the text and the wait lasts until it. A session
+  that fails within seconds without actions means "agent unavailable". Agent limits are stored by `agentKey`, not by
+  queue position.
+- Independent review (`config.review`): `CodeReviewService` — a `review` iteration every N iterations with commits,
+  on a button or as a one-off run (`loop.reviewOnce`, scope `new` or `project`; in a running loop — before the next
+  iteration). What: `new` — per repository, the commits after the previous review mark
+  (`.autopilot/review-marks.json`); the first review starts from the fork off the main branch, on the main branch
+  itself the whole repository; `project` — a full audit. Who: `reviewerQueue` — the first reviewer (auto — an agent of
+  another provider) and the other queue agents in case of a limit, each with its own review model (`review.models`,
+  otherwise the "Planning" profile). The reviewer writes JSON findings to logs, its edits are rolled back, findings at
+  or above `minSeverity` become `[review]` tasks at the top of the backlog; the mark moves after a readable report. A
+  review is not counted as a loop failure.
+- Workflow (`config.workflow`): `delivery` iterative or complete — in the second, `workflowAddendum` requires finishing
+  the feature in all `layers` with `content` (none, sample, full) and queuing unfinished parts as next tasks.
+  `newTasks` (`taskAuthor` — accounting for whether there is a product manager): agent — the agent creates tasks
+  itself; pm — on an empty backlog and on a button the product manager plans (`AcceptanceService.plan`, a plan
+  iteration with its model, tasks with origin pm), the agent only splits its own; human — `LoopEngine` ends the run on
+  an empty backlog.
+  Work: the loop takes the first open task; a task without subtasks gets one — itself. An iteration does one subtask.
+  The agent works with the backlog via the `autopilot task` command (show, done, split, block, add, list, search): the
+  session gets a token (`AgentTaskGateway`, rights by role: work, plan, read) and a folder with a wrapper at the front
+  of PATH (`installAgentCli`: the app executable in Node mode runs `bin/autopilot.mjs`), and the command goes to the
+  app socket (`agent.task`). The prompt gets the task, requirements, subtask progress and a short command list
+  (`AgentTaskViewPolicy`). A committed but unmarked subtask is closed by the loop.
+  Acceptance (`workflow.acceptance`, only in complete; `acceptanceActive` — at least one of the two roles is on): the
+  product manager (`acceptance.pm`: its own models in the reviewer queue, `maxReturns`, `scope` task or flow — only
+  what was done or the whole scenario, `check` auto, code or live, `strictness`, `aspects`, `criteria`) writes
+  requirements before the work in a `spec` iteration — checks the task against the project goal and the reference,
+  splits it into subtasks or rejects it. When all subtasks are closed, `AcceptanceService` runs the tech review
+  (`acceptance.techReview`) — the "Code review" reviewer looks only at the task's commits (bases are in the task row);
+  in a repeat round, after the previous one (`scope` round) or everything again (`scope` task); threshold and rules —
+  `techReviewSettings` on top of "Code review". It moves the regular review mark if it covered everything unreviewed.
+  While the tech review finds something important, the product manager does not start. Then the product manager
+  decides on the requirements in an `acceptance` iteration (browser per `check` and `browser.mode`). Returns are
+  subtasks of the same task; the roles have their own counters: when the tech review runs out, the product manager
+  decides on its remarks; when the product manager runs out or no roles remain, the task is blocked. Rules —
+  `AcceptancePolicy`; the checkers' edits are rolled back, the backlog is read-only for them. [review] tasks (review
+  findings as subtasks of one task) skip acceptance.
+- Browser (`config.browser.mode`): tagged — by tags, always — tasks and fixes, never — nobody. A tool answer
+  "extension is not connected" gives one warning and notification per run; `app.checkBrowser` checks the connection
+  with a short haiku session with `--chrome`.
+- Project settings are split into tabs; sections, tabs and search words live in
+  `renderer/src/lib/settings-index.ts`, used by the screen's search field and the command palette. App settings
+  sections are indexed there too (`appSettingsSections`).
+- Documentation (`config.docs`: `scope` auto or listed, `files`, `optimize`, `everyIterations`, 10 by default): after
+  N tasks with commits since the previous check — a separate `docs` iteration (`DocsUpkeepPolicy`, `docsUpkeepPrompt`
+  with commits per repository); without edits it is "empty", but not a failure. Changing the agent adds its file
+  (`withAgentDocs`).
+- An iteration stores `work` — a snapshot of the task and subtask (with origin) at start: "Progress" shows the iteration
+  kind, the task and its subtasks (`backlog.get`); the link opens the task in the backlog (`?item=`).
 
-## Параллельная работа и порядок задач
+## Parallel work and task order
 
-- Порядок задач (`backlog_items.after`, `TaskOrderPolicy`): задача готова, когда каждая предшественница сделана и её
-  ветка не ждёт слияния (`merge` pending или failed держит); удалённая не держит, заблокированная держит. Цикл берёт
-  первую готовую (`BacklogService.ready`), агент получает итоги предшественниц в задаче (`AgentTaskViewPolicy.work`)
-  и заводит цепочки полем `after` (id, точное название или `prev`). Круги запрещены (`setAfter`).
-- Обсуждение видит открытые задачи с короткими номерами (`#a1b2c3d4`, `shortTaskId`, поиск ссылки — `findTaskByRef`)
-  и правит стоящие задачи блоком `autopilot-edit` (поля, `after`, `solo`, место, удаление). `BacklogService.edit`
-  сначала проверяет всю пачку (ссылки, круги после всех правок), потом пишет. Метка `solo` (`SOLO_TAG`) — задача
-  идёт одна при параллельной работе, сверх эксклюзивных меток настроек.
-- Планирование правит стоящие задачи командой `autopilot task edit` в пределах `workflow.planEdits` (none, order —
-  after/solo/место, all — ещё тексты и метки; удаляет только человек). `BacklogRepository.applyEdits` пишет пачку одной
-  транзакцией и для итерации агента запоминает прежние значения в `backlog_edits`; `revert` итерации их возвращает.
-- Проверка человеком (`workflow.humanCheck`: scope marked — метка `check`, all — все; wait dependents/loop).
-  `AcceptanceService.complete` — единственное место, где цикл закрывает задачу сделанной: с проверкой она получает
-  `backlog_items.human_check = pending` (`HumanCheckPolicy`), держит задачи «после» себя (`TaskOrderPolicy`), а в режиме
-  loop — всю новую работу (`LoopEngine.waitForChecks`, фаза `waiting-check`; `ParallelLoop` не раздаёт задачи).
-  Решение — `LoopEngine.resolveCheck`: принять или вернуть (замечание — подзадача, задача первой, `returnItem`).
-- Итерация хранит снимок задачи (`IterationWork`: слот, метки, предшественницы с состоянием) —
-  `BacklogService.iterationWork`; «Ход» показывает его пометками (`components/work-marks.tsx`).
-- `config.parallel.slots > 1` — `ParallelLoop` (`loop/application/parallel`) вместо цикла в самих репозиториях. Слот —
-  копии репозиториев (`WorktreePool`, папка `worktrees/<проект>/slot-N` в данных приложения, та же раскладка) и
-  `SlotProject`: `repoDir`/`workDir` — копия, `sourceDir` — папка проекта, `env`/`ports`/`expand` — порты слота
-  (`{port:имя}` в командах проверок и подготовки). Папки `parallel.copyDirs` (по умолчанию `node_modules`) новая копия
-  клонирует из папки проекта (`platform/files/clone-dir.ts`: `cp -c` на macOS, reflink на Linux) до команды подготовки;
-  относительные ссылки ведут к соседям той же копии. Сессии с браузером при `parallel.liveAlone` идут по одной (`LiveAppLock` в
-  `run-context.ts`, занимает `AgentSessionService.run`): приложение проекта обычно живёт на общих базе и портах. Пока браузер занят, `SlotSchedulingPolicy.pick` даёт
-  свободному слоту первую готовую задачу без браузера (`AgentProfilePolicy.usesBrowser`). Ветки задач слотов пушатся
-  в конце запуска вместе с веткой запуска (`ParallelHost.recordTaskBranch`). Контекст слота — свой `RunContext` с `SlotRun` (стоп общий с
-  запуском), лимиты агентов и номера итераций — общие (`AgentLimits`, `IterationNumbers`). Слот ведёт задачу до конца
-  в её ветке от основной; ревью, сверка документации и планирование — по одному слоту за раз, их коммиты становятся
-  сделанной задачей в очереди (`BacklogService.addMerge`). Эксклюзивные метки и `solo` — `SlotSchedulingPolicy`.
-  Копии удаляются кнопкой в настройках и вместе с проектом (`LoopActivity.removeWorktrees`).
-  Окружения слотов (`parallel.start`/`stop`) ведёт один реестр `SlotEnvironments`: цикл поднимает окружение перед
-  работой слота и гасит в конце запуска, человек — кнопкой на карточке слота (`loop.environments`,
-  `loop.environmentAction`, событие `environments`) и без запуска, на копии как она есть (`WorktreePool.attach`).
-  Поднятое человеком переживает запуск; слот запуска встаёт на порты уже поднятого окружения. Удаление копий и выход
-  из приложения гасят все окружения.
-- Очередь слияния (`MergeQueue`) — задачи с `merge` pending/failed в базе (переживает стоп и падение), ход — в
-  памяти движка. Своя копия `merge`: перебазирование на основную, конфликт и красная проверка — сессии итерации вида
-  `merge`, проверки на результате, ручной гейт (`parallel.merge`), перемотка ветки запуска в папке проекта
-  (`GitClient.fastForward`: `merge --ff-only` для выбранной ветки, иначе `update-ref` со старым значением) во всех
-  репозиториях или ни в одном. Сбой — `merge: failed`, ветка цела; «Убрать» блокирует задачу. «Слить» при
-  остановленном цикле — разовый запуск `once: 'merge'`. Окно: `loop.merges`, `loop.mergeAction`, событие `merges`.
+- Task order (`backlog_items.after`, `TaskOrderPolicy`): a task is ready when every predecessor is done and its branch
+  is not waiting to merge (`merge` pending or failed holds it); a deleted one does not hold, a blocked one does. The
+  loop takes the first ready one (`BacklogService.ready`), the agent gets the predecessors' outcomes in the task
+  (`AgentTaskViewPolicy.work`) and creates chains with the `after` field (id, exact title or `prev`). Cycles are
+  forbidden (`setAfter`).
+- The discussion sees open tasks with short numbers (`#a1b2c3d4`, `shortTaskId`, reference lookup — `findTaskByRef`)
+  and edits existing tasks with an `autopilot-edit` block (fields, `after`, `solo`, position, deletion).
+  `BacklogService.edit` validates the whole batch first (references, cycles after all edits), then writes. The `solo`
+  tag (`SOLO_TAG`) — the task runs alone in parallel work, on top of the exclusive tags in settings.
+- Planning edits existing tasks with `autopilot task edit` within `workflow.planEdits` (none, order — after/solo/position,
+  all — also texts and tags; only the human deletes). `BacklogRepository.applyEdits` writes the batch in one transaction
+  and, for an agent iteration, records the previous values in `backlog_edits`; the iteration's `revert` restores them.
+- Human check (`workflow.humanCheck`: scope marked — the `check` tag, all — every task; wait dependents/loop).
+  `AcceptanceService.complete` is the only place where the loop marks a task done: with a check, it gets
+  `backlog_items.human_check = pending` (`HumanCheckPolicy`), holds the tasks "after" it (`TaskOrderPolicy`), and in loop
+  mode all new work (`LoopEngine.waitForChecks`, phase `waiting-check`; `ParallelLoop` hands out no tasks).
+  The decision — `LoopEngine.resolveCheck`: accept or return (the remark becomes a subtask, the task goes first,
+  `returnItem`).
+- An iteration stores a snapshot of the task (`IterationWork`: slot, tags, predecessors with their state) —
+  `BacklogService.iterationWork`; "Progress" shows it as marks (`components/work-marks.tsx`).
+- `config.parallel.slots > 1` — `ParallelLoop` (`loop/application/parallel`) instead of the loop in the repositories
+  themselves. A slot is a copy of the repositories (`WorktreePool`, folder `worktrees/<project>/slot-N` in the app data,
+  same layout) and a `SlotProject`: `repoDir`/`workDir` — the copy, `sourceDir` — the project folder,
+  `env`/`ports`/`expand` — the slot's ports (`{port:name}` in check and setup commands). Folders in
+  `parallel.copyDirs` (`node_modules` by default) are cloned into a new copy from the project folder
+  (`platform/files/clone-dir.ts`: `cp -c` on macOS, reflink on Linux) before the setup command; relative links point to
+  neighbours in the same copy. With `parallel.liveAlone`, browser sessions run one at a time (`LiveAppLock` in
+  `run-context.ts`, held by `AgentSessionService.run`): the project app usually lives on a shared database and ports.
+  While the browser is busy, `SlotSchedulingPolicy.pick` gives a free slot the first ready task without a browser
+  (`AgentProfilePolicy.usesBrowser`). Slot task branches are pushed at the end of the run together with the run branch
+  (`ParallelHost.recordTaskBranch`). A slot context is its own `RunContext` with a `SlotRun` (the stop is shared with
+  the run); agent limits and iteration numbers are shared (`AgentLimits`, `IterationNumbers`). A slot carries a task to
+  the end in its branch off the main one; review, docs check and planning take one slot at a time, and their commits
+  become a done task in the queue (`BacklogService.addMerge`). Exclusive tags and `solo` — `SlotSchedulingPolicy`.
+  Copies are removed with a button in settings and together with the project (`LoopActivity.removeWorktrees`).
+  Slot environments (`parallel.start`/`stop`) are owned by one registry, `SlotEnvironments`: the loop starts an
+  environment before the slot works and stops it at the end of the run, the human uses the button on the slot card
+  (`loop.environments`, `loop.environmentAction`, the `environments` event), also without a run, on the copy as it is
+  (`WorktreePool.attach`). An environment the human started outlives the run; the run's slot takes the ports of an
+  environment already up. Removing copies and quitting the app stop all environments.
+- Merge queue (`MergeQueue`) — tasks with `merge` pending/failed in the database (survives a stop and a crash); its
+  progress is in the engine's memory. Its own `merge` copy: rebase onto the main branch, a conflict and a red check are
+  sessions of a `merge` iteration, checks on the result, a manual gate (`parallel.merge`), fast-forward of the run
+  branch in the project folder (`GitClient.fastForward`: `merge --ff-only` for the checked-out branch, otherwise
+  `update-ref` with the old value) in all repositories or none. A failure — `merge: failed`, the branch is intact;
+  "Remove" blocks the task. "Merge" with the loop stopped is a one-off run `once: 'merge'`. Window: `loop.merges`,
+  `loop.mergeAction`, the `merges` event.
 
-## Настройки цикла, экономящие токены
+## Loop settings that save tokens
 
-Автоблокировка задачи после N откатов подряд, потолок одной сессии (`--max-budget-usd` у Claude), лимиты запуска,
-расписание и ожидание зарядки, предупреждение о дорогой итерации (`CostAnomalyPolicy`), пересказ отчёта только по
-кнопке и с кэшем по содержанию.
+Automatic task blocking after N rollbacks in a row, a cap per session (`--max-budget-usd` for Claude), run limits,
+the schedule and waiting for power, a warning about an expensive iteration (`CostAnomalyPolicy`), the report retelling
+only on a button and cached by content.
 
-## Настройки
+## Settings
 
-Экран настроек проекта и приложения двухуровневый: «Основные» (режим работы, проект, агент, модели, метки задач,
-субагенты, лимиты и расписание, репозитории) и «Расширенные» (`?mode=advanced`: тонкая настройка цикла, переменные промптов
-`config.variables`, окружение агента, копирование из другого проекта). Пресеты режима — `components/settings-extras.tsx`.
-Новая настройка конфигурации получает значение по умолчанию в zod-схеме, чтобы старые config.json читались.
+The project and app settings screens have two levels: "Basic" (work mode, project, agent, models, task tags,
+subagents, limits and schedule, repositories) and "Advanced" (`?mode=advanced`: loop fine tuning, prompt variables
+`config.variables`, agent environment, copying from another project). Mode presets — `components/settings-extras.tsx`.
+A new config setting gets a default in the zod schema so that older config.json files still load.
 
-## Следы Autopilot
+## Autopilot traces
 
-Ссылки на проект — `src/shared/brand.ts` (последний релиз, репозиторий, issues, CONTRIBUTING); окно открывает их по
-имени (`app.openLink`), не по адресу. `loop.trailer` (по умолчанию включён): после принятия итерации цикл дописывает
-в её коммиты трейлер `Shipped-With: Autopilot <…/releases/latest>` (`GitClient.addTrailer`: rebase --exec с amend,
-без хуков, без дублей), до того как итерация запомнит sha. «Поделиться» в отчёте (`components/share-dialog.tsx`,
-`lib/share-card.ts`): карточка 1200×630 на canvas (копирование, сохранение через `app.saveImage`) и бейдж
-shields.io для README; отчёт с тремя и больше задачами сам предлагает поделиться (`offer.share`, закрывается
-навсегда). Раздел «Открытый проект» в настройках приложения зовёт форкать и присылать pull request.
+Project links live in `src/shared/brand.ts` (latest release, repository, issues, CONTRIBUTING); the window opens them
+by name (`app.openLink`, `app.share`), never by address. `loop.trailer` (on by default): after an iteration is
+accepted, the loop appends the `Shipped-With: Autopilot <…/releases/latest>` trailer to its commits
+(`GitClient.addTrailer`: rebase --exec with amend, no hooks, no duplicates) before the iteration records the shas.
+"Share" in the report (`components/share-dialog.tsx`, `lib/share-card.ts`): a 1200×630 canvas card in the chosen
+language (copy, save via `app.saveImage`), post text with the link and X/LinkedIn/Telegram intents, and a shields.io
+badge for the README; a report with three or more tasks offers sharing on its own (`offer.share`, dismissible
+forever). The "Open source" section in the app settings invites forks and pull requests.
 
-## Безопасность
+## Security
 
-Окно в песочнице без Node; IPC принимается только от страницы приложения; навигация и разрешения запрещены;
-Finder открывает только папки подключённых проектов; сокет CLI доступен только владельцу (файл 0600, на Windows — именованный канал); токен Telegram шифруется
-`safeStorage` и в окно не отдаётся.
-Команды проверок — из конфигурации проекта и выполняются оболочкой пользователя: это осознанная возможность.
+The window is sandboxed without Node; IPC is accepted only from the app page; navigation and permissions are denied;
+Finder opens only folders of connected projects; the CLI socket is owner-only (0600 file, a named pipe on Windows);
+the Telegram token is encrypted with `safeStorage` and never sent to the window.
+Check commands come from the project config and run in the user's shell: this is a deliberate feature.
 
-## Дизайн
+## Design
 
-Мир «самописца»: лента итераций (`components/strip-chart.tsx`) — главный элемент. Словарь состояний один на всё
-приложение (`lib/vocabulary.ts`): готово, план, пусто, откат, оборвано, идёт — с формой отметки и цветом.
-Токены цвета — в `styles.css` для светлой и тёмной темы; новые цвета добавляются туда, не в компоненты.
-Контекст дизайна: `PRODUCT.md`, `.impeccable/`.
+The "chart recorder" world: the iteration strip (`components/strip-chart.tsx`) is the main element. One state
+vocabulary for the whole app (`lib/vocabulary.ts`): done, plan, empty, rollback, interrupted, running — each with a
+mark shape and a color. Color tokens live in `styles.css` for the light and dark themes; new colors go there, not into
+components. Design context for the impeccable tool: `PRODUCT.md` and `.impeccable/`, kept locally by the author and
+ignored by git.
 
-## Языки
+## Languages
 
-- Словари — `src/shared/i18n/{en,ru}/<пространство>.ts` (i18next). Английский — исходный, русский объявлен
-  `satisfies Translation<typeof en>`: пропущенный или лишний ключ — ошибка tsc. Ключи вызываются с пространством
-  (`t('errors:chatEmpty')`), типы проверяют и их, и шаблонные ключи вида ``t(`loop:phase.${phase}`)``.
-  Множественные формы — суффиксы `_one`/`_other` (русскому добавляются `_few`/`_many`). Новое пространство
-  регистрируется в `resources.ts`.
-- Экземпляр — `shared/i18n/instance.ts`: модуль общий, но у главного процесса и окна свои экземпляры. Главный
-  ставит язык из настроек (`AppSettings.language`: system, en, ru; `locale` — раскрытый) и на смене шлёт событие
-  `locale`; окно получает язык при открытии аргументом процесса (`LOCALE_ARGUMENT`), а на событие пересобирает
-  дерево (`LocaleRoot`) и перечитывает запросы. Меню, трей и команды Telegram пересобираются там же.
-- Тексты главного процесса (ошибки `DomainError`, журнал цикла, уведомления, Telegram, промпты агентам)
-  составляются на языке в момент записи: старые строки журнала и итоги итераций остаются на прежнем языке.
-- Значения по умолчанию с текстом (слои доводки, аспекты приёмки, правила коммитов, шаблоны промптов,
-  субагенты) — функции, а не константы: проект получает их на языке, на котором его заводят.
-- Сообщения схем zod — ключи `v('…')` из `validation.ts`, текст на языке показа даёт `issueText`/`issueWithPath`.
-- Форматы дат и чисел — через `intlTag()`/`formatDate`, не `'ru-RU'`. Номер итерации — `ui:number` (#7 / №7).
-- CLI (`bin/autopilot.mjs`) вне сборки, его словарь — `bin/cli-texts.mjs`; язык он спрашивает у приложения
-  (`app.settings`), сессии агента получают его в `AUTOPILOT_LOCALE`, без приложения — `LANG`.
-- README — английский (`README.md`) и русский (`README.ru.md`), правятся вместе.
+- Dictionaries — `src/shared/i18n/{en,ru}/<namespace>.ts` (i18next). English is the source, Russian is declared
+  `satisfies Translation<typeof en>`: a missing or extra key is a tsc error. Keys are called with the namespace
+  (`t('errors:chatEmpty')`); types check them as well as template keys like ``t(`loop:phase.${phase}`)``.
+  Plural forms use the `_one`/`_other` suffixes (Russian adds `_few`/`_many`). A new namespace is registered in
+  `resources.ts`.
+- The instance — `shared/i18n/instance.ts`: the module is shared, but the main process and the window have their own
+  instances. The main process sets the language from settings (`AppSettings.language`: system, en, ru; `locale` — the
+  resolved one) and sends the `locale` event on change; the window gets the language at open as a process argument
+  (`LOCALE_ARGUMENT`) and on the event rebuilds the tree (`LocaleRoot`) and refetches queries. The menu, tray and
+  Telegram commands are rebuilt there too.
+- Main process texts (`DomainError` errors, the loop journal, notifications, Telegram, agent prompts) are composed in
+  the language at the moment of writing: old journal lines and iteration outcomes keep their language.
+- Defaults with text (finishing layers, acceptance aspects, commit rules, prompt templates, subagents) are functions,
+  not constants: a project gets them in the language it is created in.
+- zod schema messages are `v('…')` keys from `validation.ts`; `issueText`/`issueWithPath` give the text in the display
+  language.
+- Date and number formats go through `intlTag()`/`formatDate`, not `'ru-RU'`. The iteration number is `ui:number`
+  (#7 / №7).
+- The CLI (`bin/autopilot.mjs`) is outside the build, its dictionary is `bin/cli-texts.mjs`; it asks the app for the
+  language (`app.settings`), agent sessions get it in `AUTOPILOT_LOCALE`, without the app — `LANG`.
+- The README exists in English (`README.md`) and Russian (`README.ru.md`); edit them together.
 
-## Правила
+## Rules
 
-- Комментарии — на русском, описывают текущее поведение. Тексты для человека и агента — только ключами словаря (см. «Языки»), строкой в коде их не пишут.
-- Явный код: модификаторы доступа у членов классов, без `as` (кроме `as const`), `any`, `ts-ignore`, пустых catch,
-  побочных эффектов в `filter` и скрытой мутации.
-- Политики, мапперы и сервисы — классы. Правила и числа — в политиках и конфигурации, не в сервисах.
-- Запросы через TypeORM (find-опции, QueryBuilder); выражения SQL — только где ORM не может, с комментарием.
-- Новый вызов главного процесса: тип в `ApiContract`, обработчик со схемой в `ApiRouter`, хук в `lib/queries.ts`.
-- Autopilot не запускает проект, пока в его папке жив старый скрипт цикла `loop.bash`: два цикла помешали бы друг другу.
+- Code comments are in Russian and describe current behaviour. Texts for the human and the agent go only through
+  dictionary keys (see "Languages"), never as strings in code.
+- Explicit code: access modifiers on class members, no `as` (except `as const`), `any`, `ts-ignore`, empty catch,
+  side effects in `filter` or hidden mutation.
+- Policies, mappers and services are classes. Rules and numbers live in policies and config, not in services.
+- Queries go through TypeORM (find options, QueryBuilder); SQL expressions only where the ORM cannot, with a comment.
+- A new main process call: a type in `ApiContract`, a handler with a schema in `ApiRouter`, a hook in `lib/queries.ts`.
+- Autopilot does not start a project while the old `loop.bash` loop script is alive in its folder: two loops would get
+  in each other's way.

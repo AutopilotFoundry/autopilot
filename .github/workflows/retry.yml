@@ -1,5 +1,5 @@
-# Перезапуск сборки, когда GitHub не выдал машину: задание упало, так и не начавшись («not acquired by Runner»,
-# нехватка машин macOS arm64). Настоящие ошибки — типы, lint, сборка — не перезапускаются. Не больше трёх попыток
+# Reruns the build when GitHub did not provide a machine: the job failed without starting (“not acquired by Runner”,
+# a shortage of macOS arm64 machines). Real errors — types, lint, build — are not rerun. At most three attempts
 name: retry
 
 on:
@@ -15,19 +15,19 @@ jobs:
     if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
     runs-on: ubuntu-latest
     steps:
-      - name: Перезапустить задания, которым не досталась машина
+      - name: Rerun jobs that got no machine
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           REPO: ${{ github.repository }}
         run: |
-          # Задание без машины не получает runner_name и не выполняет ни одного шага
+          # A job without a machine gets no runner_name and runs no steps
           starved=$(gh api "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs" --paginate \
             --jq '[.jobs[] | select(.conclusion == "failure" and ((.runner_name // "") == "" or (.steps | length) == 0))] | length')
           if [ "$starved" -eq 0 ]; then
-            echo "Упало не из-за машины: перезапуск не нужен"
+            echo "Failed for a reason other than a missing machine: no rerun needed"
             exit 0
           fi
-          echo "Без машины осталось заданий: $starved — перезапускаю упавшие"
+          echo "Jobs left without a machine: $starved — rerunning the failed ones"
           gh run rerun "$RUN" --failed -R "$REPO"
