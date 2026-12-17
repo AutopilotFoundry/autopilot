@@ -25,6 +25,7 @@ export const keys = {
   backlogHolders: (id: string) => ['backlog', id, 'holders'] as const,
   awaitingCheck: (id: string) => ['backlog', id, 'awaiting-check'] as const,
   merges: (id: string) => ['merges', id] as const,
+  environments: (id: string) => ['environments', id] as const,
   tree: (id: string) => ['tree', id] as const,
   chat: (id: string) => ['chat', id] as const,
   chatArchives: (id: string) => ['chat-archives', id] as const,
@@ -43,6 +44,15 @@ export function useProject(projectId: string) {
   return useQuery({
     queryKey: keys.project(projectId),
     queryFn: () => call('projects.get', { projectId }),
+  });
+}
+
+// Окружения слотов параллельной работы: обновляются событием 'environments'
+export function useEnvironments(projectId: string, enabled = true) {
+  return useQuery({
+    queryKey: keys.environments(projectId),
+    queryFn: () => call('loop.environments', { projectId }),
+    enabled,
   });
 }
 

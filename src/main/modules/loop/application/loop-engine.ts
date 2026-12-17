@@ -16,7 +16,7 @@ import type { GitClient } from '../../../platform/git/git.client';
 import { DomainError } from '../../../shared/domain-error';
 import { formatDate, t } from '../../../shared/i18n';
 import type { BacklogService } from '../../backlog';
-import type { Project, ProjectService } from '../../project';
+import type { Project, ProjectService, SlotProject } from '../../project';
 import type { SettingsRepository } from '../../settings';
 import { LoopRun } from '../domain/loop-run.entity';
 import type { BranchPolicy } from '../domain/polices/branch.policy';
@@ -31,6 +31,7 @@ import type { IterationRunner } from './iteration-runner.service';
 import { MergeQueue } from './parallel/merge-queue';
 import type { MergeQueueDeps } from './parallel/merge-queue';
 import { ParallelLoop } from './parallel/parallel-loop';
+import type { SlotEnvironments } from './parallel/slot-environments';
 import type { WorktreePool } from './parallel/worktree-pool';
 import type { AgentRegistryPort } from './ports/agent-runner.port';
 import type { ForeignLoopDetectorPort } from './ports/foreign-loop-detector.port';
@@ -61,7 +62,12 @@ export interface LoopEngineDeps extends RunContextDeps {
   power: PowerSource;
   schedule: SchedulePolicy;
   // Параллельная работа: копии репозиториев, распределение задач по слотам и очередь слияния
-  parallel: { pool: WorktreePool; scheduling: SlotSchedulingPolicy; merges: MergeQueueDeps };
+  parallel: {
+    pool: WorktreePool;
+    environments: SlotEnvironments;
+    scheduling: SlotSchedulingPolicy;
+    merges: MergeQueueDeps;
+  };
   checks: HumanCheckPolicy;
   // Конец запуска: бесплатная сводка в уведомлении
   onRunFinished: (projectId: string, startedAt: string) => void;
@@ -174,6 +180,11 @@ export class LoopEngine {
       throw new DomainError('loop-stopped', t('errors:loopNotRunning'));
     this.parallel.setSlotPaused(slot, paused);
     return this.status;
+  }
+
+  // Копия слота идущего запуска; null — запуска нет или такого слота в нём нет
+  public slotProject(slot: number): SlotProject | null {
+    return this.run.isActive ? (this.parallel?.slotProject(slot) ?? null) : null;
   }
 
   // Поправка человека: текущая сессия агента останавливается и продолжается с указанием —
@@ -550,6 +561,7 @@ export class LoopEngine {
         budget: this.deps.budget,
         scheduling: this.deps.parallel.scheduling,
         pool: this.deps.parallel.pool,
+        environments: this.deps.parallel.environments,
         merges: this.mergeQueue,
       },
       {

@@ -3,6 +3,8 @@ import type {
   LoopStatus,
   MergeAction,
   MergeEntryView,
+  SlotEnvironmentAction,
+  SlotEnvironmentView,
   SteerMode,
   StopMode,
   StopSource,
@@ -120,11 +122,51 @@ export class LoopSupervisor {
     return this.engine(projectId).mergeAction(itemId, action);
   }
 
-  // Удалить копии репозиториев параллельной работы: место на диске; ветки и коммиты остаются
+  // Удалить копии репозиториев параллельной работы: место на диске; ветки и коммиты остаются. Окружения на
+  // копиях гасятся до удаления
   public async removeWorktrees(projectId: string): Promise<number> {
     if (this.isActive(projectId))
       throw new DomainError('loop-active', t('errors:loopActiveWorkdirs'));
-    return this.deps.engine.parallel.pool.removeAll(await this.deps.projects.get(projectId));
+    const { environments, pool } = this.deps.engine.parallel;
+    await environments.stopAll(projectId);
+    const removed = await pool.removeAll(await this.deps.projects.get(projectId));
+    environments.copiesChanged(projectId);
+    return removed;
+  }
+
+  public async environments(projectId: string): Promise<SlotEnvironmentView[]> {
+    return this.deps.engine.parallel.environments.views(await this.deps.projects.get(projectId));
+  }
+
+  // Окружение слота кнопкой человека. Подъём идёт в фоне: ответ приходит сразу, ход и сбой окно видит
+  // событием environments. Посреди запуска окружение встаёт на копию и порты его слота, без запуска — на копию
+  // как она есть. Поднятое человеком живёт, пока его не погасят
+  public async environmentAction(
+    projectId: string,
+    slot: number,
+    action: SlotEnvironmentAction,
+  ): Promise<SlotEnvironmentView[]> {
+    const { environments, pool } = this.deps.engine.parallel;
+    const project = await this.deps.projects.get(projectId);
+    const current = (await environments.views(project)).find(view => view.slot === slot);
+    if (current?.state === 'starting' || current?.state === 'stopping')
+      throw new DomainError('slot-env-busy', t('errors:slotEnvBusy', { slot }));
+    if (action === 'stop') {
+      void environments.stop(projectId, slot);
+      return environments.views(project);
+    }
+    if (!project.config.parallel.start.trim())
+      throw new DomainError('slot-env-command', t('errors:slotEnvNoCommand'));
+    const bound =
+      this.engines.get(projectId)?.slotProject(slot) ?? (await pool.attach(project, slot));
+    // Сбой подъёма реестр запоминает для карточки слота
+    environments.start(bound, true, new AbortController().signal).catch(() => undefined);
+    return environments.views(project);
+  }
+
+  // Выход из приложения: окружения всех слотов гасятся своими командами
+  public stopEnvironments(): Promise<void> {
+    return this.deps.engine.parallel.environments.stopAll();
   }
 
   public stop(projectId: string, mode: StopMode, source: StopSource = 'window'): LoopStatus {

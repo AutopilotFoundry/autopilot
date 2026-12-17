@@ -9,6 +9,7 @@ import type {
   TelegramLink,
 } from '@shared/api';
 import { ASSIST_FIELDS, assistChoiceSchema } from '@shared/assist';
+import { AUTOPILOT_LINK_NAMES, AUTOPILOT_LINKS, SHARE_TARGETS, shareUrl } from '@shared/brand';
 import { issueWithPath } from '@shared/i18n';
 import {
   attachmentFileSchema,
@@ -18,6 +19,7 @@ import {
   MAX_NOTE_TEXT,
   MERGE_ACTIONS,
   noteScopeSchema,
+  SLOT_ENVIRONMENT_ACTIONS,
   STEER_MODES,
   STOP_MODES,
   STOP_SOURCES,
@@ -45,6 +47,7 @@ import type { ProjectSummaryQuery } from './project-summary.query';
 // Возможности окна, которые даёт Electron: диалоги, Finder и сведения об окружении
 export interface DesktopActions {
   pickFolder(title: string): Promise<string | null>;
+  saveImage(name: string, png: Buffer): Promise<string | null>;
   openPath(path: string): Promise<void>;
   openExternal(url: string): Promise<void>;
   environment(): Promise<EnvironmentInfo>;
@@ -380,6 +383,17 @@ export class ApiRouter {
           .parse(input);
         return loops.setSlotPaused(parsed.projectId, parsed.slot, parsed.paused);
       },
+      'loop.environments': (input: unknown) =>
+        loops.environments(projectRef.parse(input).projectId),
+      'loop.environmentAction': (input: unknown) => {
+        const parsed = projectRef
+          .extend({
+            slot: z.number().int().min(1).max(MAX_SLOTS),
+            action: z.enum(SLOT_ENVIRONMENT_ACTIONS),
+          })
+          .parse(input);
+        return loops.environmentAction(parsed.projectId, parsed.slot, parsed.action);
+      },
       'loop.merges': (input: unknown) => loops.merges(projectRef.parse(input).projectId),
       'loop.mergeAction': (input: unknown) => {
         const parsed = projectRef
@@ -659,6 +673,18 @@ export class ApiRouter {
         if (url) await desktop.openExternal(url);
         return null;
       },
+      'app.openLink': async (input: unknown) => {
+        const { link } = z.object({ link: z.enum(AUTOPILOT_LINK_NAMES) }).parse(input);
+        await desktop.openExternal(AUTOPILOT_LINKS[link]);
+        return null;
+      },
+      'app.share': async (input: unknown) => {
+        const { target, text } = z
+          .object({ target: z.enum(SHARE_TARGETS), text: z.string().max(1000) })
+          .parse(input);
+        await desktop.openExternal(shareUrl(target, text));
+        return null;
+      },
       'app.checkBrowser': async () => desktop.checkBrowser(),
       'app.setTelegramToken': async (input: unknown) =>
         settings.setTelegramToken(
@@ -674,6 +700,19 @@ export class ApiRouter {
       'app.toggleMini': () => {
         desktop.toggleMini();
         return null;
+      },
+      // Картинка приходит base64 и пишется только туда, куда человек выбрал в системном диалоге
+      'app.saveImage': async (input: unknown) => {
+        const { name, png } = z
+          .object({
+            name: z
+              .string()
+              .regex(/^[\w .-]+\.png$/)
+              .max(120),
+            png: z.string().max(20_000_000),
+          })
+          .parse(input);
+        return desktop.saveImage(name, Buffer.from(png, 'base64'));
       },
       'app.pickFolder': async (input: unknown) =>
         desktop.pickFolder(z.object({ title: z.string() }).parse(input).title),

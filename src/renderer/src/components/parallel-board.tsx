@@ -12,6 +12,8 @@ import {
   Play,
   Power,
   RotateCcw,
+  Server,
+  ServerOff,
   SkipForward,
   Trash2,
 } from 'lucide-react';
@@ -19,11 +21,17 @@ import type { LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 
-import type { LoopStatus, MergeEntryView, MergeStep, SlotStatus } from '@shared/loop';
+import type {
+  LoopStatus,
+  MergeEntryView,
+  MergeStep,
+  SlotEnvironmentView,
+  SlotStatus,
+} from '@shared/loop';
 
 import { errorText } from '../lib/api';
 import { t } from '../lib/i18n';
-import { useAction, useMerges } from '../lib/queries';
+import { useAction, useEnvironments, useMerges } from '../lib/queries';
 import { phaseMeta, TONE_SOFT, TONE_TEXT, TONE_VAR } from '../lib/vocabulary';
 import type { Tone } from '../lib/vocabulary';
 
@@ -47,18 +55,24 @@ const STEP_ICONS: Record<MergeStep, LucideIcon> = {
 };
 
 // Параллельная работа в «Ходе»: слоты — что делает каждый агент, и очередь слияния — какие ветки ждут попадания
-// в основную. Без запуска слоты из настроек видны пустыми карточками. При одном слоте и пустой очереди панели нет
+// в основную. Без запуска слоты из настроек видны пустыми карточками. При одном слоте и пустой очереди панели нет.
+// С командой окружения в настройках каждая карточка поднимает и гасит окружение своей копии
 export function ParallelBoard({
   projectId,
   status,
   slotCount,
+  hasEnvironment,
 }: {
   projectId: string;
   status: LoopStatus;
   slotCount: number;
+  hasEnvironment: boolean;
 }) {
   const merges = useMerges(projectId);
   const entries = merges.data ?? [];
+  const environments = useEnvironments(projectId, hasEnvironment && slotCount > 1);
+  const environmentOf = (slot: number): SlotEnvironmentView | null =>
+    hasEnvironment ? (environments.data?.find(view => view.slot === slot) ?? null) : null;
   const resting = status.slots.length === 0 && slotCount > 1;
   if (status.slots.length === 0 && !resting && entries.length === 0) return null;
   return (
@@ -70,7 +84,12 @@ export function ParallelBoard({
           </SectionTitle>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
             {Array.from({ length: slotCount }, (_, index) => (
-              <RestingSlotCard key={index} slot={index + 1} />
+              <RestingSlotCard
+                key={index}
+                projectId={projectId}
+                slot={index + 1}
+                environment={environmentOf(index + 1)}
+              />
             ))}
           </div>
         </section>
@@ -82,7 +101,13 @@ export function ParallelBoard({
           </SectionTitle>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
             {status.slots.map(slot => (
-              <SlotCard key={slot.slot} projectId={projectId} status={status} slot={slot} />
+              <SlotCard
+                key={slot.slot}
+                projectId={projectId}
+                status={status}
+                slot={slot}
+                environment={environmentOf(slot.slot)}
+              />
             ))}
           </div>
         </section>
@@ -141,10 +166,12 @@ function SlotCard({
   projectId,
   status,
   slot,
+  environment,
 }: {
   projectId: string;
   status: LoopStatus;
   slot: SlotStatus;
+  environment: SlotEnvironmentView | null;
 }) {
   const [dialog, setDialog] = useState<'steer' | 'abort' | 'check' | null>(null);
   const pause = useAction('loop.slotPause');
@@ -202,6 +229,7 @@ function SlotCard({
           {t('progress:slot.stopping')}
         </p>
       ) : null}
+      {environment ? <EnvironmentState environment={environment} /> : null}
       <footer className="mt-auto flex items-center justify-between gap-2 border-t border-line pt-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {slot.branch ? (
@@ -217,6 +245,9 @@ function SlotCard({
           ))}
         </div>
         <div className="flex shrink-0 items-center">
+          {environment ? (
+            <EnvironmentButton projectId={projectId} environment={environment} />
+          ) : null}
           {!status.stopRequested ? (
             <IconButton
               icon={slot.paused ? Play : Pause}
@@ -275,15 +306,102 @@ function SlotCard({
   );
 }
 
-// Слот без запуска: цикл стоит, слот начнёт работу при запуске
-function RestingSlotCard({ slot }: { slot: number }) {
+// Слот без запуска: цикл стоит, слот начнёт работу при запуске. Окружение его копии можно поднять и без цикла
+function RestingSlotCard({
+  projectId,
+  slot,
+  environment,
+}: {
+  projectId: string;
+  slot: number;
+  environment: SlotEnvironmentView | null;
+}) {
   return (
     <SlotShell slot={slot} tone="idle" live={false} label={t('progress:slot.resting')}>
       <p className="flex items-start gap-2 text-[12.5px] leading-relaxed text-text-2">
         <Power aria-hidden className="mt-0.5 size-3.5 shrink-0" />
         {t('progress:slot.restingAbout')}
       </p>
+      {environment ? (
+        <>
+          <EnvironmentState environment={environment} />
+          <footer className="mt-auto flex items-center justify-between gap-2 border-t border-line pt-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              {environment.ports.map(port => (
+                <PortChip key={port.name} name={port.name} port={port.port} />
+              ))}
+            </div>
+            <EnvironmentButton projectId={projectId} environment={environment} />
+          </footer>
+        </>
+      ) : null}
     </SlotShell>
+  );
+}
+
+// Состояние окружения слота строкой: идёт подъём или остановка, работает, последний сбой с хвостом вывода
+function EnvironmentState({ environment }: { environment: SlotEnvironmentView }) {
+  const busy = environment.state === 'starting' || environment.state === 'stopping';
+  return (
+    <>
+      {busy ? (
+        <p className="inline-flex items-center gap-1.5 text-[12px] font-medium text-text-2">
+          <LoaderCircle aria-hidden className="size-3.5 animate-spin" />
+          {t(
+            environment.state === 'starting'
+              ? 'progress:slot.envStarting'
+              : 'progress:slot.envStopping',
+          )}
+        </p>
+      ) : null}
+      {environment.state === 'running' ? (
+        <p className="inline-flex items-center gap-1.5 text-[12px] font-medium text-ok">
+          <Server aria-hidden className="size-3.5" />
+          {t(environment.held ? 'progress:slot.envHeld' : 'progress:slot.envRunning')}
+        </p>
+      ) : null}
+      {environment.error && environment.state === 'stopped' ? (
+        <p
+          className="line-clamp-3 font-mono text-[11.5px] leading-snug whitespace-pre-wrap text-fail"
+          title={environment.error}>
+          {t('progress:slot.envFailed', { error: environment.error })}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+// Кнопка окружения слота: погашенное поднимает, работающее гасит; пока идёт подъём или остановка — недоступна
+function EnvironmentButton({
+  projectId,
+  environment,
+}: {
+  projectId: string;
+  environment: SlotEnvironmentView;
+}) {
+  const action = useAction('loop.environmentAction');
+  const running = environment.state === 'running';
+  const busy = environment.state === 'starting' || environment.state === 'stopping';
+  const label = action.error
+    ? errorText(action.error)
+    : running
+      ? t('progress:slot.envStop')
+      : environment.copied
+        ? t('progress:slot.envStart')
+        : t('progress:slot.envNoCopy');
+  return (
+    <IconButton
+      icon={running ? ServerOff : Server}
+      label={label}
+      disabled={busy || action.isPending || (!running && !environment.copied)}
+      onClick={() =>
+        action.mutate({
+          projectId,
+          slot: environment.slot,
+          action: running ? 'stop' : 'start',
+        })
+      }
+    />
   );
 }
 

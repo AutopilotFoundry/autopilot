@@ -124,6 +124,11 @@ export const errors = {
   mergeMissing: 'This task has no branch in the merge queue',
   mergeBusy: 'The queue is merging this branch right now: wait for it to finish',
   parallelNoBranch: 'Parallel work needs a branch: the project folder is in detached HEAD',
+  slotCopyMissing:
+    'Slot {{slot}} has no copy of the repositories yet: the first loop run creates it',
+  slotEnvNoCommand:
+    'No slot environment start command: set it in “Parallel work” in the project settings',
+  slotEnvBusy: 'The environment of slot {{slot}} is starting or stopping right now',
   slotMissing: 'There is no slot {{slot}}',
   slotAmbiguous: 'Several slots are working: choose the slot',
 };

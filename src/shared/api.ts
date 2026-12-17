@@ -6,6 +6,7 @@ import type {
   AssistSetupAnswer,
   AssistTarget,
 } from './assist';
+import type { AutopilotLink, ShareTarget } from './brand';
 import type { ChatArchiveEntry, ChatState } from './chat';
 import type { LanguageSetting, Locale } from './i18n';
 import type {
@@ -20,6 +21,8 @@ import type {
   MergeAction,
   MergeEntryView,
   NoteScope,
+  SlotEnvironmentAction,
+  SlotEnvironmentView,
   SteerMode,
   StopMode,
   StopSource,
@@ -44,7 +47,8 @@ export interface ProjectSummary {
   status: LoopStatus;
   lastIteration: IterationRecord | null;
   openTasks: number;
-  nextTask: string | null;
+  // Первая готовая задача бэклога: окно ведёт по ней в бэклог
+  nextTask: { id: string; title: string } | null;
   configError: string | null;
 }
 
@@ -225,6 +229,12 @@ export interface ApiContract {
   'loop.slotPause': {
     input: { projectId: string; slot: number; paused: boolean };
     output: LoopStatus;
+  };
+  // Окружения слотов параллельной работы и кнопка человека: поднять или погасить окружение копии слота
+  'loop.environments': { input: { projectId: string }; output: SlotEnvironmentView[] };
+  'loop.environmentAction': {
+    input: { projectId: string; slot: number; action: SlotEnvironmentAction };
+    output: SlotEnvironmentView[];
   };
   // Очередь слияния параллельной работы и решение человека по ветке в ней
   'loop.merges': { input: { projectId: string }; output: MergeEntryView[] };
@@ -428,7 +438,13 @@ export interface ApiContract {
   'app.checkUpdate': { input: null; output: UpdateState };
   // Открыть страницу релиза новой версии в браузере
   'app.openRelease': { input: null; output: null };
+  // Открыть страницу проекта Autopilot в браузере: репозиторий, как предложить правку, сообщить об ошибке
+  'app.openLink': { input: { link: AutopilotLink }; output: null };
+  // Окно публикации соцсети с текстом поста и ссылкой на Autopilot; адрес собирает главный процесс
+  'app.share': { input: { target: ShareTarget; text: string }; output: null };
   'app.pickFolder': { input: { title: string }; output: string | null };
+  // Сохранить картинку из окна (карточка «Поделиться») через системный диалог; null — человек отменил
+  'app.saveImage': { input: { name: string; png: string }; output: string | null };
   'app.openPath': { input: { path: string }; output: null };
 }
 

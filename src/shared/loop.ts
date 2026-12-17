@@ -68,6 +68,25 @@ export interface SlotPortLease {
   port: number;
 }
 
+// Окружение слота (серверы проекта из его копии): поднимает цикл перед работой слота или человек кнопкой
+export const SLOT_ENVIRONMENT_STATES = ['stopped', 'starting', 'running', 'stopping'] as const;
+export type SlotEnvironmentState = (typeof SLOT_ENVIRONMENT_STATES)[number];
+export const SLOT_ENVIRONMENT_ACTIONS = ['start', 'stop'] as const;
+export type SlotEnvironmentAction = (typeof SLOT_ENVIRONMENT_ACTIONS)[number];
+
+export interface SlotEnvironmentView {
+  slot: number;
+  state: SlotEnvironmentState;
+  // Порты поднятого окружения; у погашенного пусто
+  ports: SlotPortLease[];
+  // Поднял человек: окружение живёт и после конца запуска, пока его не погасят
+  held: boolean;
+  // Копия слота есть на диске: без неё поднимать нечего, копию создаёт первый запуск
+  copied: boolean;
+  // Хвост вывода последней неудачной команды подъёма или остановки
+  error: string | null;
+}
+
 // Шаг слияния ветки в основную: очередь → перебазирование → разрешение конфликта агентом → проверки → ожидание
 // кнопки человека (ручное слияние) → перемотка ветки. failed — не слилась, ждёт решения человека
 export const MERGE_STEPS = [
@@ -304,6 +323,8 @@ export type LoopEvent =
   | { type: 'config'; projectId: string }
   // Очередь слияния параллельной работы изменилась: ветка встала, прошла шаг, слилась или не слилась
   | { type: 'merges'; projectId: string }
+  // Окружение слота поднимается, поднялось, гасится или погасло
+  | { type: 'environments'; projectId: string }
   // Агент упёрся в лимит подписки: next — запасной, который продолжает работу, null — очередь исчерпана
   | { type: 'limit'; projectId: string; agent: string; limit: string; next: string | null }
   // Обсуждение проекта изменилось: новое сообщение, ход ответа агента, применённое предложение

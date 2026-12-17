@@ -18,6 +18,7 @@ import { AgentTaskGateway } from './application/agent-task.gateway';
 import { CodeReviewService } from './application/code-review.service';
 import { IterationRunner } from './application/iteration-runner.service';
 import { LoopSupervisor } from './application/loop-supervisor';
+import { SlotEnvironments } from './application/parallel/slot-environments';
 import { WorktreePool } from './application/parallel/worktree-pool';
 import { PromptRenderer } from './application/prompt-renderer';
 import { ProtectedPathsGuard } from './application/protected-paths.guard';
@@ -140,6 +141,7 @@ export function createLoopModule(deps: LoopModuleDeps) {
     notifier: deps.notifier,
     openProject: deps.openProject,
   });
+  const pool = new WorktreePool(deps.git, deps.processes, deps.worktreesDir);
   const supervisor = new LoopSupervisor({
     projects: deps.projects.service,
     iterations: deps.iterations.repository,
@@ -171,7 +173,8 @@ export function createLoopModule(deps: LoopModuleDeps) {
       openProject: deps.openProject,
       checks,
       parallel: {
-        pool: new WorktreePool(deps.git, deps.processes, deps.worktreesDir),
+        pool,
+        environments: new SlotEnvironments(pool, deps.bus),
         scheduling: new SlotSchedulingPolicy(profiles),
         merges: {
           git: deps.git,
