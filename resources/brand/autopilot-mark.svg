@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 100 100">
+  <!-- Знак Autopilot для README и сайтов: та же плитка, что у иконки приложения, но без полей под Dock —
+       плитка занимает весь холст, углы прозрачные -->
+  <defs>
+    <linearGradient id="emerald" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#38a868"/>
+      <stop offset="1" stop-color="#1a5a33"/>
+    </linearGradient>
+    <linearGradient id="silver" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e8eae9"/>
+      <stop offset="1" stop-color="#c4c8c6"/>
+    </linearGradient>
+  </defs>
+  <rect width="100" height="100" rx="22.5" fill="url(#emerald)"/>
+  <rect x="0.25" y="0.25" width="99.5" height="99.5" rx="22.25" fill="none" stroke="#ffffff" stroke-opacity="0.14" stroke-width="0.5"/>
+  <path d="M50 16 L84 82 L69 82 L50 45 L31 82 L16 82 Z" fill="url(#silver)"/>
+  <path d="M41 77 L50 68 L59 77" fill="none" stroke="#d9dcda" stroke-width="7" stroke-linecap="square" stroke-opacity="0.45"/>
+</svg>
