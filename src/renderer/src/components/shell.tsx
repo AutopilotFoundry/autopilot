@@ -153,21 +153,20 @@ export function ScreenHeader({
   actions?: ReactNode;
 }) {
   return (
-    <header className="drag flex min-h-[52px] shrink-0 items-center justify-between gap-4 border-b border-line px-8 pt-3 pb-3">
+    <header className="drag grid min-h-[52px] shrink-0 grid-cols-[minmax(0,1fr)_minmax(200px,440px)_minmax(max-content,1fr)] items-center gap-6 border-b border-line px-8 pt-3 pb-3">
       <div className="min-w-0">
         <h1 className="truncate text-[17px] font-semibold tracking-[-0.01em]">{title}</h1>
         {subtitle ? <p className="truncate text-[12.5px] text-text-3">{subtitle}</p> : null}
       </div>
-      <div className="no-drag flex items-center gap-2">
-        {actions}
-        <SearchButton />
-      </div>
+      <SearchButton />
+      <div className="no-drag flex items-center justify-end gap-2">{actions}</div>
     </header>
   );
 }
 
 // Поиск по всему приложению в шапке экрана: проекты, экраны, действия цикла и настройки проекта и приложения.
-// Стоит в шапке, а не над списком проектов, чтобы не читаться как фильтр проектов
+// Стоит по центру шапки каждого экрана, между заголовком и действиями: на видном месте и одинаково везде,
+// а не над списком проектов, чтобы не читаться как фильтр проектов
 export function SearchButton() {
   const open = useContext(PaletteContext);
   return (
@@ -175,10 +174,12 @@ export function SearchButton() {
       type="button"
       onClick={open}
       title={t('ui:shell.searchShortcut', { shortcut: `${MOD_LABEL}K` })}
-      className="no-drag flex h-8 w-[220px] items-center gap-2 rounded-md border border-line bg-raised px-2.5 text-[12.5px] text-text-3 transition-colors hover:border-line-strong hover:text-text-2">
+      className="no-drag flex h-9 w-full items-center gap-2.5 self-center rounded-lg border border-line bg-raised px-3 text-[13px] text-text-3 shadow-card transition-colors hover:border-line-strong hover:text-text-2">
       <Search className="size-4 shrink-0" aria-hidden />
       <span className="truncate">{t('ui:shell.searchHint')}</span>
-      <kbd className="ml-auto font-mono text-[11px]">{MOD_LABEL}K</kbd>
+      <kbd className="ml-auto rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[11px] text-text-3">
+        {MOD_LABEL}K
+      </kbd>
     </button>
   );
 }
