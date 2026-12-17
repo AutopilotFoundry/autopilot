@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="500" height="500" viewBox="0 0 100 100">
-  <!-- Аватар организации на GitHub: знак Autopilot без своей плитки и полей. Изумруд заливает квадрат до краёв,
-       скругление и круг делает сам GitHub. Буква и шеврон — как на иконке приложения (autopilot-icon.svg) -->
+  <!-- The GitHub organization avatar: the Autopilot mark without its own tile or margins. Emerald fills the square
+       edge to edge, GitHub does the rounding and the circle. Letter and chevron as on the app icon (autopilot-icon.svg) -->
   <defs>
     <linearGradient id="emerald" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#38a868"/>

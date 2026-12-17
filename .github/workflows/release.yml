@@ -1,6 +1,6 @@
-# Сборка Autopilot под macOS, Windows и Linux. Каждая система собирается на своей машине:
-# нативный модуль SQLite компилируется под неё, а установщик Windows подписывается его же инструментами.
-# Установщики идут сразу в черновик релиза, без артефактов Actions: квота хранилища артефактов не участвует
+# Builds Autopilot for macOS, Windows and Linux. Each system builds on its own machine:
+# the native SQLite module is compiled for it, and the Windows installer is signed with its own tools.
+# Installers go straight into the draft release, without Actions artifacts: the artifact storage quota is not involved
 name: build
 
 on:
@@ -12,12 +12,12 @@ permissions:
   contents: write
 
 jobs:
-  # Черновик релиза тега: сборки выкладывают в него установщики. Повторный запуск берёт уже созданный
+  # The tag's draft release: builds upload installers into it. A rerun reuses the one already created
   draft:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - name: Черновик релиза
+      - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -28,7 +28,7 @@ jobs:
 
   build:
     needs: draft
-    # Ручной запуск без тега только собирает и проверяет: черновика нет, выкладывать некуда
+    # A manual run without a tag only builds and checks: there is no draft to upload to
     if: always() && (needs.draft.result == 'success' || needs.draft.result == 'skipped')
     strategy:
       fail-fast: false
@@ -52,7 +52,7 @@ jobs:
       - run: npm run lint
       - run: npx electron-vite build
       - run: npx electron-builder ${{ matrix.target }} --publish never
-      - name: Установщики в черновик релиза
+      - name: Upload installers to the draft release
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
@@ -60,18 +60,18 @@ jobs:
         run: |
           shopt -s nullglob
           files=(dist/*.dmg dist/*.zip dist/*.exe dist/*.AppImage dist/*.deb)
-          if [ ${#files[@]} -eq 0 ]; then echo "Установщиков нет" >&2; exit 1; fi
+          if [ ${#files[@]} -eq 0 ]; then echo "No installers found" >&2; exit 1; fi
           gh release upload "${{ github.ref_name }}" "${files[@]}" -R "${{ github.repository }}" --clobber
 
-  # Все системы собрались: черновик публикуется
+  # All systems built: the draft is published
   release:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      # Сборки тегов идут параллельно и кончаются в любом порядке: «Latest» получает только старшая версия,
-      # а не релиз, который опубликован последним
-      - name: Старшая ли это версия
+      # Tag builds run in parallel and finish in any order: only the highest version gets “Latest”,
+      # not the release that happened to publish last
+      - name: Check whether this is the highest version
         id: latest
         env:
           GH_TOKEN: ${{ github.token }}
@@ -79,15 +79,15 @@ jobs:
           highest=$(gh api repos/${{ github.repository }}/git/matching-refs/tags/v --paginate --jq '.[].ref' \
             | sed 's#^refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
           if [ "$highest" = "${{ github.ref_name }}" ]; then echo "make=true" >> "$GITHUB_OUTPUT"; else echo "make=false" >> "$GITHUB_OUTPUT"; fi
-      - name: Опубликовать релиз
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
           gh release edit "${{ github.ref_name }}" -R "${{ github.repository }}"
           --draft=false --latest=${{ steps.latest.outputs.make }}
-      # Отметка «релиз собран и выложен»: приложение сообщает о новой версии только по ней, а не по тегу v*,
-      # который появляется до сборки и остаётся, даже если сборка упала
-      - name: Отметить релиз опубликованным
+      # The “release built and uploaded” mark: the app announces a new version only by it, not by the v* tag,
+      # which appears before the build and stays even if the build failed
+      - name: Mark the release published
         env:
           GH_TOKEN: ${{ github.token }}
         run: >

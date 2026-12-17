@@ -3,6 +3,6 @@ out
 dist
 .DS_Store
 
-# Файлы дизайн-инструмента impeccable: живут у автора локально
+# Files of the impeccable design tool: kept locally by the author
 .impeccable/
 PRODUCT.md
