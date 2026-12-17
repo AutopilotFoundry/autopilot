@@ -1,8 +1,11 @@
 blank_issues_enabled: false
 contact_links:
   - name: How to contribute
-    url: https://github.com/Leroyalle/autopilot/blob/main/CONTRIBUTING.md
+    url: https://github.com/autopilot-foundry/autopilot/blob/main/CONTRIBUTING.md
     about: Fork, change, open a pull request — the setup and the rules in one page.
   - name: Download Autopilot
-    url: https://github.com/Leroyalle/autopilot/releases/latest
+    url: https://github.com/autopilot-foundry/autopilot/releases/latest
     about: The latest release for macOS, Windows and Linux.
+  - name: Ask a question or share an idea
+    url: https://github.com/autopilot-foundry/autopilot/discussions
+    about: Questions, ideas and show and tell live in Discussions.
