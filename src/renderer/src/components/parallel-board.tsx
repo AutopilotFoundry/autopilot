@@ -1,4 +1,3 @@
-import { Link } from '@tanstack/react-router';
 import {
   Check,
   CircleAlert,
@@ -39,6 +38,7 @@ import { useConfirm } from './confirm';
 import { HowItWorks } from './how-it-works';
 import { KindMark, PhaseDot } from './marks';
 import { AbortDialog, CheckDialog, isCheck, SteerDialog } from './slot-actions';
+import { TaskLink } from './task-link';
 import { Button, IconButton, SectionTitle } from './ui';
 
 // Шаги очереди, которые идут сами: показываются вращающейся отметкой
@@ -144,12 +144,12 @@ function SlotShell({
       }>
       <header className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-2">
+          <span className="text-[12px] font-medium tracking-wide text-text-3 uppercase">
+            {t('progress:slot.name')}
+          </span>
           <span
             className={`inline-flex size-6 items-center justify-center rounded-md font-mono text-[12px] font-semibold ${live ? TONE_SOFT[tone] : 'bg-idle-soft text-text-2'}`}>
             {slot}
-          </span>
-          <span className="text-[12px] font-medium tracking-wide text-text-3 uppercase">
-            {t('progress:slot.heading')}
           </span>
         </span>
         <span
@@ -199,13 +199,11 @@ function SlotCard({
           <PhaseDot phase={slot.phase} className="mt-1.5" />
           <div className="flex min-w-0 flex-col gap-1">
             {slot.itemId ? (
-              <Link
-                to="/projects/$projectId/backlog"
-                params={{ projectId }}
-                search={{ item: slot.itemId }}
+              <TaskLink
+                itemId={slot.itemId}
                 className="line-clamp-2 min-w-0 text-[13.5px] leading-snug font-semibold text-text hover:underline">
                 {slot.task ?? '—'}
-              </Link>
+              </TaskLink>
             ) : (
               <span className="line-clamp-2 min-w-0 text-[13.5px] leading-snug font-semibold text-text">
                 {slot.task ?? '—'}
@@ -484,13 +482,11 @@ function MergeRow({
         />
         <div className="flex min-w-0 flex-1 flex-col">
           {entry.itemId ? (
-            <Link
-              to="/projects/$projectId/backlog"
-              params={{ projectId }}
-              search={{ item: entry.itemId }}
+            <TaskLink
+              itemId={entry.itemId}
               className="truncate text-[13px] font-medium hover:underline">
               {entry.title}
-            </Link>
+            </TaskLink>
           ) : (
             <span className="truncate text-[13px] font-medium">{entry.title}</span>
           )}

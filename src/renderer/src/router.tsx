@@ -62,6 +62,8 @@ export const projectRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/projects/$projectId',
   component: ProjectLayout,
+  // task — окно задачи поверх любого экрана проекта: ссылки на задачи открывают его, не уводя с экрана
+  validateSearch: z.object({ task: z.string().optional() }),
 });
 
 export const overviewRoute = createRoute({
@@ -75,8 +77,6 @@ export const backlogRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: '/backlog',
   component: BacklogScreen,
-  // item — открыть задачу: ссылка из «Хода»
-  validateSearch: z.object({ item: z.string().optional() }),
 });
 
 export const chatRoute = createRoute({

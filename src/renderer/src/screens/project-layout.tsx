@@ -1,5 +1,6 @@
 import { Link, Outlet, useNavigate, useParams } from '@tanstack/react-router';
 import {
+  ArrowRight,
   CircleStop,
   FastForward,
   FolderOpen,
@@ -27,6 +28,7 @@ import { JournalDock } from '../components/journal-dock';
 import { OutcomeMark, PhaseDot } from '../components/marks';
 import { SearchButton } from '../components/shell';
 import { AbortDialog, CheckDialog, isCheck, SteerDialog } from '../components/slot-actions';
+import { TaskLink } from '../components/task-link';
 import { Banner, Button, IconButton } from '../components/ui';
 import { ApiError, call, errorText } from '../lib/api';
 import { duration, shortPath, time } from '../lib/format';
@@ -34,6 +36,8 @@ import { t } from '../lib/i18n';
 import { keys, useAction, useProject, useWorkingTree } from '../lib/queries';
 import { useNow } from '../lib/use-now';
 import { isBusy, outcomeMeta, phaseMeta, TONE_TEXT } from '../lib/vocabulary';
+
+import { OpenedTaskWindow } from './backlog';
 
 const TABS = [
   { to: '/projects/$projectId', key: 'overview', exact: true },
@@ -63,7 +67,7 @@ export function ProjectLayout() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="drag shrink-0 border-b border-line bg-surface px-8 pt-3.5">
-        <div className="flex items-start justify-between gap-6">
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(200px,440px)_minmax(max-content,1fr)] items-start gap-6">
           <div className="min-w-0">
             <h1 className="truncate text-[19px] font-semibold tracking-[-0.015em]">
               {details.name}
@@ -76,8 +80,8 @@ export function ProjectLayout() {
               {shortPath(details.rootDir)}
             </button>
           </div>
-          <div className="flex shrink-0 items-start gap-3">
-            <SearchButton />
+          <SearchButton />
+          <div className="flex min-w-0 justify-end">
             <LoopControls
               projectId={projectId}
               status={details.status}
@@ -110,6 +114,7 @@ export function ProjectLayout() {
         <Outlet />
       </div>
       <JournalDock projectId={projectId} />
+      <OpenedTaskWindow projectId={projectId} />
     </div>
   );
 }
@@ -150,18 +155,24 @@ function Instrument({ details }: { details: ProjectDetails }) {
       <p className="min-w-0 flex-1 truncate border-l border-line pl-5" title={task ?? undefined}>
         {task ? (
           <>
-            {stopped ? <span className="text-text-3">{t('layout:next')}</span> : null}
+            {stopped ? (
+              <span className="mr-2 text-[11px] font-medium tracking-wide text-text-3 uppercase">
+                {t('layout:next')}
+              </span>
+            ) : null}
             {!stopped && status.kind ? (
               <span className="text-text-3">{kindLabel(status.kind)} · </span>
             ) : null}
             {next ? (
-              <Link
-                to="/projects/$projectId/backlog"
-                params={{ projectId: details.id }}
-                search={{ item: next.id }}
-                className="text-text hover:underline">
-                {next.title}
-              </Link>
+              <TaskLink
+                itemId={next.id}
+                className="group inline-flex max-w-full items-center gap-1.5 align-middle text-[14px] font-semibold text-text hover:text-ink">
+                <span className="truncate">{next.title}</span>
+                <ArrowRight
+                  className="size-3.5 shrink-0 text-text-3 transition-transform group-hover:translate-x-0.5 group-hover:text-ink"
+                  aria-hidden
+                />
+              </TaskLink>
             ) : (
               task
             )}
@@ -169,6 +180,14 @@ function Instrument({ details }: { details: ProjectDetails }) {
         ) : (
           <span className="text-text-3">
             {stopped ? (status.message ?? t('layout:emptyBacklog')) : ''}
+            {stopped && !status.message ? (
+              <Link
+                to="/projects/$projectId/backlog"
+                params={{ projectId: details.id }}
+                className="ml-2 font-medium text-text-2 hover:text-ink">
+                {t('layout:openBacklog')}
+              </Link>
+            ) : null}
           </span>
         )}
       </p>

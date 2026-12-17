@@ -1,4 +1,3 @@
-import { Link } from '@tanstack/react-router';
 import { Check, Eye, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 
@@ -8,6 +7,7 @@ import { errorText } from '../lib/api';
 import { t } from '../lib/i18n';
 import { keys, useAction, useAwaitingCheck } from '../lib/queries';
 
+import { TaskLink } from './task-link';
 import { Button, Textarea } from './ui';
 
 // Сделанные задачи, которые ждут проверки человеком: принять или вернуть с замечанием. Блока нет, пока ждать нечего
@@ -57,13 +57,11 @@ export function CheckDecision({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-col">
           {linked ? (
-            <Link
-              to="/projects/$projectId/backlog"
-              params={{ projectId }}
-              search={{ item: item.id }}
+            <TaskLink
+              itemId={item.id}
               className="truncate text-[13.5px] font-medium hover:underline">
               {item.title}
-            </Link>
+            </TaskLink>
           ) : (
             <span className="text-[13.5px] font-medium">{t('backlog:check.title')}</span>
           )}

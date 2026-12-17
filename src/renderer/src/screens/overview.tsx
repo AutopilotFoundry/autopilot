@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { ChevronDown, GitBranch, GitCommitHorizontal, X } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -31,6 +31,7 @@ import { ParallelBoard } from '../components/parallel-board';
 import { SplitView, usePane } from '../components/resizable';
 import type { PaneOptions } from '../components/resizable';
 import { CHART_WINDOWS, fittingWindow, StripChart } from '../components/strip-chart';
+import { TaskLink } from '../components/task-link';
 import { Button, IconButton, SectionTitle, Select, Textarea } from '../components/ui';
 import { WorkMarks, WorkMarksCompact } from '../components/work-marks';
 import { call, errorText } from '../lib/api';
@@ -739,13 +740,11 @@ function IterationTask({ projectId, work }: { projectId: string; work: Iteration
     <section className="flex flex-col gap-2 rounded-lg border border-line bg-raised p-3 shadow-card">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className="text-[12px] text-text-3">{t('progress:task')}</span>
-        <Link
-          to="/projects/$projectId/backlog"
-          params={{ projectId }}
-          search={{ item: work.itemId }}
+        <TaskLink
+          itemId={work.itemId}
           className="min-w-0 text-[13.5px] font-medium text-ink hover:underline">
           {current?.title ?? work.itemTitle}
-        </Link>
+        </TaskLink>
         {current ? (
           <span className="text-[12px] text-text-3">
             {t(`progress:status.${current.status}`)}
@@ -781,7 +780,7 @@ function IterationTask({ projectId, work }: { projectId: string; work: Iteration
           })}
         </ol>
       ) : null}
-      <WorkMarks projectId={projectId} work={work} merge={current?.merge ?? null} />
+      <WorkMarks work={work} merge={current?.merge ?? null} />
     </section>
   );
 }

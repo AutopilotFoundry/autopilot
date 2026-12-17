@@ -1,4 +1,3 @@
-import { Link } from '@tanstack/react-router';
 import { Check, CircleAlert, GitMerge, Hourglass, Layers, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -7,6 +6,8 @@ import { SOLO_TAG } from '@shared/tasks';
 import type { MergeState, TaskStatus } from '@shared/tasks';
 
 import { t } from '../lib/i18n';
+
+import { TaskLink } from './task-link';
 
 type Predecessor = IterationWork['after'][number];
 type Tone = 'muted' | 'ok' | 'warn' | 'fail';
@@ -86,11 +87,9 @@ export function WorkMarksCompact({ work }: { work: IterationWork }) {
 
 // Пометки итерации в карточке задачи: слот, метки, после каких задач она шла и в каком они были состоянии
 export function WorkMarks({
-  projectId,
   work,
   merge,
 }: {
-  projectId: string;
   work: IterationWork;
   // Слияние ветки задачи сейчас; null — без параллельной работы
   merge: MergeState | null;
@@ -123,7 +122,7 @@ export function WorkMarks({
           <span className="text-[12px] text-text-3">{t('progress:marks.afterHeading')}</span>
           <ul className="flex flex-col gap-0.5">
             {work.after.map(entry => (
-              <PredecessorRow key={entry.id} projectId={projectId} entry={entry} />
+              <PredecessorRow key={entry.id} entry={entry} />
             ))}
           </ul>
         </div>
@@ -152,7 +151,7 @@ function MergeChip({ merge }: { merge: MergeState }) {
   );
 }
 
-function PredecessorRow({ projectId, entry }: { projectId: string; entry: Predecessor }) {
+function PredecessorRow({ entry }: { entry: Predecessor }) {
   const state = predecessorState(entry);
   const Icon = state.icon;
   return (
@@ -161,13 +160,11 @@ function PredecessorRow({ projectId, entry }: { projectId: string; entry: Predec
         className={`size-3.5 shrink-0 translate-y-0.5 ${state.tone === 'ok' ? 'text-ok' : state.tone === 'fail' ? 'text-fail' : 'text-warn'}`}
         aria-hidden
       />
-      <Link
-        to="/projects/$projectId/backlog"
-        params={{ projectId }}
-        search={{ item: entry.id }}
+      <TaskLink
+        itemId={entry.id}
         className="min-w-0 flex-1 truncate text-text-2 hover:text-ink hover:underline">
         {entry.title}
-      </Link>
+      </TaskLink>
       <span className="shrink-0 text-[11.5px] text-text-3">{state.label}</span>
     </li>
   );

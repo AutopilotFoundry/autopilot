@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { useParams, useSearch } from '@tanstack/react-router';
 import {
   ArrowDown,
   ArrowUp,
@@ -46,6 +46,7 @@ import { LoadMore, useRevealed } from '../components/infinite-list';
 import { Pagination } from '../components/pagination';
 import { SplitView, usePane } from '../components/resizable';
 import type { PaneOptions } from '../components/resizable';
+import { useOpenTask } from '../components/task-link';
 import { Banner, Button, IconButton, Input, Select, Switch, Textarea } from '../components/ui';
 import { errorText } from '../lib/api';
 import { intlTag, t } from '../lib/i18n';
@@ -82,19 +83,10 @@ const ORIGIN_TONE: Record<TaskOrigin, string> = {
 
 export function BacklogScreen() {
   const { projectId } = useParams({ from: '/_app/projects/$projectId' });
-  // Открытая задача — в адресе (?item=): окно открывается из списка, истории и по ссылке из «Хода»
-  const { item: openId } = useSearch({ from: '/_app/projects/$projectId/backlog' });
-  const navigate = useNavigate();
+  const open = useOpenTask();
   const [tab, setTab] = useState<Tab>('open');
   const [query, setQuery] = useState('');
   const search = useDebounced(query.trim(), 250);
-  const open = (itemId: string | null): void =>
-    void navigate({
-      to: '/projects/$projectId/backlog',
-      params: { projectId },
-      search: itemId === null ? {} : { item: itemId },
-      replace: true,
-    });
   return (
     <div className="mx-auto flex max-w-[980px] flex-col gap-5 px-8 py-6">
       <p className="max-w-[72ch] text-[13.5px] leading-relaxed text-text-2">{t('backlog:about')}</p>
@@ -138,14 +130,20 @@ export function BacklogScreen() {
       ) : (
         <History key={tab} projectId={projectId} status={tab} query={search} onOpen={open} />
       )}
-      {openId ? (
-        <OpenedTask key={openId} projectId={projectId} itemId={openId} onClose={() => open(null)} />
-      ) : null}
     </div>
   );
 }
 
-// Окно задачи из адреса: задача читается целиком в любом статусе и обновляется вместе с бэклогом
+// Окно задачи из адреса (?task=) поверх любого экрана проекта: задача читается целиком в любом статусе
+// и обновляется вместе с бэклогом. Открывается из списка, истории, «Хода», слотов и проверок
+export function OpenedTaskWindow({ projectId }: { projectId: string }) {
+  const { task } = useSearch({ from: '/_app/projects/$projectId' });
+  const open = useOpenTask();
+  return task ? (
+    <OpenedTask key={task} projectId={projectId} itemId={task} onClose={() => open(null)} />
+  ) : null;
+}
+
 function OpenedTask({
   projectId,
   itemId,

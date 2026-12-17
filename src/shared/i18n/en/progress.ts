@@ -133,6 +133,7 @@ export const progress = {
   },
   slot: {
     heading: 'Slots',
+    name: 'Slot',
     title: 'Slot {{slot}}',
     pick: 'Which slot',
     idle: 'free',
