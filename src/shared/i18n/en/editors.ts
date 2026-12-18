@@ -323,7 +323,7 @@ export const editors = {
   pmCheck: {
     auto: {
       title: 'However it works out',
-      about: 'Live in the browser if the session has it, otherwise by code',
+      about: 'Tasks with a browser tag live in it, the rest by code',
     },
     code: {
       title: 'By code',
@@ -331,7 +331,8 @@ export const editors = {
     },
     live: {
       title: 'Live only',
-      about: 'Starts and clicks through. If it could not check live, it does not accept',
+      about:
+        'Tasks with a browser tag are clicked through without fail: if it could not, it does not accept. The rest by code',
     },
   },
   pmStrictness: {
@@ -417,7 +418,7 @@ export const editors = {
     pmScope: 'What it checks on delivery',
     pmScopeLabel: 'What the product manager checks',
     pmCheck: 'How it checks',
-    browserOff: 'The browser is off in the project: live means only starting the app with commands',
+    browserOff: 'The browser is off in the project: every task is checked by code',
     browserOn: 'The browser is Claude in Chrome, set up in the “Browser” section',
     pmCheckLabel: 'How the product manager checks',
     returnsWhat: 'What it returns',

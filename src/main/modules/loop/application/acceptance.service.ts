@@ -21,7 +21,7 @@ import { Iteration } from '../../iteration';
 import type { IterationRepositoryPort } from '../../iteration';
 import type { LoopFilesPort, Project } from '../../project';
 import type { AcceptancePolicy, GateStep, RepoDigest } from '../domain/polices/acceptance.policy';
-import type { AgentProfile } from '../domain/polices/agent-profile.policy';
+import type { AgentProfile, AgentProfilePolicy } from '../domain/polices/agent-profile.policy';
 import type { AgentTaskViewPolicy } from '../domain/polices/agent-task-view.policy';
 import type { BranchPolicy } from '../domain/polices/branch.policy';
 import type { CodeReviewPolicy, ReviewFinding } from '../domain/polices/code-review.policy';
@@ -54,6 +54,7 @@ export interface AcceptanceDeps {
   taskView: AgentTaskViewPolicy;
   git: GitClient;
   checks: HumanCheckPolicy;
+  profiles: AgentProfilePolicy;
   notifier: Notifier;
   openProject: (projectId: string) => void;
 }
@@ -264,12 +265,13 @@ export class AcceptanceService {
       unresolved = review.unresolved;
     }
     if (context.run.stopRequested) return { costUsd, decided: true };
-    // Как продакт-менеджер проверяет: code — без браузера; auto и live — с браузером, если проект его не запретил
+    // Браузер на приёмке — только у задачи, которой его дали метки при планировании (как и при работе над ней):
+    // без такой метки живой проверки не требуют. code — по коду всегда; live — задачу с браузером без живой проверки
+    // не принимают
     const check = acceptance.pm.check;
-    const live = {
-      browser: check !== 'code' && project.config.browser.mode !== 'never',
-      required: check === 'live',
-    };
+    const browser =
+      check !== 'code' && this.deps.profiles.usesBrowser(project.config, current.tags);
+    const live = { browser, required: browser && check === 'live' };
     const reviewed = current;
     const decision: Decision = { step: null, unresolved };
     const heads = await this.deps.review.captureHeads(project);

@@ -184,11 +184,9 @@ accepted: true — only if the task is ready as a whole; then missing is empty.
   live: {
     requiredBrowser:
       'Check the task live in the browser (Claude in Chrome): start the app, go through the main scenario, empty and error states. This is mandatory: if the browser or the app did not start, do not accept — return a subtask “Check live: …” with the reason in missing.',
-    requiredNoBrowser:
-      'The human requires a live check, and the session has no browser: start the app with commands and check the scenario the way the user will see it. If you could not check live — do not accept, return a subtask “Check live: …” with the reason in missing.',
     browser:
       'Click through the task in the browser (Claude in Chrome) if it has an interface: the main scenario, empty and error states. If the browser is unavailable, check by code and write that in checked.',
-    code: 'Check by code, do not start the app: windows, buttons, states and how they connect to data.',
+    code: 'Check by code, do not start the app: windows, buttons, states and how they connect to data. This task has no live or browser check: planning did not give it a browser tag. Do not require one and do not return “Check live” or “Check in the browser” subtasks in missing.',
   },
   scope: {
     flow: 'Check the feature as a whole, the way the user will see it: the whole scenario from entry to result, together with the parts that existed before the task. Return what is broken or unfinished in this scenario, even if the task did not touch it.',

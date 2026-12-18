@@ -368,12 +368,9 @@ export class AcceptancePolicy {
     });
   }
 
-  // Как проверять: вживую в браузере или по коду; при обязательной живой проверке без неё задача не принимается
+  // Как проверять: вживую в браузере или по коду; обязательная живая проверка бывает только с браузером
   private liveStep(live: { browser: boolean; required: boolean }): string {
-    if (live.required)
-      return live.browser
-        ? t('acceptance:live.requiredBrowser')
-        : t('acceptance:live.requiredNoBrowser');
+    if (live.required) return t('acceptance:live.requiredBrowser');
     return live.browser ? t('acceptance:live.browser') : t('acceptance:live.code');
   }
 

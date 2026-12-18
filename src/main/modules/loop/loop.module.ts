@@ -119,6 +119,7 @@ export function createLoopModule(deps: LoopModuleDeps) {
     policy: new CodeReviewPolicy(),
   });
   const checks = new HumanCheckPolicy();
+  const profiles = new AgentProfilePolicy();
   const acceptance = new AcceptanceService({
     iterations: deps.iterations.repository,
     files: deps.projects.files,
@@ -131,10 +132,10 @@ export function createLoopModule(deps: LoopModuleDeps) {
     taskView,
     git: deps.git,
     checks,
+    profiles,
     notifier: deps.notifier,
     openProject: deps.openProject,
   });
-  const profiles = new AgentProfilePolicy();
   const prompts = new PromptRenderer(new ContentBriefPolicy(), deps.contentStats);
   const iterationRunner = new IterationRunner({
     iterations: deps.iterations.repository,
