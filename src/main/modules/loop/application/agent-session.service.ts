@@ -248,6 +248,9 @@ export class AgentSessionService {
             author: taskAuthor(config.workflow),
             planEdits: config.workflow.planEdits,
             now: () => context.now(),
+            workDir: project.workDir,
+            libraryDir: project.libraryDir,
+            config,
           })
         : null;
     const guarded = await this.paths.capture(project);

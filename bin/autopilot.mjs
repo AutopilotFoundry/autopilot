@@ -95,6 +95,7 @@ async function openApp() {
 }
 
 const STDIN_COMMANDS = new Set(['split', 'add', 'edit']);
+const MEDIA_STDIN_COMMANDS = new Set(['generate', 'release']);
 
 // Текст на stdin (heredoc агента); из терминала без ввода — пусто
 async function readStdin() {
@@ -241,6 +242,20 @@ async function main() {
       const text =
         rest.length > 0 ? rest.join(' ') : STDIN_COMMANDS.has(sub) ? await readStdin() : '';
       console.log(await request('agent.task', { token, command: sub, text }));
+      return;
+    }
+    case 'media': {
+      const [sub = 'help', ...rest] = args;
+      if (sub === 'help' || sub === '--help') {
+        console.log((await texts()).mediaHelp);
+        return;
+      }
+      const token = process.env.AUTOPILOT_TASK_TOKEN;
+      if (!token) throw new Error((await texts()).mediaOnly);
+      // JSON запроса generate и release приходит heredoc-ом; list и budget берут эпизод аргументом
+      const text =
+        rest.length > 0 ? rest.join(' ') : MEDIA_STDIN_COMMANDS.has(sub) ? await readStdin() : '';
+      console.log(await request('agent.media', { token, command: sub, text }));
       return;
     }
     case 'call': {

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 
-import type { NewTaskSource, PlanEditMode } from '@shared/project-config';
+import type { NewTaskSource, PlanEditMode, ProjectConfig } from '@shared/project-config';
 import { taskDraftSchema, taskEditSchema } from '@shared/tasks';
 import type { AgentTaskRequest, TaskDraft } from '@shared/tasks';
 
@@ -27,6 +27,20 @@ interface Binding {
   // Что планирование может менять у стоящих задач
   planEdits: PlanEditMode;
   now: () => string;
+  // Папка сессии (копия слота при параллельной работе) и конфиг на время сессии: для команды autopilot media
+  workDir: string;
+  libraryDir: string;
+  config: ProjectConfig;
+}
+
+// Сессия по токену для других команд агента: генерации ассетов
+export interface TokenSession {
+  projectId: string;
+  iterationId: string;
+  itemId: string | null;
+  workDir: string;
+  libraryDir: string;
+  config: ProjectConfig;
 }
 
 const MAX_NEW = 10;
@@ -50,6 +64,19 @@ export class AgentTaskGateway {
     const token = randomBytes(24).toString('hex');
     this.bindings.set(token, binding);
     return token;
+  }
+
+  public session(token: string): TokenSession | null {
+    const binding = this.bindings.get(token);
+    if (!binding) return null;
+    return {
+      projectId: binding.projectId,
+      iterationId: binding.iterationId,
+      itemId: binding.access.kind === 'work' ? binding.access.itemId : null,
+      workDir: binding.workDir,
+      libraryDir: binding.libraryDir,
+      config: binding.config,
+    };
   }
 
   public close(token: string): void {

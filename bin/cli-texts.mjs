@@ -23,6 +23,7 @@ export const TEXTS = {
   autopilot log <project> [N]    the latest journal lines
   autopilot call <channel> [json] any API call
   autopilot task <command>       the backlog from a loop agent session: autopilot task help
+  autopilot media <command>      assets of a video project from a loop agent session: autopilot media help
 
 A project is its name or folder path.`,
     taskHelp: `autopilot task — the backlog from a loop agent session
@@ -94,6 +95,20 @@ The command text goes as arguments or on stdin; JSON for split and add is a list
     planned: name => `${name}: the planning session is running`,
     reviewed: (name, whole) =>
       `${name}: the review of ${whole ? 'the whole project' : 'new commits'} is running or queued before the next iteration`,
+    mediaHelp: `autopilot media — generated assets of a video project from a loop agent session
+
+  autopilot media generate <<'EOF'   one picture, clip, voice line or music track; the file goes to
+  {"kind":"image","episode":"cats-01","name":"hero","prompt":"…","references":["public/media/refs/cat.png"]}
+  EOF                                public/media/<episode>/<name>.<ext>; kind: image, video, voice, music;
+                                     "seconds" for clips and music, "voice" for a voice id
+  autopilot media list [episode]     what was generated, with paths
+  autopilot media budget [episode]   generation money spent and the limits
+  autopilot media release <<'EOF'    the episode is finished: publish its render to the series channels
+  {"episode":"cats-01","title":"…","description":"…","series":"Cats","hashtags":["cats"]}
+  EOF
+
+Generation costs money: generate only what the storyboard needs.`,
+    mediaOnly: 'Media commands are available only in an Autopilot loop session',
     taskOnly: 'Backlog commands are available only in an Autopilot loop session',
   },
   ru: {
@@ -118,6 +133,7 @@ The command text goes as arguments or on stdin; JSON for split and add is a list
   autopilot log <проект> [N]     последние строки журнала
   autopilot call <канал> [json]  любой вызов API
   autopilot task <команда>       бэклог из сессии агента цикла: autopilot task help
+  autopilot media <команда>      ассеты видео-проекта из сессии агента цикла: autopilot media help
 
 Проект — имя или путь к папке.`,
     taskHelp: `autopilot task — бэклог из сессии агента цикла
@@ -189,6 +205,20 @@ The command text goes as arguments or on stdin; JSON for split and add is a list
     planned: name => `${name}: сессия планирования запущена`,
     reviewed: (name, whole) =>
       `${name}: ревью ${whole ? 'всего проекта' : 'новых коммитов'} запущено или поставлено перед следующей итерацией`,
+    mediaHelp: `autopilot media — генерируемые ассеты видео-проекта из сессии агента цикла
+
+  autopilot media generate <<'EOF'   одна картинка, клип, реплика или музыка; файл ложится в
+  {"kind":"image","episode":"cats-01","name":"hero","prompt":"…","references":["public/media/refs/cat.png"]}
+  EOF                                public/media/<эпизод>/<имя>.<расш>; kind: image, video, voice, music;
+                                     "seconds" — для клипов и музыки, "voice" — id голоса
+  autopilot media list [эпизод]      что сгенерировано, с путями
+  autopilot media budget [эпизод]    потрачено на генерацию и лимиты
+  autopilot media release <<'EOF'    эпизод готов: опубликовать его рендер в каналы рубрики
+  {"episode":"cats-01","title":"…","description":"…","series":"Коты","hashtags":["коты"]}
+  EOF
+
+Генерация стоит денег: генерируй только то, что нужно раскадровке.`,
+    mediaOnly: 'Команды ассетов доступны только в сессии цикла Autopilot',
     taskOnly: 'Команды бэклога доступны только в сессии цикла Autopilot',
   },
 };
