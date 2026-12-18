@@ -342,7 +342,10 @@ a session first (split) into 2–4 meaningful parts (first the one without which
 the first one. Tags in tags of tasks and subtasks choose the model and tools:
 {{marks}}
 Without a tag a task runs on the regular model. Put [hard] only where a strong model is a must: architecture,
-complex logic, end to end wiring of several parts; simple single layer work gets the simple task tag.`,
+complex logic, end to end wiring of several parts; simple single layer work gets the simple task tag.
+Whether a task needs a browser check is decided here, when the task is written, and does not change later: a task with
+a browser tag gets the browser in work and in acceptance and is not accepted without a check in it; a task without one
+gets no browser and no live check. Put the browser tag on tasks with an interface that has to be seen and clicked.`,
     simple: 'simple: one edit in one layer, data, texts, a small bug (cheap model)',
     hard: 'hard: architecture, an end to end feature across several parts, subtle logic (strong model)',
     task: 'a regular task',
@@ -415,9 +418,11 @@ If the browser tools are missing or fail, do not look for a workaround: write in
 
 ## Browser
 
-This session has no browser: it is given in turn to tasks with a browser tag. Do not launch your own Chromium, Chrome
-or Playwright (headless too, via npm i playwright) and do not kill processes you did not start. If the work needs a
-check in a browser, do the rest and write in analysis.md what to check and where.
+This session has no browser: it is given in turn to tasks with a browser tag, and the tag is set at planning. This
+task has none, so it needs no browser or live check. Check the work with code, the build and tests. Do not block the
+task over the browser or a live check, do not add subtasks for them and do not wait for a session with a browser:
+finish the task. Do not launch your own Chromium, Chrome or Playwright (headless too, via npm i playwright) and do not
+kill processes you did not start.
 `,
   },
   archive:
