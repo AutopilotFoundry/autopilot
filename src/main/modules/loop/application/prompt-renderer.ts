@@ -23,10 +23,22 @@ import { NO_BROWSER_TAG } from '@shared/tasks';
 
 import { t } from '../../../shared/i18n';
 import type { Project } from '../../project';
+import type { ContentBriefPolicy } from '../domain/polices/content-brief.policy';
 import type { DocsChange } from '../domain/polices/docs-upkeep.policy';
 
-// Подстановки в промптах: {{loopDir}}, {{workDir}}, {{repos}}, {{checks}}, {{idea}}, {{goals}}, {{name}}, {{docs}}
+// Что зашло по просмотрам у видео-проекта: короткая строка для планирования, пусто — статистики нет
+export interface ContentStatsSource {
+  summary(projectId: string): string;
+}
+
+// Подстановки в промптах: {{loopDir}}, {{workDir}}, {{repos}}, {{checks}}, {{idea}}, {{goals}}, {{name}}, {{docs}},
+// у видео-проекта ещё {{content}}
 export class PromptRenderer {
+  public constructor(
+    private readonly brief: ContentBriefPolicy,
+    private readonly stats: ContentStatsSource,
+  ) {}
+
   public render(template: string, project: Project): string {
     const config = project.config;
     const values: Record<string, string> = {
@@ -38,6 +50,9 @@ export class PromptRenderer {
       idea: config.idea.trim() || t('prompts:values.noIdea'),
       goals: config.goals.trim() || t('prompts:values.noGoals'),
       docs: config.docs.files.join(', '),
+      content: config.content
+        ? this.brief.brief(config.content, this.stats.summary(project.id))
+        : '',
     };
     // Встроенные подстановки важнее своих: {{repos}} всегда означает список репозиториев проекта
     const all: Record<string, string> = { ...config.variables, ...values };
@@ -68,6 +83,8 @@ export class PromptRenderer {
         return t('prompts:values.ratchet', { command: check.command, pattern: check.countPattern });
       case 'progressive':
         return t('prompts:values.progressive', { command: check.fullCommand });
+      case 'video':
+        return t('prompts:values.video', { command: check.render });
     }
   }
 }

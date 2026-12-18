@@ -15,13 +15,33 @@ export class AssistPolicy {
     current: string;
     wish: string;
   }): string {
+    const current = input.current.trim()
+      ? t('prompts:assist.current', { current: input.current.trim() })
+      : '';
+    const wish = input.wish.trim() ? t('prompts:assist.wish', { wish: input.wish.trim() }) : '';
+    // У видео-канала идея и цели — про вирусность роликов; папка пустая, читать в ней нечего
+    if (input.config.kind === 'content' && (input.field === 'idea' || input.field === 'goals')) {
+      const { config } = input;
+      return t('prompts:assist.contentField', {
+        project: config.name,
+        idea:
+          input.field !== 'idea' && config.idea.trim()
+            ? t('prompts:assist.introIdea', { idea: config.idea.trim() })
+            : '',
+        goals:
+          input.field !== 'goals' && config.goals.trim()
+            ? t('prompts:assist.introGoals', { goals: config.goals.trim() })
+            : '',
+        task: t(`prompts:assist.contentFields.${input.field}`),
+        current,
+        wish,
+      });
+    }
     return t('prompts:assist.field', {
       intro: this.intro(input.config, input.repos),
       task: t(`prompts:assist.fields.${input.field}`),
-      current: input.current.trim()
-        ? t('prompts:assist.current', { current: input.current.trim() })
-        : '',
-      wish: input.wish.trim() ? t('prompts:assist.wish', { wish: input.wish.trim() }) : '',
+      current,
+      wish,
     });
   }
 
