@@ -12,6 +12,18 @@ export const agent = {
     revertConflict:
       'Отмени коммит {{repo}} {{sha}} итерации №{{number}}: git revert дал конфликт{{reason}}',
   },
+  media: {
+    generated:
+      'Сохранено {{path}} (≈ {{cost}} USD). Подключи в композиции через staticFile() и закоммить.',
+    released: 'Эпизод {{episode}} уйдёт в {{channels}}, когда его рендер пройдёт проверки цикла.',
+    releaseManual:
+      'Публикация в проекте ручная: рендер {{episode}} останется в папке releases для человека.',
+    releaseNoChannels:
+      'Каналы публикации не настроены: рендер {{episode}} останется в папке releases.',
+    empty: 'Сгенерированных ассетов пока нет',
+    budget:
+      'Потрачено на эпизод {{episode}} из {{maxEpisode}} USD, сегодня {{day}} из {{maxDay}} USD',
+  },
   gateway: {
     edited_one: 'Изменена {{count}} задача',
     edited_few: 'Изменены {{count}} задачи',

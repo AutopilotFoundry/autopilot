@@ -1,10 +1,13 @@
 import { useNavigate } from '@tanstack/react-router';
-import { Check, FolderOpen, GitFork } from 'lucide-react';
+import { Check, FolderOpen, FolderPlus, GitFork } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Trans } from 'react-i18next';
 
 import type { FolderInspection } from '@shared/api';
 import type { AssistSetup } from '@shared/assist';
+import { VIDEO_OUTPUT, VIDEO_RENDER } from '@shared/content';
+import type { ProjectKind } from '@shared/content';
+import { withContentPreset } from '@shared/content-style';
 import {
   DEFAULT_BROWSER,
   DEFAULT_CODE_REVIEW,
@@ -26,34 +29,65 @@ import {
   ReposEditor,
   TagRulesEditor,
 } from '../components/config-editors';
+import { ContentPresetPicker, FormatEditor, KindPicker } from '../components/content-editors';
 import { Hint } from '../components/hint';
 import { MarkdownEditor } from '../components/markdown-editor';
 import { applySetup, QuickSetupCard, SetupSummary } from '../components/quick-setup';
 import type { SetupChoice } from '../components/quick-setup';
 import { ScreenHeader } from '../components/shell';
-import { Banner, Button, Input } from '../components/ui';
+import { Banner, Button, ChoiceCards, Input } from '../components/ui';
 import { call, errorText } from '../lib/api';
 import { shortPath } from '../lib/format';
 import { t } from '../lib/i18n';
 import { useAction } from '../lib/queries';
 
-const STEPS = ['folder', 'idea', 'repos', 'agent', 'prompts'] as const;
+const STEPS: Record<
+  ProjectKind,
+  readonly ('folder' | 'idea' | 'repos' | 'video' | 'agent' | 'prompts')[]
+> = {
+  code: ['folder', 'idea', 'repos', 'agent', 'prompts'],
+  content: ['folder', 'idea', 'video', 'agent', 'prompts'],
+};
 
-function configFor(inspection: FolderInspection): ProjectConfig {
-  const name = inspection.path.split('/').at(-1) ?? t('wizard:project');
+// Видео-проект — один репозиторий в корне папки; проверка ставит зависимости шаблона и проверяет композиции
+function contentRepos(name: string): ProjectConfig['repos'] {
+  return [
+    {
+      name,
+      path: '.',
+      kind: 'app',
+      checks: [
+        {
+          kind: 'command',
+          name: 'check',
+          command: 'npm install --prefer-offline --no-audit --no-fund && npm run check',
+        },
+        { kind: 'video', name: 'video', render: VIDEO_RENDER, output: VIDEO_OUTPUT },
+      ],
+    },
+  ];
+}
+
+function configFor(inspection: FolderInspection, kind: ProjectKind): ProjectConfig {
+  const name = inspection.path.split(/[\\/]/).at(-1) ?? t('wizard:project');
+  const content = kind === 'content';
   return {
     version: 1,
+    kind,
+    content: content ? withContentPreset(null, 'dialogue') : null,
     name,
     idea: '',
     goals: '',
-    workDir: inspection.repos[0]?.path ?? '.',
-    repos: inspection.repos.map(repo => ({
-      name: repo.name,
-      path: repo.path,
-      kind: repo.suggestedKind,
-      checks: repo.suggestedChecks,
-      ...(repo.suggestedRebuild ? { rebuildCommand: repo.suggestedRebuild } : {}),
-    })),
+    workDir: content ? '.' : (inspection.repos[0]?.path ?? '.'),
+    repos: content
+      ? contentRepos(name)
+      : inspection.repos.map(repo => ({
+          name: repo.name,
+          path: repo.path,
+          kind: repo.suggestedKind,
+          checks: repo.suggestedChecks,
+          ...(repo.suggestedRebuild ? { rebuildCommand: repo.suggestedRebuild } : {}),
+        })),
     models: DEFAULT_MODELS,
     tagRules: DEFAULT_TAG_RULES,
     subagents: [],
@@ -80,9 +114,75 @@ function configFor(inspection: FolderInspection): ProjectConfig {
   };
 }
 
+// Выбранная папка — сам проект или родитель для новой: человек выбирает «Документы» и называет проект
+function PlacePicker({ path, onCreated }: { path: string; onCreated: (folder: string) => void }) {
+  const [mode, setMode] = useState<'here' | 'inside'>('here');
+  const [name, setName] = useState('');
+  const create = useAction('projects.createFolder');
+  const submit = (): void => {
+    if (!name.trim()) return;
+    create.mutate(
+      { parent: path, name: name.trim() },
+      {
+        onSuccess: result => {
+          setName('');
+          setMode('here');
+          onCreated(result.path);
+        },
+      },
+    );
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      <ChoiceCards
+        label={t('wizard:placeTitle')}
+        value={mode}
+        onChange={setMode}
+        options={[
+          {
+            value: 'here',
+            title: t('wizard:placeHere'),
+            about: t('wizard:placeHereAbout', { path: shortPath(path) }),
+          },
+          {
+            value: 'inside',
+            title: t('wizard:placeInside'),
+            about: t('wizard:placeInsideAbout', { path: shortPath(path) }),
+          },
+        ]}
+      />
+      {mode === 'inside' ? (
+        <div className="flex gap-2">
+          <Input
+            autoFocus
+            value={name}
+            placeholder="my-channel"
+            aria-label={t('wizard:newFolderName')}
+            onChange={event => setName(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Enter') submit();
+            }}
+          />
+          <Button
+            variant="primary"
+            icon={FolderPlus}
+            disabled={!name.trim()}
+            busy={create.isPending}
+            onClick={submit}>
+            {t('wizard:newFolderCreate')}
+          </Button>
+        </div>
+      ) : null}
+      {create.error ? <p className="text-[12.5px] text-fail">{errorText(create.error)}</p> : null}
+    </div>
+  );
+}
+
 export function NewProjectScreen() {
   const navigate = useNavigate();
   const [step, setStep] = useState(0);
+  const [kind, setKind] = useState<ProjectKind>('code');
+  const steps = STEPS[kind];
   const [path, setPath] = useState('');
   const [inspection, setInspection] = useState<FolderInspection | null>(null);
   const [inspectError, setInspectError] = useState<string | null>(null);
@@ -98,14 +198,16 @@ export function NewProjectScreen() {
     meta: { agent: string; costUsd: number | null };
   } | null>(null);
   const attach = useAction('projects.attach');
+  const initRepo = useAction('projects.initRepo');
 
+  // Промпты по виду проекта: у видео — режиссёр и монтажёр вместо разработчика
   useEffect(() => {
-    void call('projects.defaultPrompts', null).then(defaults => {
+    void call('projects.defaultPrompts', { kind }).then(defaults => {
       setPrompt(defaults.prompt);
       setFixPrompt(defaults.fixPrompt);
       setBacklog(defaults.backlog);
     });
-  }, []);
+  }, [kind]);
 
   const inspect = async (folder: string): Promise<void> => {
     setPath(folder);
@@ -113,7 +215,8 @@ export function NewProjectScreen() {
     try {
       const result = await call('projects.inspectFolder', { path: folder });
       setInspection(result);
-      if (result.repos.length > 0 && !result.hasLoopConfig) setConfig(configFor(result));
+      if (!result.hasLoopConfig && (kind === 'content' || result.repos.length > 0))
+        setConfig(configFor(result, kind));
     } catch (error) {
       setInspection(null);
       setInspectError(errorText(error));
@@ -127,6 +230,19 @@ export function NewProjectScreen() {
     if (folder) await inspect(folder);
   };
 
+  // Смена вида пересобирает черновик: у видео и кода разные репозитории и проверки
+  const changeKind = (next: ProjectKind): void => {
+    setKind(next);
+    setAssisted(null);
+    setConfig(
+      inspection?.exists &&
+        !inspection.hasLoopConfig &&
+        (next === 'content' || inspection.repos.length > 0)
+        ? configFor(inspection, next)
+        : null,
+    );
+  };
+
   const patch = (change: (current: ProjectConfig) => ProjectConfig): void =>
     setConfig(current => (current ? change(current) : current));
   const canNext =
@@ -135,7 +251,7 @@ export function NewProjectScreen() {
       : step === 1
         ? (config?.name.trim().length ?? 0) > 0
         : step === 2
-          ? (config?.repos.length ?? 0) > 0
+          ? kind === 'content' || (config?.repos.length ?? 0) > 0
           : true;
 
   const submit = (): void => {
@@ -143,11 +259,15 @@ export function NewProjectScreen() {
     create.mutate(
       { rootDir: inspection.path, config, prompt, fixPrompt, backlog },
       {
+        // Видео-проект сразу открывает библиотеку: материалы загружаются в созданный проект
         onSuccess: project =>
-          void navigate({
-            to: '/projects/$projectId',
-            params: { projectId: project.id },
-          }),
+          void (kind === 'content'
+            ? navigate({
+                to: '/projects/$projectId/settings',
+                params: { projectId: project.id },
+                search: { tab: 'video', section: 'video-library' },
+              })
+            : navigate({ to: '/projects/$projectId', params: { projectId: project.id } })),
       },
     );
   };
@@ -158,7 +278,7 @@ export function NewProjectScreen() {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-[920px] flex-col gap-8 px-8 py-7">
           <ol className="flex items-center gap-2" aria-label={t('wizard:stepsLabel')}>
-            {STEPS.map((title, index) => (
+            {steps.map((title, index) => (
               <li key={title} className="flex items-center gap-2">
                 <button
                   type="button"
@@ -172,7 +292,7 @@ export function NewProjectScreen() {
                   </span>
                   {t(`wizard:steps.${title}`)}
                 </button>
-                {index < STEPS.length - 1 ? (
+                {index < steps.length - 1 ? (
                   <span className="h-px w-6 bg-line-strong" aria-hidden />
                 ) : null}
               </li>
@@ -191,6 +311,7 @@ export function NewProjectScreen() {
                   {t('wizard:folderAbout')}
                 </p>
               </div>
+              <KindPicker value={kind} onChange={changeKind} />
               <Hint id="setup.folder" title={t('wizard:start')}>
                 <p>{t('wizard:hintFolder1')}</p>
                 <p>{t('wizard:hintFolder2')}</p>
@@ -215,6 +336,9 @@ export function NewProjectScreen() {
                   {t('wizard:choose')}
                 </Button>
               </div>
+              {inspection?.exists && !inspection.hasLoopConfig ? (
+                <PlacePicker path={inspection.path} onCreated={folder => void inspect(folder)} />
+              ) : null}
               {inspectError ? (
                 <Banner tone="fail" title={t('wizard:unreadable')}>
                   {inspectError}
@@ -254,10 +378,28 @@ export function NewProjectScreen() {
                   ) : null}
                 </Banner>
               ) : null}
-              {inspection?.exists && !inspection.hasLoopConfig ? (
+              {inspection?.exists && !inspection.hasLoopConfig && kind === 'code' ? (
                 inspection.repos.length === 0 ? (
-                  <Banner tone="warn" title={t('wizard:noGit')}>
-                    {t('wizard:noRepos')}
+                  <Banner
+                    tone="warn"
+                    title={t('wizard:noGit')}
+                    action={
+                      <Button
+                        variant="primary"
+                        busy={initRepo.isPending}
+                        onClick={() =>
+                          initRepo.mutate(
+                            { path: inspection.path },
+                            { onSuccess: () => void inspect(inspection.path) },
+                          )
+                        }>
+                        {t('wizard:initRepo')}
+                      </Button>
+                    }>
+                    {t('wizard:initRepoAbout')}
+                    {initRepo.error ? (
+                      <span className="mt-1 block text-fail">{errorText(initRepo.error)}</span>
+                    ) : null}
                   </Banner>
                 ) : (
                   <div className="rounded-lg border border-line bg-raised shadow-card">
@@ -308,7 +450,7 @@ export function NewProjectScreen() {
                       <p className="text-[13px] text-fail">{errorText(create.error)}</p>
                     ) : null}
                   </>
-                ) : (
+                ) : kind === 'content' ? null : (
                   <QuickSetupCard
                     rootDir={inspection.path}
                     config={config}
@@ -336,7 +478,26 @@ export function NewProjectScreen() {
             </section>
           ) : null}
 
-          {step === 2 && config && inspection ? (
+          {step === 2 && config && kind === 'content' ? (
+            <section className="flex flex-col gap-6">
+              <div>
+                <h2 className="text-[16px] font-semibold">{t('content:wizardTitle')}</h2>
+                <p className="mt-1 max-w-[70ch] text-[13.5px] leading-relaxed text-text-2">
+                  {t('content:wizardAbout')}
+                </p>
+              </div>
+              <ContentPresetPicker config={config} patch={patch} />
+              <div className="flex flex-col gap-3">
+                <h3 className="text-[15px] font-semibold">{t('content:editor.format')}</h3>
+                <FormatEditor config={config} patch={patch} />
+              </div>
+              <Banner tone="info" title={t('content:library.suggested')}>
+                {t('content:wizardLibrary')}
+              </Banner>
+            </section>
+          ) : null}
+
+          {step === 2 && config && inspection && kind === 'code' ? (
             <section className="flex flex-col gap-4">
               <div>
                 <h2 className="text-[16px] font-semibold">{t('wizard:reposTitle')}</h2>
@@ -445,7 +606,7 @@ export function NewProjectScreen() {
               onClick={() => setStep(value => value - 1)}>
               {t('wizard:back')}
             </Button>
-            {step < STEPS.length - 1 ? (
+            {step < steps.length - 1 ? (
               <Button
                 variant="primary"
                 disabled={!canNext}

@@ -43,6 +43,18 @@ the file {{path}} with JSON of this form (an empty list if there are no remarks)
     fromFork: 'since the fork from {{branch}}',
     whole: 'the whole repository',
   },
+  frames: {
+    prompt: `You review frames of a short video before it is published. The frames are images at the paths below, in order.
+Score the video from 0 to 10 by each criterion and overall:
+{{criteria}}
+{{script}}
+Answer with one JSON block and nothing else:
+\`\`\`json
+{"score": 0-10, "issues": ["what is wrong and in which frame, so that it can be fixed"]}
+\`\`\`
+The bar is {{minScore}}: below it the video goes back for fixes, so name every issue that keeps it below.`,
+    script: 'The episode script:\n{{script}}',
+  },
   backlog: {
     focus: 'Project focus. Allowed task kinds:\n{{allowed}}\nBanned:\n{{banned}}',
     blocked:

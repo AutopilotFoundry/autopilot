@@ -5,6 +5,7 @@ export const layout = {
     report: 'Report',
     analytics: 'Analytics',
     backlog: 'Backlog',
+    video: 'Video',
     chat: 'Discussion',
     files: 'Files and prompts',
     settings: 'Settings',

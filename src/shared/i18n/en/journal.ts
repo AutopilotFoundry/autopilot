@@ -134,6 +134,16 @@ export const journal = {
     marked: 'marked by you',
   },
   verify: {
+    videoNone: '{{label}}: no rendered file {{file}}',
+    videoProbe: '{{label}}: cannot read {{file}}',
+    videoSize:
+      '{{label}}: {{slug}} is {{width}}×{{height}}, expected {{expectedWidth}}×{{expectedHeight}}',
+    videoLength: '{{label}}: {{slug}} lasts {{seconds}} s, expected {{minSec}}–{{maxSec}} s',
+    videoFrames: '{{label}}: cannot take frames of {{slug}}',
+    videoReview: '{{label}}: the reviewer did not answer about {{slug}}: {{error}}',
+    videoUnreadable: '{{label}}: the reviewer answer about {{slug}} is unreadable',
+    videoScore:
+      '{{label}}: {{slug}} scored {{score}} of 10, the bar is {{minScore}}. Remarks:\n{{issues}}',
     baseline: '{{repo}}: {{check}} — baseline {{count}}',
     progressiveFull: '{{repo}}: {{check}} — whole project',
     progressiveChanged: '{{repo}}: {{check}} — changed files only',

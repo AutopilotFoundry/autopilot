@@ -102,6 +102,9 @@ async function bootstrap(): Promise<void> {
     review: autopilot.loop.review,
     chat: autopilot.chat.service,
     assist: autopilot.chat.assist,
+    media: autopilot.media.service,
+    library: autopilot.media.library,
+    publish: autopilot.publish.service,
     updates: autopilot.updates,
     diffs: new IterationDiffQuery(
       autopilot.iterations.repository,
@@ -202,6 +205,7 @@ async function bootstrap(): Promise<void> {
   });
   app.on('will-quit', () => {
     digest.stop();
+    autopilot.publish.service.stop();
     telegramBot?.stop();
     telegramEvents.stop();
     socket.close();

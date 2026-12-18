@@ -10,7 +10,9 @@ import type {
 } from '@shared/api';
 import { ASSIST_FIELDS, ASSIST_MODES, assistChoiceSchema } from '@shared/assist';
 import { AUTOPILOT_LINK_NAMES, AUTOPILOT_LINKS, SHARE_TARGETS, shareUrl } from '@shared/brand';
+import { projectKindSchema, secretNameSchema } from '@shared/content';
 import { issueWithPath } from '@shared/i18n';
+import { LIBRARY_KINDS, libraryFileSchema } from '@shared/library';
 import {
   attachmentFileSchema,
   attachmentsText,
@@ -24,7 +26,9 @@ import {
   STOP_MODES,
   STOP_SOURCES,
 } from '@shared/loop';
+import { agentMediaRequestSchema } from '@shared/media';
 import { MAX_SLOTS, projectConfigSchema, REVIEW_SCOPES } from '@shared/project-config';
+import { PUBLICATION_ACTIONS } from '@shared/publish';
 import { reportRangeSchema } from '@shared/report';
 import { HUMAN_CHECK_ACTIONS } from '@shared/tasks';
 import { agentTaskRequestSchema, TASK_PLACES, TASK_STATUSES, taskDraftSchema } from '@shared/tasks';
@@ -35,7 +39,9 @@ import type { AssistService, ChatService } from '../../modules/chat';
 import type { IterationRepositoryPort } from '../../modules/iteration';
 import type { AgentTaskGateway, LoopSupervisor } from '../../modules/loop';
 import type { ReviewService } from '../../modules/loop';
+import type { LibraryService, MediaService } from '../../modules/media';
 import type { LoopFilesPort, ProjectService } from '../../modules/project';
+import type { PublishService } from '../../modules/publish';
 import type { InsightsService, ReportService } from '../../modules/report';
 import type { SettingsRepository } from '../../modules/settings';
 import type { UpdateChecker } from '../../platform/update/update-checker';
@@ -78,6 +84,9 @@ export interface ApiRouterDeps {
   review: ReviewService;
   chat: ChatService;
   assist: AssistService;
+  media: MediaService;
+  library: LibraryService;
+  publish: PublishService;
   diffs: IterationDiffQuery;
   desktop: DesktopActions;
   updates: UpdateChecker;
@@ -165,7 +174,18 @@ export class ApiRouter {
         summaries.details(projectRef.parse(input).projectId),
       'projects.inspectFolder': async (input: unknown) =>
         projects.inspectFolder(z.object({ path: z.string().min(1) }).parse(input).path),
-      'projects.defaultPrompts': () => projects.defaultPrompts(),
+      'projects.createFolder': async (input: unknown) => {
+        const parsed = z
+          .object({ parent: z.string().min(1), name: z.string().trim().min(1).max(120) })
+          .parse(input);
+        return { path: await projects.createFolder(parsed.parent, parsed.name) };
+      },
+      'projects.initRepo': async (input: unknown) => {
+        await projects.initRepo(z.object({ path: z.string().min(1) }).parse(input).path);
+        return null;
+      },
+      'projects.defaultPrompts': (input: unknown) =>
+        projects.defaultPrompts(z.object({ kind: projectKindSchema }).parse(input).kind),
       'projects.create': async (input: unknown) => {
         const parsed = z
           .object({
@@ -343,6 +363,53 @@ export class ApiRouter {
       },
       'agent.task': async (input: unknown) =>
         taskGateway.handle(agentTaskRequestSchema.parse(input)),
+      'agent.media': async (input: unknown) =>
+        this.deps.media.handle(agentMediaRequestSchema.parse(input)),
+      'media.assets': async (input: unknown) =>
+        this.deps.media.list(projectRef.parse(input).projectId, null),
+      'library.save': async (input: unknown) => {
+        const parsed = projectRef
+          .extend({
+            kind: z.enum(LIBRARY_KINDS),
+            name: z.string().trim().min(1).max(200),
+            data: z.string().min(1),
+          })
+          .parse(input);
+        const file = await this.deps.library.save(
+          parsed.projectId,
+          parsed.kind,
+          parsed.name,
+          Buffer.from(parsed.data, 'base64'),
+        );
+        return { file };
+      },
+      'library.remove': async (input: unknown) => {
+        const parsed = projectRef.extend({ file: libraryFileSchema }).parse(input);
+        await this.deps.library.remove(parsed.projectId, parsed.file);
+        return null;
+      },
+      'library.preview': async (input: unknown) => {
+        const parsed = projectRef.extend({ file: libraryFileSchema }).parse(input);
+        return { dataUrl: await this.deps.library.preview(parsed.projectId, parsed.file) };
+      },
+      'library.files': async (input: unknown) =>
+        this.deps.library.files(projectRef.parse(input).projectId),
+      'publish.list': async (input: unknown) =>
+        this.deps.publish.list(projectRef.parse(input).projectId),
+      // Ссылка на вышедший ролик берётся из базы, а не из окна: окно не открывает произвольные адреса
+      'publish.open': async (input: unknown) => {
+        const parsed = projectRef.extend({ id: z.string().min(1) }).parse(input);
+        const url = await this.deps.publish.url(parsed.projectId, parsed.id);
+        if (url) await this.deps.desktop.openExternal(url);
+        return null;
+      },
+      'publish.action': async (input: unknown) => {
+        const parsed = projectRef
+          .extend({ id: z.string().min(1), action: z.enum(PUBLICATION_ACTIONS) })
+          .parse(input);
+        await this.deps.publish.act(parsed.projectId, parsed.id, parsed.action);
+        return null;
+      },
     };
   }
 
@@ -692,6 +759,12 @@ export class ApiRouter {
         return null;
       },
       'app.checkBrowser': async () => desktop.checkBrowser(),
+      'app.setSecret': async (input: unknown) => {
+        const parsed = z
+          .object({ name: secretNameSchema, value: z.string().min(1).max(20_000).nullable() })
+          .parse(input);
+        return settings.setSecret(parsed.name, parsed.value);
+      },
       'app.setTelegramToken': async (input: unknown) =>
         settings.setTelegramToken(
           z.object({ token: z.string().trim().min(20).max(200).nullable() }).parse(input).token,

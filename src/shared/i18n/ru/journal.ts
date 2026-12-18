@@ -132,6 +132,16 @@ export const journal = {
     marked: 'отмечено человеком',
   },
   verify: {
+    videoNone: '{{label}}: нет готового файла {{file}}',
+    videoProbe: '{{label}}: не читается {{file}}',
+    videoSize:
+      '{{label}}: {{slug}} размером {{width}}×{{height}}, нужен {{expectedWidth}}×{{expectedHeight}}',
+    videoLength: '{{label}}: {{slug}} длится {{seconds}} с, нужно {{minSec}}–{{maxSec}} с',
+    videoFrames: '{{label}}: не получилось снять кадры {{slug}}',
+    videoReview: '{{label}}: оценщик не ответил про {{slug}}: {{error}}',
+    videoUnreadable: '{{label}}: ответ оценщика про {{slug}} не читается',
+    videoScore:
+      '{{label}}: {{slug}} получил {{score}} из 10, планка {{minScore}}. Замечания:\n{{issues}}',
     baseline: '{{repo}}: {{check}} — планка {{count}}',
     progressiveFull: '{{repo}}: {{check}} — целиком',
     progressiveChanged: '{{repo}}: {{check}} — по изменённым файлам',

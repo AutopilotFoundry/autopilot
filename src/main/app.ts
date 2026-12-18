@@ -6,7 +6,10 @@ import { createChatModule } from './modules/chat';
 import { createIterationModule } from './modules/iteration';
 import { createLoopModule, readAgentLog } from './modules/loop';
 import type { LoopModule } from './modules/loop';
+import { createMediaModule } from './modules/media';
 import { createProjectModule } from './modules/project';
+import { createPublishModule } from './modules/publish';
+import type { PublishModule } from './modules/publish';
 import { createReportModule } from './modules/report';
 import type { ReportModule } from './modules/report';
 import { SettingsRepository } from './modules/settings';
@@ -48,6 +51,7 @@ export async function createApp(openWindow: (projectId: string | null) => void) 
   // Проект нельзя отключить, пока идёт его цикл; цикл собирается после проектов, поэтому проверка ссылается на него лениво
   let loop: LoopModule | null = null;
   let report: ReportModule | null = null;
+  let publish: PublishModule | null = null;
   const notifier = new ElectronNotifier();
   const clock = new SystemClock();
   const projects = createProjectModule({
@@ -95,6 +99,7 @@ export async function createApp(openWindow: (projectId: string | null) => void) 
     sleepGuard: new ElectronSleepGuard(),
     power: new ElectronPowerSource(),
     openProject,
+    contentStats: { summary: projectId => publish?.stats.summary(projectId) ?? '' },
     // Конец запуска: бесплатная сводка за запуск в уведомлении; отчёт собирается после цикла, ссылка ленивая
     onRunFinished: projectId => {
       if (!settings.get().notifyRunReport || !report) return;
@@ -123,6 +128,23 @@ export async function createApp(openWindow: (projectId: string | null) => void) 
     bus,
   });
   report.compactor.start();
+  publish = createPublishModule({
+    dataSource,
+    projects: projects.service,
+    secrets: settings,
+    bus,
+    clock,
+  });
+  await publish.start();
+  const publisher = publish.service;
+  const media = createMediaModule({
+    dataSource,
+    sessions: loop.taskGateway,
+    secrets: settings,
+    clock,
+    releases: { release: (session, text) => publisher.release(session, text) },
+    projects: projects.service,
+  });
   const chat = createChatModule({ projects, iterations, backlog, loop, bus, clock });
   const updates = new UpdateChecker({
     processes,
@@ -147,6 +169,8 @@ export async function createApp(openWindow: (projectId: string | null) => void) 
     loop,
     report,
     chat,
+    media,
+    publish,
     updates,
   };
 }

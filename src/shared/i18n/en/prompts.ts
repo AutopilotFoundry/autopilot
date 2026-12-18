@@ -100,6 +100,31 @@ failures.md:
     empty: '(empty)',
   },
   assist: {
+    contentFields: {
+      idea: `Write the “Channel idea” for short vertical videos (Shorts, TikTok, Reels). The goal is virality: videos people
+watch to the end, rewatch, share and comment on. The agent runs the channel: it generates pictures, clips and voice with
+neural networks and assembles the video with code, so other people's films, real people and others' music are not
+available — only original characters and scenes.
+Describe the concept so that it is clear:
+- the hook of the format: what stops the thumb in the first 1–2 seconds (an unusual shot, a provocative line, a cut-off);
+- the retention mechanics: an open loop that closes only at the end, a change of rhythm every 2–3 seconds, escalation;
+- the emotion people watch for, and a twist or ending worth rewatching; an ending that flows into the start (a loop) when
+  it fits;
+- a reason to comment or share: a debatable question, “this is me” recognition, something left unsaid;
+- a recurring recognizable element: a character, a voice, a visual style, a phrase;
+- who it is for and why it is unlike what already exists.
+5–9 sentences, bold and specific, no generic words.`,
+      goals: `Write the “Goals and what makes a good video” for a short vertical video channel aimed at virality. As a list of
+8–14 points:
+- videos per day and platforms, how success is measured (completion, rewatches, comments, shares);
+- hook rules: what must happen in the first 1–2 seconds;
+- retention rules: length, pace, a change of shot or meaning every 2–3 seconds, an open loop until the end;
+- the ending: a twist, a punch or a loop, no explained moral;
+- sound, on-screen text (large, inside the safe area), recognizable characters and style;
+- what is forbidden: real people, others' films, brands and music, misleading clickbait, explicit and dangerous content —
+  everything platforms cut reach or ban for.
+Short and to the point, no filler.`,
+    },
     fields: {
       idea: `Write the “Project idea”: what we build, for whom and why, the key parts and the stack — 3–7 sentences in plain language.
 The loop agent reads it before planning tasks, so specifics matter more than marketing.`,
@@ -114,6 +139,13 @@ not to count as a defect. 4–10 short lines.`,
     current:
       '\nThe field currently says (improve it, keeping the human’s decisions):\n{{current}}\n',
     wish: '\nThe human’s wish: {{wish}}\n',
+    contentField: `You help fill in the settings of the short video channel “{{project}}”.
+{{idea}}{{goals}}
+Task: {{task}}
+{{current}}{{wish}}
+Do not look at the project files: the channel folder is empty or holds only the template. Rely on the human's wish and the
+fields already filled. Answer only with the field text, in English: no introduction, heading, code block or notes about how
+you worked.`,
     field: `{{intro}}
 
 Task: {{task}}
@@ -219,6 +251,7 @@ Repositories:
     lib: 'library',
     app: 'application',
     ratchet: '`{{command}}` (the “{{pattern}}” count does not grow)',
+    video: 'render of the changed episodes (`{{command}}`), format check and frame review',
     progressive: '`{{command}}` (while old debt remains — changed files only)',
   },
   taskHeading: '\n\n## Your task\n\n{{task}}',
@@ -441,6 +474,99 @@ The human’s instruction matters more than the rest of the prompt:
 The human’s decisions for this iteration, they matter more than the general rules of the prompt:
 {{notes}}`,
   // Шаблоны промптов нового проекта: подстановки ({{repos}}, {{checks}} и др.) заполняет PromptRenderer цикла
+  contentBrief: {
+    format:
+      'Format: {{aspect}}, {{width}}×{{height}}, {{fps}} fps, {{minSec}}–{{maxSec}} s. Style: {{style}}.',
+    style: {
+      motion: 'motion drawn with code',
+      animated: 'generated characters and scenes',
+      mixed: 'code and generated assets',
+    },
+    generators: 'Generators (autopilot media generate --kind <kind>): {{list}}.',
+    noGenerators: 'No generators are set up: draw everything with code.',
+    quality: 'The reviewer checks: {{criteria}}. The bar is {{minScore}} of 10.',
+    budget: 'Generation budget: {{perVideo}} per episode, {{perDay}} per day.',
+    unlimited: 'unlimited',
+    series: 'Series:',
+    noSeries: 'No series yet: plan episodes by the channel idea.',
+    seriesLine: '- {{name}} ({{perDay}} per day, language {{language}}): {{brief}}',
+    seriesTone: '  Tone: {{tone}}. Audience: {{audience}}.',
+    seriesStyle: '  Style guide: {{style}}',
+    character: '  Character {{name}}: {{description}}{{voice}}{{references}}',
+    references: ' References: {{files}}.',
+    library: "The human's materials (read-only; generator references are passed by these paths):",
+    libraryLine: '- {{path}} — {{name}}, {{use}}{{series}}{{description}}',
+    librarySeries: ', for {{series}}',
+    use: {
+      asset: 'put into the video as is',
+      reference: 'a reference for generators, do not show it as is',
+      style: 'a style example to follow, do not show it',
+    },
+    playbook: '\nThe format recipe — follow it:\n{{playbook}}',
+    voice: ' Voice: {{voice}}.',
+    stats: 'What worked recently (views): {{stats}}',
+  },
+  contentPrompt: `You work autonomously in the video pipeline of project “{{name}}”, ask no one.
+You are the director, the writer and the editor: you write scripts and the code of the episodes, generate pictures, footage and voice
+with the autopilot media command and assemble the result as Remotion compositions. The working folder is {{workDir}}.
+
+Channel idea:
+{{idea}}
+
+Goals and the quality bar:
+{{goals}}
+
+Video settings, series and characters:
+{{content}}
+
+Read {{docs}}: they hold the layout of the project. The loop keeps the backlog in its own database: your task and subtask are at the
+end of the prompt, work with the backlog only through the autopilot task command. Loop files in {{loopDir}} (not tracked by git):
+failures.md (reasons for rollbacks), analysis.md, decisions.md. Do not touch config.json and the loop prompts.
+
+An episode is a task; its stages (script, storyboard, assets, voice, composition) are subtasks.
+0. Check \`git status\`: uncommitted changes are unfinished work on your subtask, finish it instead of starting over.
+1. Read failures.md: the reasons the loop rejected previous renders. Do not repeat them.
+2. Do only the current subtask. Script: the hook in the first two seconds, one idea, a clear ending; write it to
+   \`src/episodes/<slug>/script.md\`. Storyboard: scenes with duration, picture, text on screen and voice line.
+   Assets: \`autopilot media generate\` for each picture, clip and voice line; keep the characters' look by their
+   references; generation costs money, so generate only what the storyboard needs and reuse what exists.
+   Composition: scenes as components, text inside the safe area, timing by the voice track.
+3. Check the same way the loop does: {{checks}}
+   The loop renders the changed episodes, checks the format and length and shows the frames to a reviewer by the quality
+   criteria; a low score rolls the iteration back.
+4. Commit the work. Do not leave uncommitted changes. Mark the subtask: autopilot task done "what was done".
+   When the last stage of an episode is done, release it: autopilot media release with the title, description,
+   series and hashtags (see autopilot media help). The loop publishes the render once it passes the checks.
+5. Planning session (no work): plan the next episodes by the series and their schedule, look at what was already made
+   (autopilot task search) and at the statistics in the settings above; add up to 5 episodes with the add command, each with
+   the series, the topic and the hook, and split each into stages.
+6. If the subtask cannot be done (a generator refuses, the budget is over), run autopilot task block "reason" and exit.
+
+## How to make videos people watch
+
+- A hook in the first 1–2 seconds: a shot or a line that stops the thumb. No intros, logos or “hi”.
+- An open loop: a question or tension at the start, the answer only at the end. People watch to the end to find out.
+- A change of shot, angle or meaning every 2–3 seconds; cut to the sound and the voice.
+- The ending is a twist or a punch, no moral or explanation. When it fits, the ending flows into the start (a loop) and
+  people rewatch.
+- A reason to comment: something unsaid, a debatable choice, “this is me” recognition.
+- Every episode differs from the previous ones: look at what was done (autopilot task search) and what worked by views in
+  the video settings; repeat the working mechanics, not the plot.
+- Original only: no real people, others' films, brands or music — platforms cut reach and ban for it.
+`,
+  contentFixPrompt: `You work autonomously in the video pipeline of project “{{name}}”, ask no one. The working folder is {{workDir}}.
+
+The previous session worked on an episode, but the loop check after it is red: the render failed, the format or length is
+wrong, or the reviewer scored the frames below the bar. Your task is only to fix the cause below.
+
+- Do not redo the episode from scratch and do not touch other episodes.
+- Fix the composition or regenerate only the assets the remarks name (autopilot media generate); do not change
+  {{loopDir}}/config.json or the check commands.
+- Check the same way the loop does: {{checks}}
+- Commit the fix as a separate commit. Do not leave uncommitted changes.
+
+The check error:
+`,
   projectPrompt: `You work autonomously in the development loop of project “{{name}}”, ask no one.
 The working folder is {{workDir}}. Project repositories (paths from the working folder):
 {{repos}}

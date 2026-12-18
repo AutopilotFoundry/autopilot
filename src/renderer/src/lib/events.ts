@@ -73,6 +73,10 @@ export function connectLiveEvents(
         void client.invalidateQueries({ queryKey: keys.merges(event.projectId) });
         refreshSummaries(event.projectId);
         break;
+      case 'media':
+        void client.invalidateQueries({ queryKey: keys.publications(event.projectId) });
+        void client.invalidateQueries({ queryKey: keys.mediaAssets(event.projectId) });
+        break;
       case 'merges':
         void client.invalidateQueries({ queryKey: keys.merges(event.projectId) });
         break;

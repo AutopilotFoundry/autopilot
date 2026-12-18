@@ -4,6 +4,7 @@ import { useId, useState } from 'react';
 import { Trans } from 'react-i18next';
 
 import { AUTOPILOT_TRAILER } from '@shared/brand';
+import { VIDEO_OUTPUT, VIDEO_RENDER } from '@shared/content';
 import {
   AGENT_PROVIDERS,
   agentChain,
@@ -616,7 +617,7 @@ function isProfile(value: string): value is ModelProfileKey {
   return MODEL_PROFILE_KEYS.some(key => key === value);
 }
 
-const CHECK_KINDS: CheckKind[] = ['command', 'ratchet', 'progressive'];
+const CHECK_KINDS: CheckKind[] = ['command', 'ratchet', 'progressive', 'video'];
 
 function isCheckKind(value: string): value is CheckKind {
   return CHECK_KINDS.some(option => option === value);
@@ -633,6 +634,7 @@ export function GeneralEditor({
   rootDir?: string;
 }) {
   const id = useId();
+  const video = config.kind === 'content';
   const target = rootDir ? { rootDir, config } : null;
   return (
     <div className="flex flex-col gap-5">
@@ -644,7 +646,7 @@ export function GeneralEditor({
         />
       </Field>
       <Field
-        label={t('editors:ce.idea')}
+        label={video ? t('editors:ce.ideaContent') : t('editors:ce.idea')}
         htmlFor={`${id}-idea`}
         action={
           target ? (
@@ -657,16 +659,17 @@ export function GeneralEditor({
             />
           ) : null
         }
-        hint={t('editors:ce.ideaHint')}>
+        hint={video ? t('editors:ce.ideaContentHint') : t('editors:ce.ideaHint')}>
         <Textarea
           id={`${id}-idea`}
           rows={5}
+          placeholder={video ? t('editors:ce.ideaContentPlaceholder') : undefined}
           value={config.idea}
           onChange={event => patch(current => ({ ...current, idea: event.target.value }))}
         />
       </Field>
       <Field
-        label={t('editors:ce.goals')}
+        label={video ? t('editors:ce.goalsContent') : t('editors:ce.goals')}
         htmlFor={`${id}-goals`}
         action={
           target ? (
@@ -679,29 +682,33 @@ export function GeneralEditor({
             />
           ) : null
         }
-        hint={t('editors:ce.goalsHint')}>
+        hint={video ? t('editors:ce.goalsContentHint') : t('editors:ce.goalsHint')}>
         <Textarea
           id={`${id}-goals`}
           rows={5}
+          placeholder={video ? t('editors:ce.goalsContentPlaceholder') : undefined}
           value={config.goals}
           onChange={event => patch(current => ({ ...current, goals: event.target.value }))}
         />
       </Field>
-      <Field
-        label={t('editors:ce.workDir')}
-        htmlFor={`${id}-work`}
-        hint={t('editors:ce.workDirHint')}>
-        <Select
-          id={`${id}-work`}
-          value={config.workDir}
-          onChange={event => patch(current => ({ ...current, workDir: event.target.value }))}>
-          {[...new Set(['.', ...config.repos.map(repo => repo.path)])].map(path => (
-            <option key={path} value={path}>
-              {path === '.' ? t('editors:ce.projectRoot') : path}
-            </option>
-          ))}
-        </Select>
-      </Field>
+      {/* У видео-проекта один репозиторий в корне: выбирать рабочую папку не из чего */}
+      {video ? null : (
+        <Field
+          label={t('editors:ce.workDir')}
+          htmlFor={`${id}-work`}
+          hint={t('editors:ce.workDirHint')}>
+          <Select
+            id={`${id}-work`}
+            value={config.workDir}
+            onChange={event => patch(current => ({ ...current, workDir: event.target.value }))}>
+            {[...new Set(['.', ...config.repos.map(repo => repo.path)])].map(path => (
+              <option key={path} value={path}>
+                {path === '.' ? t('editors:ce.projectRoot') : path}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
     </div>
   );
 }
@@ -720,6 +727,8 @@ function blankCheck(kind: CheckKind, name: string): Check {
         changedCommand: 'npx eslint --max-warnings 0',
         globs: ['*.ts', '*.tsx'],
       };
+    case 'video':
+      return { kind, name, render: VIDEO_RENDER, output: VIDEO_OUTPUT };
   }
 }
 
@@ -983,6 +992,23 @@ function CheckRow({
               }
             />
             <p className="text-[12px] text-text-3">{t('editors:ce.progressiveAbout')}</p>
+          </>
+        ) : null}
+        {check.kind === 'video' ? (
+          <>
+            <Input
+              aria-label={t('editors:ce.renderCommand')}
+              className="font-mono text-[12.5px]"
+              value={check.render}
+              onChange={event => onChange({ ...check, render: event.target.value })}
+            />
+            <Input
+              aria-label={t('editors:ce.renderOutput')}
+              className="font-mono text-[12.5px]"
+              value={check.output}
+              onChange={event => onChange({ ...check, output: event.target.value })}
+            />
+            <p className="text-[12px] text-text-3">{t('editors:ce.videoAbout')}</p>
           </>
         ) : null}
       </div>

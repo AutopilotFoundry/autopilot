@@ -25,6 +25,8 @@ export const keys = {
   backlogHolders: (id: string) => ['backlog', id, 'holders'] as const,
   awaitingCheck: (id: string) => ['backlog', id, 'awaiting-check'] as const,
   merges: (id: string) => ['merges', id] as const,
+  publications: (id: string) => ['publications', id] as const,
+  mediaAssets: (id: string) => ['media-assets', id] as const,
   environments: (id: string) => ['environments', id] as const,
   tree: (id: string) => ['tree', id] as const,
   chat: (id: string) => ['chat', id] as const,
@@ -62,6 +64,21 @@ export function useMerges(projectId: string, enabled = true) {
     queryKey: keys.merges(projectId),
     queryFn: () => call('loop.merges', { projectId }),
     enabled,
+  });
+}
+
+// Видео-конвейер: публикации роликов и сгенерированные ассеты, обновляются событием 'media'
+export function usePublications(projectId: string) {
+  return useQuery({
+    queryKey: keys.publications(projectId),
+    queryFn: () => call('publish.list', { projectId }),
+  });
+}
+
+export function useMediaAssets(projectId: string) {
+  return useQuery({
+    queryKey: keys.mediaAssets(projectId),
+    queryFn: () => call('media.assets', { projectId }),
   });
 }
 
