@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { contentSchema, projectKindSchema } from './content';
 import { t } from './i18n/instance';
 import { v } from './i18n/validation';
 
@@ -35,6 +36,14 @@ export const checkSchema = z.discriminatedUnion('kind', [
     fullCommand: z.string().min(1),
     changedCommand: z.string().min(1),
     globs: z.array(z.string().min(1)).min(1),
+  }),
+  // Видео-проект: изменённые эпизоды рендерятся ({slug} в команде и пути), ролик проверяется по формату и длине,
+  // а его кадры — оценщиком по критериям качества
+  z.object({
+    kind: z.literal('video'),
+    name: z.string().min(1),
+    render: z.string().min(1),
+    output: z.string().min(1),
   }),
 ]);
 export type Check = z.infer<typeof checkSchema>;
@@ -922,6 +931,8 @@ export const parallelSchema = parallelObject.default(DEFAULT_PARALLEL);
 
 export const projectConfigSchema = z.object({
   version: z.literal(1),
+  // Вид проекта; config.json до появления видов — код
+  kind: projectKindSchema.default('code'),
   name: z.string().trim().min(1).max(80),
   idea: z.string(),
   goals: z.string(),
@@ -937,6 +948,8 @@ export const projectConfigSchema = z.object({
   memory: memorySchema,
   review: codeReviewSchema,
   workflow: workflowSchema,
+  // Настройки видео-конвейера; null у проектов кода
+  content: contentSchema,
   browser: browserSchema,
   // Какие задачи агент заводит сам при планировании и разбиении; уже стоящие в бэклоге делаются как есть
   focus: z

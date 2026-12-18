@@ -118,11 +118,13 @@ export function restoreAppSettings(stored: unknown): StoredAppSettings {
 export function withDerived(
   settings: StoredAppSettings,
   telegramTokenSet: boolean,
+  secretsSet: string[],
   systemLocales: readonly string[],
 ): AppSettings {
   return {
     ...settings,
     telegramTokenSet,
+    secretsSet,
     locale: resolveLocale(settings.language, systemLocales),
   };
 }

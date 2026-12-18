@@ -1,3 +1,4 @@
+import { Like } from 'typeorm';
 import type { DataSource, Repository } from 'typeorm';
 
 import type { AppSettings } from '@shared/api';
@@ -17,12 +18,15 @@ import { SettingOrmEntity } from './setting-orm.entity';
 
 const APP_KEY = 'app';
 const TELEGRAM_TOKEN_KEY = 'secret:telegram-token';
+// Ключи генераторов и доступы площадок: secret:provider:<имя>, имя — провайдер или площадка:аккаунт
+const PROVIDER_PREFIX = 'secret:provider:';
 
 // Настройки читаются на каждом шаге цикла (путь к CLI, уведомления), поэтому держатся в памяти после загрузки
 export class SettingsRepository {
   private readonly repository: Repository<SettingOrmEntity>;
   private current: StoredAppSettings = DEFAULT_APP_SETTINGS;
   private sealedToken: string | null = null;
+  private readonly sealedSecrets = new Map<string, string>();
 
   public constructor(
     dataSource: DataSource,
@@ -40,10 +44,18 @@ export class SettingsRepository {
     ]);
     this.current = row ? restoreAppSettings(parseJson(row.value)) : DEFAULT_APP_SETTINGS;
     this.sealedToken = token?.value ?? null;
+    const secrets = await this.repository.findBy({ key: Like(`${PROVIDER_PREFIX}%`) });
+    for (const row of secrets)
+      this.sealedSecrets.set(row.key.slice(PROVIDER_PREFIX.length), row.value);
   }
 
   public get(): AppSettings {
-    return withDerived(this.current, this.sealedToken !== null, this.systemLocales());
+    return withDerived(
+      this.current,
+      this.sealedToken !== null,
+      [...this.sealedSecrets.keys()].sort(),
+      this.systemLocales(),
+    );
   }
 
   // Привязанный чат Telegram меняют только привязка кодом и отвязка: сохранение формы настроек его не трогает,
@@ -79,6 +91,28 @@ export class SettingsRepository {
     await this.repository.save({ key: TELEGRAM_TOKEN_KEY, value: sealed });
     this.sealedToken = sealed;
     return this.get();
+  }
+
+  // Секрет провайдера генерации или аккаунта площадки; null удаляет его
+  public async setSecret(name: string, value: string | null): Promise<AppSettings> {
+    const key = `${PROVIDER_PREFIX}${name}`;
+    if (value === null) {
+      await this.repository.delete({ key });
+      this.sealedSecrets.delete(name);
+      return this.get();
+    }
+    if (!this.secrets.available()) {
+      throw new DomainError('secrets-unavailable', t('errors:secretsUnavailable'));
+    }
+    const sealed = this.secrets.seal(value.trim());
+    await this.repository.save({ key, value: sealed });
+    this.sealedSecrets.set(name, sealed);
+    return this.get();
+  }
+
+  public secret(name: string): string | null {
+    const sealed = this.sealedSecrets.get(name);
+    return sealed ? this.secrets.open(sealed) : null;
   }
 
   // Служебные значения приложения (например, день последней сводки) рядом с настройками
