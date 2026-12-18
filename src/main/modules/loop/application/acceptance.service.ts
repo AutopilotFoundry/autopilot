@@ -150,12 +150,16 @@ export class AcceptanceService {
           requirements,
           outOfScope: spec.outOfScope,
           // Ветку задачи называет продакт-менеджер, пока её не создали
-          ...(project.config.loop.branchMode === 'task' && item.branch === null && spec.slug
+          ...(this.deps.branches.usesTaskBranches(project.config) &&
+          item.branch === null &&
+          spec.slug
             ? {
-                branch: this.deps.branches.taskBranch(
-                  project.config.loop.git.taskBranchPattern,
-                  item,
-                  { kind: spec.kind, slug: spec.slug },
+                branch: await this.freeBranch(
+                  project,
+                  this.deps.branches.taskBranch(project.config.loop.git.taskBranchPattern, item, {
+                    kind: spec.kind,
+                    slug: spec.slug,
+                  }),
                 ),
               }
             : {}),
@@ -649,7 +653,17 @@ export class AcceptanceService {
       repos: project.config.repos
         .map(repo => `- ${repo.name}: ${relative(project.workDir, project.repoDir(repo)) || '.'}`)
         .join('\n'),
-      taskBranches: project.config.loop.branchMode === 'task',
+      taskBranches: this.deps.branches.usesTaskBranches(project.config),
     };
+  }
+
+  // Имя, занятое веткой другой задачи хоть в одном репозитории, получает суффикс -2, -3…: задача не попадёт в чужую ветку
+  private async freeBranch(project: Project, name: string): Promise<string> {
+    const dirs = project.config.repos.map(repo => project.repoDir(repo));
+    for (let attempt = 1; ; attempt += 1) {
+      const branch = this.deps.branches.numbered(name, attempt);
+      const taken = await Promise.all(dirs.map(dir => this.deps.git.branchExists(dir, branch)));
+      if (!taken.includes(true)) return branch;
+    }
   }
 }

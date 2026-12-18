@@ -629,6 +629,16 @@ export class ParallelLoop {
   private async performItem(slot: Slot, claimed: BacklogItemRecord): Promise<void> {
     const context = slot.context;
     const project = context.project;
+    if (this.deps.acceptance.needsSpec(project, claimed) && claimed.branch === null) {
+      // Требования новой задачи пишутся до её ветки, на копии без ветки по свежей основной: так ветку называет
+      // продакт-менеджер, а не транслит названия
+      await this.detach(slot);
+      const spec = await this.deps.acceptance.spec(context, claimed);
+      this.run.recordIteration(spec.costUsd, !spec.decided);
+      const after = await this.deps.backlog.get(claimed.id);
+      if (after?.status !== 'open') await this.release(slot, after);
+      return;
+    }
     const item = await this.enterItem(slot, claimed);
     if (this.deps.acceptance.needsSpec(project, item)) {
       const spec = await this.deps.acceptance.spec(context, item);
