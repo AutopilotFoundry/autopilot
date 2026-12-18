@@ -56,6 +56,41 @@ export class ProjectConfigPolicy {
         );
       subagents.add(subagent.name);
     }
+    this.assertContent(config);
+  }
+
+  // Видео-проект без настроек видео не запускается; рубрика публикуется только в объявленные каналы
+  private assertContent(config: ProjectConfig): void {
+    const { content } = config;
+    if (config.kind !== 'content') return;
+    if (!content) throw new DomainError('content-missing', t('errors:contentMissing'));
+    const files = new Set<string>();
+    for (const item of content.library) {
+      if (files.has(item.file))
+        throw new DomainError(
+          'library-duplicate',
+          t('errors:libraryDuplicate', { file: item.file }),
+        );
+      files.add(item.file);
+    }
+    for (const series of content.series)
+      for (const character of series.characters) {
+        const missing = character.references.find(file => !files.has(file));
+        if (missing)
+          throw new DomainError(
+            'library-missing',
+            t('errors:libraryMissing', { name: character.name, file: missing }),
+          );
+      }
+    const channels = new Set(content.publish.channels.map(channel => channel.name));
+    for (const series of content.series) {
+      const unknown = series.channels.find(channel => !channels.has(channel));
+      if (unknown)
+        throw new DomainError(
+          'channel-unknown',
+          t('errors:channelUnknown', { series: series.name, channel: unknown }),
+        );
+    }
   }
 
   private assertPattern(pattern: string, where: string): void {
