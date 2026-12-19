@@ -1,3 +1,5 @@
+import type { ProjectKind } from '@shared/content';
+
 import { t } from './i18n';
 
 // Разделы настроек проекта по вкладкам, вкладки и разделы в них — от важного к второстепенному: экран строит из них вкладки и меню, поиск и командная палитра ищут по
@@ -5,6 +7,7 @@ import { t } from './i18n';
 
 export const PROJECT_SETTINGS_TAB_IDS = [
   'project',
+  'video',
   'work',
   'parallel',
   'agents',
@@ -27,6 +30,13 @@ const SECTIONS: { id: SectionId; tab: ProjectSettingsTab }[] = [
   { id: 'repos', tab: 'project' },
   { id: 'mode', tab: 'project' },
   { id: 'docs', tab: 'project' },
+  { id: 'video-style', tab: 'video' },
+  { id: 'video-library', tab: 'video' },
+  { id: 'video-series', tab: 'video' },
+  { id: 'video-generators', tab: 'video' },
+  { id: 'video-quality', tab: 'video' },
+  { id: 'video-publish', tab: 'video' },
+  { id: 'video-budget', tab: 'video' },
   { id: 'agent-kind', tab: 'agents' },
   { id: 'models', tab: 'agents' },
   { id: 'browser', tab: 'agents' },
@@ -57,6 +67,13 @@ type SectionId =
   | 'repos'
   | 'mode'
   | 'docs'
+  | 'video-style'
+  | 'video-library'
+  | 'video-series'
+  | 'video-generators'
+  | 'video-quality'
+  | 'video-publish'
+  | 'video-budget'
   | 'agent-kind'
   | 'models'
   | 'browser'
@@ -81,13 +98,19 @@ type SectionId =
   | 'copy'
   | 'danger';
 
-export function projectSettingsTabs(): { id: ProjectSettingsTab; title: string }[] {
-  return PROJECT_SETTINGS_TAB_IDS.map(id => ({ id, title: t(`editors:tab.${id}`) }));
+// Вкладка «Видео» есть только у видео-проекта; без вида проекта (палитра вне проекта) видны все
+export function projectSettingsTabs(
+  kind?: ProjectKind,
+): { id: ProjectSettingsTab; title: string }[] {
+  return PROJECT_SETTINGS_TAB_IDS.filter(id => id !== 'video' || kind !== 'code').map(id => ({
+    id,
+    title: t(`editors:tab.${id}`),
+  }));
 }
 
 // Разделы с текстами на языке интерфейса: название, описание и ключевые слова для поиска
-export function projectSettingsSections(): SettingsSectionMeta[] {
-  return SECTIONS.map(section => ({
+export function projectSettingsSections(kind?: ProjectKind): SettingsSectionMeta[] {
+  return SECTIONS.filter(section => section.tab !== 'video' || kind !== 'code').map(section => ({
     ...section,
     title: t(`editors:section.${section.id}.title`),
     about: t(`editors:section.${section.id}.about`),
@@ -115,6 +138,7 @@ export const APP_SETTINGS_SECTION_IDS = [
   'language',
   'notify',
   'telegram',
+  'video',
   'digest',
   'about',
   'env',

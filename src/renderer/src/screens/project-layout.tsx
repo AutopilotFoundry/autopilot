@@ -44,6 +44,7 @@ const TABS = [
   { to: '/projects/$projectId/report', key: 'report', exact: false },
   { to: '/projects/$projectId/analytics', key: 'analytics', exact: false },
   { to: '/projects/$projectId/backlog', key: 'backlog', exact: false },
+  { to: '/projects/$projectId/video', key: 'video', exact: false },
   { to: '/projects/$projectId/chat', key: 'chat', exact: false },
   { to: '/projects/$projectId/files', key: 'files', exact: false },
   { to: '/projects/$projectId/settings', key: 'settings', exact: false },
@@ -91,16 +92,18 @@ export function ProjectLayout() {
         </div>
         <Instrument details={details} />
         <nav className="no-drag -mb-px flex gap-1" aria-label={t('layout:sections')}>
-          {TABS.map(tab => (
-            <Link
-              key={tab.to}
-              to={tab.to}
-              params={{ projectId }}
-              activeOptions={{ exact: tab.exact, includeSearch: false }}
-              className="border-b-2 border-transparent px-3 pt-1 pb-2.5 text-[13.5px] font-medium text-text-3 transition-colors hover:text-text data-[status=active]:border-ink data-[status=active]:text-text">
-              {t(`layout:tabs.${tab.key}`)}
-            </Link>
-          ))}
+          {TABS.filter(tab => tab.key !== 'video' || details.config?.kind === 'content').map(
+            tab => (
+              <Link
+                key={tab.to}
+                to={tab.to}
+                params={{ projectId }}
+                activeOptions={{ exact: tab.exact, includeSearch: false }}
+                className="border-b-2 border-transparent px-3 pt-1 pb-2.5 text-[13.5px] font-medium text-text-3 transition-colors hover:text-text data-[status=active]:border-ink data-[status=active]:text-text">
+                {t(`layout:tabs.${tab.key}`)}
+              </Link>
+            ),
+          )}
         </nav>
       </header>
       {details.configError ? (

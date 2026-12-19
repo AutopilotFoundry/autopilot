@@ -1,5 +1,6 @@
 import { isAbsolute, join, relative, resolve } from 'node:path';
 
+import { LIBRARY_ENV } from '@shared/library';
 import { LOOP_DIR_NAME } from '@shared/loop';
 import type { SlotPortLease } from '@shared/loop';
 import type { ProjectConfig, RepoConfig } from '@shared/project-config';
@@ -23,6 +24,11 @@ export class Project {
 
   public get loopDir(): string {
     return join(this.rootDir, LOOP_DIR_NAME);
+  }
+
+  // Библиотека материалов видео-проекта: файлы человека вне git, общие для всех слотов
+  public get libraryDir(): string {
+    return join(this.loopDir, 'library');
   }
 
   public get logsDir(): string {
@@ -68,9 +74,10 @@ export class Project {
     return null;
   }
 
-  // Окружение команд проекта (агент, проверки, подготовка). У слота параллельной работы — его порты и номер
+  // Окружение команд проекта (агент, проверки, подготовка). У видео-проекта — путь библиотеки материалов: шаблон
+  // копирует её в public/library перед рендером. У слота параллельной работы ещё его порты и номер
   public get env(): Record<string, string> {
-    return {};
+    return this.loadedConfig?.kind === 'content' ? { [LIBRARY_ENV]: this.libraryDir } : {};
   }
 
   // Порты проекта по имени: у слота — выданные ему, иначе базовые из настроек
@@ -132,6 +139,7 @@ export class SlotProject extends Project {
 
   public override get env(): Record<string, string> {
     return {
+      ...super.env,
       AUTOPILOT_SLOT: String(this.slotNumber),
       // docker compose поднимает в каждом слоте свои контейнеры и сеть
       COMPOSE_PROJECT_NAME: `autopilot-${this.id.slice(0, 8)}-slot${this.slotNumber}`,

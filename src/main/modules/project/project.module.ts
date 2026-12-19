@@ -8,6 +8,7 @@ import { ProjectService } from './application/project.service';
 import type { LoopActivity } from './application/project.service';
 import { ProjectConfigPolicy } from './domain/project-config.policy';
 import { ConfigStore } from './infrastructure/files/config-store';
+import { ContentScaffold } from './infrastructure/files/content-scaffold';
 import { FolderInspector } from './infrastructure/files/folder-inspector';
 import { LoopDirMigrator } from './infrastructure/files/loop-dir-migrator';
 import { LoopFiles } from './infrastructure/files/loop-files';
@@ -39,6 +40,7 @@ export function createProjectModule(deps: ProjectModuleDeps) {
     deps.bus,
     deps.loops,
     deps.trash,
+    new ContentScaffold(deps.git),
   );
   return { service, files, configs, inspector };
 }

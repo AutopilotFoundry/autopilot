@@ -25,6 +25,7 @@ import { OverviewScreen } from './screens/overview';
 import { ProjectLayout } from './screens/project-layout';
 import { ProjectSettingsScreen } from './screens/project-settings';
 import { ReportScreen } from './screens/report';
+import { VideoScreen } from './screens/video';
 
 // Корень применяет тему из настроек ко всем окнам: основному и мини
 function Root() {
@@ -99,6 +100,12 @@ export const reportRoute = createRoute({
   validateSearch: z.object({ range: reportRangeSchema.optional() }),
 });
 
+export const videoRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: '/video',
+  component: VideoScreen,
+});
+
 export const analyticsRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: '/analytics',
@@ -126,6 +133,7 @@ const routeTree = rootRoute.addChildren([
       reportRoute,
       analyticsRoute,
       backlogRoute,
+      videoRoute,
       filesRoute,
       projectSettingsRoute,
     ]),

@@ -160,6 +160,12 @@ export const settings = {
       about: 'Бот, который управляет циклом и присылает уведомления.',
       keywords: 'telegram телеграм бот токен чат телефон удалённо',
     },
+    video: {
+      title: 'Видео: генераторы и площадки',
+      about: 'Ключи генераторов картинок, видео и голоса и доступы к YouTube, TikTok и Instagram.',
+      keywords:
+        'видео fal openai elevenlabs ключ youtube tiktok instagram аккаунт токен публикация',
+    },
     digest: {
       title: 'Ежедневная сводка',
       about: 'Итог дня по проектам в Telegram или на вебхук.',

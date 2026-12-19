@@ -75,6 +75,14 @@ Modules follow DDD layers without a DI framework: dependencies are wired explici
     human picks the work style (`shared/work-style.ts`, sets workflow) and the spending mode (presets) before it runs,
     and the agent and model in a confirmation dialog. Both
     and the discussion go through `ReadOnlyAgent`. The wizard draft works without writing the project to the database.
+  - `media` — the video pipeline's generated assets (`media_assets`): the agent calls `autopilot media generate`
+    with the session task token; `MediaService` takes the provider and model from `config.content.generators`, the
+    key from app secrets (`app.setSecret`, `secret:provider:<name>`), checks the budget (`MediaCostPolicy`, prices
+    from generator params) and writes the file into the session folder. Adapters: fal, OpenAI, ElevenLabs.
+  - `publish` — publications (`publications`): `autopilot media release` creates drafts per series channel; a draft
+    waits for `.autopilot/releases/<episode>.mp4`, then for approval (`publish.mode` approve) or goes to the channel
+    schedule; `PublishService` ticks every minute, uploads (YouTube, TikTok, Instagram, marked as AI where
+    possible) and refreshes stats, whose summary goes into the `{{content}}` prompt variable.
 - `src/main/platform` — mechanics without rules: processes (a process group on macOS and Linux, `taskkill /T` on
   Windows; the shell is the login shell or cmd.exe), git, the database (TypeORM, better-sqlite3, migrations in
   `platform/database/migrations`), notifications and sleep blocking, atomic writes.
@@ -188,6 +196,20 @@ Modules follow DDD layers without a DI framework: dependencies are wired explici
   (`withAgentDocs`).
 - An iteration stores `work` — a snapshot of the task and subtask (with origin) at start: "Progress" shows the iteration
   kind, the task and its subtasks (`backlog.get`); the link opens the task in the backlog (`?item=`).
+
+## Video projects
+
+`config.kind`: `code` or `content`. A content project is a Remotion repository scaffolded at creation
+(`ContentScaffold`), one composition per episode in `src/episodes/<slug>`; `config.content` holds the style, format,
+series with characters, generators, quality criteria, publishing and budget, presets in `shared/content-style.ts`.
+The loop is the same; the `video` check (`VideoCheckService`) renders the episodes changed by the iteration, checks
+size and length with Remotion's ffprobe, takes frames one by one with its ffmpeg (no fps/select filters there) and
+has the "Report" model score them (`FrameReviewPolicy`, images via `CompletionRequest.images`); a passing render is
+copied to `.autopilot/releases`. Prompts — `prompts:contentPrompt`/`contentFixPrompt` with `{{content}}`
+(`ContentBriefPolicy`, with `content.playbook` — the format recipe). Presets with a pipeline (`dialogue`: Nano
+Banana edit keyframes, Kling 3 clips, ElevenLabs voices per character, sync lipsync, the template's data-driven
+`src/formats/dialogue.tsx` composition from `episode.json`) fill generators, the recipe and a starter series. The window: the "Video" tab (`screens/video.tsx`), the "Video" settings tab, secrets in the
+app settings.
 
 ## Parallel work and task order
 

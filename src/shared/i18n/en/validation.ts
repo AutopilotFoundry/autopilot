@@ -21,4 +21,10 @@ export const validation = {
   portName: 'Port name: Latin letters, digits, - and _',
   envName: 'Variable name: Latin letters, digits and _',
   portUnique: 'Port names must be unique',
+  characterDescription: 'Describe the character: the generator keeps their look by it',
+  seriesBrief: 'Describe what the series is about',
+  secretName: 'A provider name, or platform:account',
+  libraryFile: 'A file inside the project library',
+  time: 'Time as HH:MM',
+  durationRange: 'The maximum length is shorter than the minimum',
 };

@@ -4,6 +4,7 @@ import { backlog as enBacklog } from './en/backlog';
 import { chat as enChat } from './en/chat';
 import { common as enCommon } from './en/common';
 import { config as enConfig } from './en/config';
+import { content as enContent } from './en/content';
 import { desktop as enDesktop } from './en/desktop';
 import { editors as enEditors } from './en/editors';
 import { errors as enErrors } from './en/errors';
@@ -29,6 +30,7 @@ import { backlog as ruBacklog } from './ru/backlog';
 import { chat as ruChat } from './ru/chat';
 import { common as ruCommon } from './ru/common';
 import { config as ruConfig } from './ru/config';
+import { content as ruContent } from './ru/content';
 import { desktop as ruDesktop } from './ru/desktop';
 import { editors as ruEditors } from './ru/editors';
 import { errors as ruErrors } from './ru/errors';
@@ -60,6 +62,7 @@ const en = {
   chat: enChat,
   common: enCommon,
   config: enConfig,
+  content: enContent,
   desktop: enDesktop,
   editors: enEditors,
   errors: enErrors,
@@ -90,6 +93,7 @@ export const RESOURCES = {
     chat: ruChat,
     common: ruCommon,
     config: ruConfig,
+    content: ruContent,
     desktop: ruDesktop,
     editors: ruEditors,
     errors: ruErrors,
@@ -121,6 +125,7 @@ export const NAMESPACES = [
   'chat',
   'common',
   'config',
+  'content',
   'desktop',
   'editors',
   'errors',

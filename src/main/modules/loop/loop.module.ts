@@ -21,10 +21,12 @@ import { LoopSupervisor } from './application/loop-supervisor';
 import { SlotEnvironments } from './application/parallel/slot-environments';
 import { WorktreePool } from './application/parallel/worktree-pool';
 import { PromptRenderer } from './application/prompt-renderer';
+import type { ContentStatsSource } from './application/prompt-renderer';
 import { ProtectedPathsGuard } from './application/protected-paths.guard';
 import { ReviewService } from './application/review.service';
 import { RollbackService } from './application/rollback.service';
 import { VerificationService } from './application/verification.service';
+import { VideoCheckService } from './application/video-check.service';
 import { AcceptancePolicy } from './domain/polices/acceptance.policy';
 import { AgentProfilePolicy } from './domain/polices/agent-profile.policy';
 import { AgentTaskViewPolicy } from './domain/polices/agent-task-view.policy';
@@ -32,9 +34,11 @@ import { BacklogReviewPolicy } from './domain/polices/backlog-review.policy';
 import { BranchPolicy } from './domain/polices/branch.policy';
 import { CodeReviewPolicy } from './domain/polices/code-review.policy';
 import { CommandBanPolicy } from './domain/polices/command-ban.policy';
+import { ContentBriefPolicy } from './domain/polices/content-brief.policy';
 import { CostAnomalyPolicy } from './domain/polices/cost-anomaly.policy';
 import { DocsUpkeepPolicy } from './domain/polices/docs-upkeep.policy';
 import { DurationAnomalyPolicy } from './domain/polices/duration-anomaly.policy';
+import { FrameReviewPolicy } from './domain/polices/frame-review.policy';
 import { GitGuardPolicy } from './domain/polices/git-guard.policy';
 import { HumanCheckPolicy } from './domain/polices/human-check.policy';
 import { IterationOutcomePolicy } from './domain/polices/iteration-outcome.policy';
@@ -43,6 +47,7 @@ import { RunBudgetPolicy } from './domain/polices/run-budget.policy';
 import { SchedulePolicy } from './domain/polices/schedule.policy';
 import { SlotSchedulingPolicy } from './domain/polices/slot-scheduling.policy';
 import { TaskBlockPolicy } from './domain/polices/task-block.policy';
+import { VideoFormatPolicy } from './domain/polices/video-format.policy';
 import { AgentRegistry } from './infrastructure/agents/agent-registry';
 import { ProcessForeignLoopDetector } from './infrastructure/foreign-loop.detector';
 import { RunJournalRepository } from './infrastructure/persistence/run-journal.repository';
@@ -67,6 +72,8 @@ export interface LoopModuleDeps {
   worktreesDir: string;
   // Открыть проект в окне: по клику на уведомление
   openProject: (projectId: string) => void;
+  // Что зашло по просмотрам у видео-проектов: строка в промпт планирования
+  contentStats: ContentStatsSource;
 }
 
 // Сборка цикла: политики, сервисы и адаптеры. Наружу выходят супервизор и агенты (их версии видны в настройках)
@@ -75,7 +82,17 @@ export function createLoopModule(deps: LoopModuleDeps) {
   const limits = new LimitPolicy();
   const completions = new AgentCompletionService(agents, limits);
   const branches = new BranchPolicy();
-  const verification = new VerificationService(deps.git, deps.processes);
+  const verification = new VerificationService(
+    deps.git,
+    deps.processes,
+    new VideoCheckService(
+      deps.git,
+      deps.processes,
+      completions,
+      new VideoFormatPolicy(),
+      new FrameReviewPolicy(),
+    ),
+  );
   const rollback = new RollbackService(deps.git, deps.processes, branches);
   const taskView = new AgentTaskViewPolicy();
   const taskGateway = new AgentTaskGateway(deps.backlog.service, taskView);
@@ -102,6 +119,7 @@ export function createLoopModule(deps: LoopModuleDeps) {
     policy: new CodeReviewPolicy(),
   });
   const checks = new HumanCheckPolicy();
+  const profiles = new AgentProfilePolicy();
   const acceptance = new AcceptanceService({
     iterations: deps.iterations.repository,
     files: deps.projects.files,
@@ -114,11 +132,11 @@ export function createLoopModule(deps: LoopModuleDeps) {
     taskView,
     git: deps.git,
     checks,
+    profiles,
     notifier: deps.notifier,
     openProject: deps.openProject,
   });
-  const profiles = new AgentProfilePolicy();
-  const prompts = new PromptRenderer();
+  const prompts = new PromptRenderer(new ContentBriefPolicy(), deps.contentStats);
   const iterationRunner = new IterationRunner({
     iterations: deps.iterations.repository,
     files: deps.projects.files,

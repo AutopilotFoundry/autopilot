@@ -9,7 +9,9 @@ import type {
 } from './assist';
 import type { AutopilotLink, ShareTarget } from './brand';
 import type { ChatArchiveEntry, ChatState } from './chat';
+import type { ProjectKind } from './content';
 import type { LanguageSetting, Locale } from './i18n';
+import type { LibraryFileInfo, LibraryKind } from './library';
 import type {
   AgentEvent,
   AgentNote,
@@ -28,7 +30,9 @@ import type {
   StopMode,
   StopSource,
 } from './loop';
+import type { AgentMediaRequest, MediaAssetView } from './media';
 import type { Check, ProjectConfig, ReviewScopeKind } from './project-config';
+import type { PublicationAction, PublicationView } from './publish';
 import type { ProjectReport, ReportRange } from './report';
 import type {
   AgentTaskRequest,
@@ -147,6 +151,8 @@ export interface AppSettings {
   digest: DigestSettings;
   // Задан ли токен Telegram бота; сам токен в окно не отдаётся
   telegramTokenSet: boolean;
+  // Какие секреты провайдеров и площадок заданы (имена); сами секреты в окно не отдаются
+  secretsSet: string[];
   miniWindow: { enabled: boolean; alwaysOnTop: boolean };
   telegram: TelegramSettings;
   // Библиотека своих CLI агентов, из которой их выбирают проекты
@@ -208,8 +214,11 @@ export interface ApiContract {
   };
   // purge: вместе с проектом в корзину уходит его папка .autopilot
   'projects.remove': { input: { projectId: string; purge: boolean }; output: null };
+  // Новая папка проекта внутри выбранной: имя без разделителей, существующая папка не перезаписывается
+  'projects.createFolder': { input: { parent: string; name: string }; output: { path: string } };
+  'projects.initRepo': { input: { path: string }; output: null };
   'projects.defaultPrompts': {
-    input: null;
+    input: { kind: ProjectKind };
     output: { prompt: string; fixPrompt: string; backlog: string };
   };
   'loop.start': { input: { projectId: string; allowDirty: boolean }; output: LoopStatus };
@@ -331,6 +340,25 @@ export interface ApiContract {
   'backlog.restart': { input: { itemId: string }; output: null };
   // Команда агента `autopilot task …` из сессии цикла: ответ — текст для агента
   'agent.task': { input: AgentTaskRequest; output: string };
+  'agent.media': { input: AgentMediaRequest; output: string };
+  'media.assets': { input: { projectId: string }; output: MediaAssetView[] };
+  // Библиотека видео-проекта: файл приходит base64, ответ — путь внутри библиотеки (<вид>/<имя>)
+  'library.save': {
+    input: { projectId: string; kind: LibraryKind; name: string; data: string };
+    output: { file: string };
+  };
+  'library.remove': { input: { projectId: string; file: string }; output: null };
+  'library.preview': {
+    input: { projectId: string; file: string };
+    output: { dataUrl: string | null };
+  };
+  'library.files': { input: { projectId: string }; output: LibraryFileInfo[] };
+  'publish.list': { input: { projectId: string }; output: PublicationView[] };
+  'publish.open': { input: { projectId: string; id: string }; output: null };
+  'publish.action': {
+    input: { projectId: string; id: string; action: PublicationAction };
+    output: null;
+  };
   'notes.list': { input: { projectId: string }; output: AgentNote[] };
   'notes.add': {
     input: { projectId: string; text: string; scope: NoteScope; attachments?: string[] };
@@ -429,6 +457,7 @@ export interface ApiContract {
   };
   'analytics.project': { input: { projectId: string; days: number }; output: ProjectAnalytics };
   'app.setTelegramToken': { input: { token: string | null }; output: AppSettings };
+  'app.setSecret': { input: { name: string; value: string | null }; output: AppSettings };
   'app.sendDigestNow': { input: null; output: { sent: number } };
   'app.telegramLink': { input: null; output: TelegramLink };
   'app.telegramUnlink': { input: null; output: AppSettings };

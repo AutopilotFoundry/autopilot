@@ -11,6 +11,18 @@ export const agent = {
     revertConflict:
       'Revert commit {{repo}} {{sha}} of iteration #{{number}}: git revert hit a conflict{{reason}}',
   },
+  media: {
+    generated:
+      'Saved {{path}} (≈ {{cost}} USD). Use it in the composition with staticFile() and commit it.',
+    released: 'Episode {{episode}} will go to {{channels}} once its render passes the loop checks.',
+    releaseManual:
+      'Publishing is manual in this project: the render of {{episode}} stays in the releases folder for the human.',
+    releaseNoChannels:
+      'No publishing channels are set up: the render of {{episode}} stays in the releases folder.',
+    empty: 'No generated assets yet',
+    budget:
+      'Spent on the episode {{episode}} of {{maxEpisode}} USD, today {{day}} of {{maxDay}} USD',
+  },
   gateway: {
     edited_one: 'Edited {{count}} task',
     edited_other: 'Edited {{count}} tasks',

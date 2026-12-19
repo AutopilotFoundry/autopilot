@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { stat } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { mkdir, stat } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 
 import type { CreateProjectInput, FolderInspection } from '@shared/api';
+import type { ProjectKind } from '@shared/content';
 import { attachmentRef, MAX_ATTACHMENT_BYTES, MAX_NOTE_TEXT } from '@shared/loop';
 import type { AgentNote, LoopFileKey, NoteScope } from '@shared/loop';
 import type { ProjectConfig } from '@shared/project-config';
@@ -17,6 +18,7 @@ import type { Project } from '../domain/project.entity';
 import { DEFAULT_BACKLOG, defaultFixPrompt, defaultPrompt } from '../domain/prompt-templates';
 
 import type { ConfigStorePort } from './ports/config-store.port';
+import type { ContentScaffoldPort } from './ports/content-scaffold.port';
 import type { FolderInspectorPort } from './ports/folder-inspector.port';
 import type { LoopFileContent, LoopFilesPort } from './ports/loop-files.port';
 import type { ProjectRepositoryPort } from './ports/project-repository.port';
@@ -40,6 +42,7 @@ export class ProjectService {
     private readonly bus: EventBus,
     private readonly loops: LoopActivity,
     private readonly trash: Trash,
+    private readonly scaffold: ContentScaffoldPort,
   ) {}
 
   public list(): Promise<Project[]> {
@@ -56,8 +59,36 @@ export class ProjectService {
     return this.inspector.inspect(resolve(path));
   }
 
-  public defaultPrompts(): { prompt: string; fixPrompt: string; backlog: string } {
-    return { prompt: defaultPrompt(), fixPrompt: defaultFixPrompt(), backlog: DEFAULT_BACKLOG };
+  public async createFolder(parent: string, name: string): Promise<string> {
+    const root = resolve(parent);
+    const info = await stat(root).catch(() => null);
+    if (!info?.isDirectory())
+      throw new DomainError('folder-missing', t('errors:folderMissing', { path: root }));
+    if (!/^[^/\\:*?"<>|]+$/.test(name) || name === '.' || name === '..')
+      throw new DomainError('folder-name', t('errors:folderName'));
+    const path = join(root, name);
+    if (await stat(path).catch(() => null))
+      throw new DomainError('folder-exists', t('errors:folderExists', { path }));
+    await mkdir(path);
+    return path;
+  }
+
+  // Папка без git становится репозиторием прямо из мастера: проекту кода нужны ветки и коммиты
+  public async initRepo(path: string): Promise<void> {
+    const root = resolve(path);
+    const info = await stat(root).catch(() => null);
+    if (!info?.isDirectory())
+      throw new DomainError('folder-missing', t('errors:folderMissing', { path: root }));
+    if (await this.git.isRepo(root)) return;
+    await this.git.initEmpty(root, t('wizard:initCommit'));
+  }
+
+  public defaultPrompts(kind: ProjectKind): { prompt: string; fixPrompt: string; backlog: string } {
+    return {
+      prompt: defaultPrompt(kind),
+      fixPrompt: defaultFixPrompt(kind),
+      backlog: DEFAULT_BACKLOG,
+    };
   }
 
   public async create(input: CreateProjectInput): Promise<Project> {
@@ -67,6 +98,9 @@ export class ProjectService {
       throw new DomainError('config-exists', t('errors:configExists'));
     }
     const config = this.policy.parse(input.config);
+    // Видео-проект получает шаблон и репозиторий до записи конфига: папка цикла не попадает в первый коммит
+    if (config.kind === 'content' && config.content)
+      await this.scaffold.prepare(rootDir, config.content);
     await this.configs.write(rootDir, config);
     const project = await this.projects.add(rootDir);
     await this.files.ensureLayout(project);

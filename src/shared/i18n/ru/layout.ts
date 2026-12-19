@@ -7,6 +7,7 @@ export const layout = {
     report: 'Отчёт',
     analytics: 'Аналитика',
     backlog: 'Бэклог',
+    video: 'Видео',
     chat: 'Обсуждение',
     files: 'Файлы и промпты',
     settings: 'Настройки',

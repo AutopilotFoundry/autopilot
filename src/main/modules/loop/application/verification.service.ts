@@ -5,6 +5,8 @@ import type { ProcessRunner, RunResult } from '../../../platform/process/process
 import { t } from '../../../shared/i18n';
 import type { Project } from '../../project';
 
+import type { VideoCheckService } from './video-check.service';
+
 const CHECK_TIMEOUT_MS = 30 * 60_000;
 const REASON_TAIL_LINES = 40;
 
@@ -68,6 +70,7 @@ export class VerificationService {
   public constructor(
     private readonly git: GitClient,
     private readonly processes: ProcessRunner,
+    private readonly video: VideoCheckService,
   ) {}
 
   // Замер планок: после удачной итерации повторяется для репозиториев с коммитами, и планка опускается
@@ -174,6 +177,21 @@ export class VerificationService {
           signal,
         );
         return result.code === 0 ? null : failure(label, result);
+      }
+      case 'video': {
+        // У проекта кода нет настроек видео: проверка видео в нём ничего не проверяет
+        const content = project.config.content;
+        if (!content) return null;
+        return this.video.verify({
+          project,
+          check,
+          content,
+          dir: entry.dir,
+          base: entry.head,
+          label,
+          signal,
+          run: command => this.run(project, command, entry.dir, signal),
+        });
       }
     }
   }

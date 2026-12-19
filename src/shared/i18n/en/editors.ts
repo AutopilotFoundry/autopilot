@@ -28,6 +28,7 @@ export const editors = {
   },
   tab: {
     project: 'Project',
+    video: 'Video',
     parallel: 'Parallel',
     agents: 'Agents and models',
     work: 'How to work',
@@ -36,6 +37,43 @@ export const editors = {
     more: 'More',
   },
   section: {
+    'video-style': {
+      title: 'Style and format',
+      about: 'What the channel makes, frame size and video length.',
+      keywords: 'preset ads cartoon facts aspect 9:16 resolution fps length seconds',
+    },
+    'video-library': {
+      title: 'Library',
+      about: 'Characters, logo, product, footage, music: what the videos are made of.',
+      keywords:
+        'library materials upload images characters logo brand footage music voice font assets files',
+    },
+    'video-series': {
+      title: 'Series and characters',
+      about: 'Topics the agent plans episodes for, and recurring characters with references.',
+      keywords: 'series topic rubric characters hero reference consistency tone audience language',
+    },
+    'video-generators': {
+      title: 'Generators',
+      about: 'Who draws pictures, clips, voice and music, and what it costs.',
+      keywords: 'fal kling veo flux openai elevenlabs voice music image video price model',
+    },
+    'video-quality': {
+      title: 'Quality review',
+      about: 'Criteria a model checks frames of every render by.',
+      keywords: 'criteria score bar frames review quality',
+    },
+    'video-publish': {
+      title: 'Publishing',
+      about: 'Approval, channels, schedule and hashtags.',
+      keywords:
+        'youtube tiktok instagram reels shorts channel schedule time hashtags approve auto private',
+    },
+    'video-budget': {
+      title: 'Generation budget',
+      about: 'Money limits for generation per episode and per day.',
+      keywords: 'budget money cost limit usd day episode',
+    },
     general: {
       title: 'Project',
       about: 'The name, idea and goals go into the prompts.',
@@ -285,7 +323,7 @@ export const editors = {
   pmCheck: {
     auto: {
       title: 'However it works out',
-      about: 'Live in the browser if the session has it, otherwise by code',
+      about: 'Tasks with a browser tag live in it, the rest by code',
     },
     code: {
       title: 'By code',
@@ -293,7 +331,8 @@ export const editors = {
     },
     live: {
       title: 'Live only',
-      about: 'Starts and clicks through. If it could not check live, it does not accept',
+      about:
+        'Tasks with a browser tag are clicked through without fail: if it could not, it does not accept. The rest by code',
     },
   },
   pmStrictness: {
@@ -379,7 +418,7 @@ export const editors = {
     pmScope: 'What it checks on delivery',
     pmScopeLabel: 'What the product manager checks',
     pmCheck: 'How it checks',
-    browserOff: 'The browser is off in the project: live means only starting the app with commands',
+    browserOff: 'The browser is off in the project: every task is checked by code',
     browserOn: 'The browser is Claude in Chrome, set up in the “Browser” section',
     pmCheckLabel: 'How the product manager checks',
     returnsWhat: 'What it returns',
@@ -447,6 +486,7 @@ export const editors = {
     command: 'Command',
     ratchet: 'Error baseline',
     progressive: 'Changed files only',
+    video: 'Video render',
   },
   number: {
     iterationTimeoutMin: {
@@ -738,6 +778,16 @@ export const editors = {
       '{{agent}} is not found on this computer: on a limit the queue cannot start it, and the loop does not start. Set the path in the app settings or choose another agent.',
     fallbackArgs: 'Arguments of fallback {{number}}',
     probe: 'Try again every {{minutes}} min',
+    ideaContent: 'Channel idea',
+    ideaContentHint:
+      'What the videos are about, for whom, format, tone, characters. The agent plans episodes by it ({{idea}}).',
+    ideaContentPlaceholder:
+      'Short 20–40 s cartoons about Byte, a programmer cat who gets into silly situations at work. For developers 20–35, recognizable humor, a punchline at the end.',
+    goalsContent: 'Goals and what makes a good video',
+    goalsContentHint:
+      'Videos per day and platforms, what a good video is, what is forbidden ({{goals}}).',
+    goalsContentPlaceholder:
+      '3 videos a day on Shorts and TikTok. A good video: a hook in 2 seconds, the character is recognizable in every frame, large readable text, up to 40 s. Forbidden: real people, brands, politics.',
     ideaHint:
       'What we build and for whom. Goes into the prompt as {{idea}}: the agent relies on it when planning.',
     goalsHint: 'Where we are heading and what counts as done. The {{goals}} placeholder.',
@@ -819,6 +869,10 @@ export const editors = {
       'The subscription ran out — the session continues with the next agent in the queue with the model of the same profile until the limit resets',
     ratchetAbout:
       'The number of pattern matches in the output must not grow; after a successful iteration the baseline goes down.',
+    renderCommand: 'Render command, {slug} is the episode',
+    renderOutput: 'Rendered file, {slug} is the episode',
+    videoAbout:
+      'Renders the episodes changed by the iteration, checks size and length and has a model score the frames by the quality criteria.',
     progressiveAbout:
       'While the full command is red, only the iteration files matching the masks are checked; once green, it is checked in full.',
     pmTasks:

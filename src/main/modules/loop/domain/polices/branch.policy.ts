@@ -1,3 +1,4 @@
+import type { ProjectConfig } from '@shared/project-config';
 import type { BacklogItemRecord } from '@shared/tasks';
 
 // Виды изменений по Conventional Commits, которые подставляются в {type} ветки задачи
@@ -33,6 +34,11 @@ export class BranchPolicy {
     const pad = (value: number): string => String(value).padStart(2, '0');
     const stamp = `${pad(at.getMonth() + 1)}${pad(at.getDate())}-${pad(at.getHours())}${pad(at.getMinutes())}`;
     return attempt === 1 ? `${prefix}/${stamp}` : `${prefix}/${stamp}-${attempt}`;
+  }
+
+  // Работает ли проект в ветках задач: по настройке или потому, что параллельные слоты всегда ведут задачу в её ветке
+  public usesTaskBranches(config: ProjectConfig): boolean {
+    return config.loop.branchMode === 'task' || config.parallel.slots > 1;
   }
 
   public failedBranch(branch: string, iteration: number): string {

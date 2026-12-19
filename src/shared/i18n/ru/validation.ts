@@ -23,4 +23,10 @@ export const validation = {
   portName: 'Имя порта: латиница, цифры, - и _',
   envName: 'Имя переменной: латиница, цифры и _',
   portUnique: 'Имена портов не должны повторяться',
+  characterDescription: 'Опишите персонажа: по описанию генератор держит его облик',
+  seriesBrief: 'Опишите, о чём рубрика',
+  secretName: 'Имя провайдера или площадка:аккаунт',
+  libraryFile: 'Файл внутри библиотеки проекта',
+  time: 'Время в виде ЧЧ:ММ',
+  durationRange: 'Максимальная длина меньше минимальной',
 } satisfies Translation<typeof en>;

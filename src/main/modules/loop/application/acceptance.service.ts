@@ -21,7 +21,7 @@ import { Iteration } from '../../iteration';
 import type { IterationRepositoryPort } from '../../iteration';
 import type { LoopFilesPort, Project } from '../../project';
 import type { AcceptancePolicy, GateStep, RepoDigest } from '../domain/polices/acceptance.policy';
-import type { AgentProfile } from '../domain/polices/agent-profile.policy';
+import type { AgentProfile, AgentProfilePolicy } from '../domain/polices/agent-profile.policy';
 import type { AgentTaskViewPolicy } from '../domain/polices/agent-task-view.policy';
 import type { BranchPolicy } from '../domain/polices/branch.policy';
 import type { CodeReviewPolicy, ReviewFinding } from '../domain/polices/code-review.policy';
@@ -54,6 +54,7 @@ export interface AcceptanceDeps {
   taskView: AgentTaskViewPolicy;
   git: GitClient;
   checks: HumanCheckPolicy;
+  profiles: AgentProfilePolicy;
   notifier: Notifier;
   openProject: (projectId: string) => void;
 }
@@ -149,12 +150,16 @@ export class AcceptanceService {
           requirements,
           outOfScope: spec.outOfScope,
           // Ветку задачи называет продакт-менеджер, пока её не создали
-          ...(project.config.loop.branchMode === 'task' && item.branch === null && spec.slug
+          ...(this.deps.branches.usesTaskBranches(project.config) &&
+          item.branch === null &&
+          spec.slug
             ? {
-                branch: this.deps.branches.taskBranch(
-                  project.config.loop.git.taskBranchPattern,
-                  item,
-                  { kind: spec.kind, slug: spec.slug },
+                branch: await this.freeBranch(
+                  project,
+                  this.deps.branches.taskBranch(project.config.loop.git.taskBranchPattern, item, {
+                    kind: spec.kind,
+                    slug: spec.slug,
+                  }),
                 ),
               }
             : {}),
@@ -264,12 +269,13 @@ export class AcceptanceService {
       unresolved = review.unresolved;
     }
     if (context.run.stopRequested) return { costUsd, decided: true };
-    // Как продакт-менеджер проверяет: code — без браузера; auto и live — с браузером, если проект его не запретил
+    // Браузер на приёмке — только у задачи, которой его дали метки при планировании (как и при работе над ней):
+    // без такой метки живой проверки не требуют. code — по коду всегда; live — задачу с браузером без живой проверки
+    // не принимают
     const check = acceptance.pm.check;
-    const live = {
-      browser: check !== 'code' && project.config.browser.mode !== 'never',
-      required: check === 'live',
-    };
+    const browser =
+      check !== 'code' && this.deps.profiles.usesBrowser(project.config, current.tags);
+    const live = { browser, required: browser && check === 'live' };
     const reviewed = current;
     const decision: Decision = { step: null, unresolved };
     const heads = await this.deps.review.captureHeads(project);
@@ -647,7 +653,17 @@ export class AcceptanceService {
       repos: project.config.repos
         .map(repo => `- ${repo.name}: ${relative(project.workDir, project.repoDir(repo)) || '.'}`)
         .join('\n'),
-      taskBranches: project.config.loop.branchMode === 'task',
+      taskBranches: this.deps.branches.usesTaskBranches(project.config),
     };
+  }
+
+  // Имя, занятое веткой другой задачи хоть в одном репозитории, получает суффикс -2, -3…: задача не попадёт в чужую ветку
+  private async freeBranch(project: Project, name: string): Promise<string> {
+    const dirs = project.config.repos.map(repo => project.repoDir(repo));
+    for (let attempt = 1; ; attempt += 1) {
+      const branch = this.deps.branches.numbered(name, attempt);
+      const taken = await Promise.all(dirs.map(dir => this.deps.git.branchExists(dir, branch)));
+      if (!taken.includes(true)) return branch;
+    }
   }
 }

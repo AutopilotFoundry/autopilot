@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { contentSchema, projectKindSchema } from './content';
 import { t } from './i18n/instance';
 import { v } from './i18n/validation';
 
@@ -35,6 +36,14 @@ export const checkSchema = z.discriminatedUnion('kind', [
     fullCommand: z.string().min(1),
     changedCommand: z.string().min(1),
     globs: z.array(z.string().min(1)).min(1),
+  }),
+  // Видео-проект: изменённые эпизоды рендерятся ({slug} в команде и пути), ролик проверяется по формату и длине,
+  // а его кадры — оценщиком по критериям качества
+  z.object({
+    kind: z.literal('video'),
+    name: z.string().min(1),
+    render: z.string().min(1),
+    output: z.string().min(1),
   }),
 ]);
 export type Check = z.infer<typeof checkSchema>;
@@ -171,8 +180,9 @@ export type ReviewSeverity = (typeof REVIEW_SEVERITIES)[number];
 // пользовательский сценарий возможности целиком, вместе с частями, которые были до задачи: сломанное в нём он тоже вернёт
 export const PM_SCOPES = ['task', 'flow'] as const;
 export type PmScope = (typeof PM_SCOPES)[number];
-// Как он проверяет. auto — вживую, если сессии доступен браузер, иначе по коду; code — только по коду, без запуска;
-// live — обязательно вживую: без живой проверки задача не принимается
+// Как он проверяет. Браузер на приёмке есть только у задачи с меткой браузера (её ставит планирование), остальные
+// проверяются по коду. auto — с браузером вживую, если получится; code — только по коду, без запуска; live — задача
+// с браузером без живой проверки не принимается
 export const PM_CHECKS = ['auto', 'code', 'live'] as const;
 export type PmCheck = (typeof PM_CHECKS)[number];
 // Что он возвращает. blocking — только то, без чего пользоваться нельзя или нарушено требование; complete — всё
@@ -922,6 +932,8 @@ export const parallelSchema = parallelObject.default(DEFAULT_PARALLEL);
 
 export const projectConfigSchema = z.object({
   version: z.literal(1),
+  // Вид проекта; config.json до появления видов — код
+  kind: projectKindSchema.default('code'),
   name: z.string().trim().min(1).max(80),
   idea: z.string(),
   goals: z.string(),
@@ -937,6 +949,8 @@ export const projectConfigSchema = z.object({
   memory: memorySchema,
   review: codeReviewSchema,
   workflow: workflowSchema,
+  // Настройки видео-конвейера; null у проектов кода
+  content: contentSchema,
   browser: browserSchema,
   // Какие задачи агент заводит сам при планировании и разбиении; уже стоящие в бэклоге делаются как есть
   focus: z

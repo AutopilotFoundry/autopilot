@@ -107,6 +107,7 @@ export class ClaudeRunner implements AgentRunnerPort {
 
   // Один ход без инструментов и MCP: ответ и стоимость из JSON итога
   public async complete(request: CompletionRequest): Promise<CompletionResult> {
+    const images = request.images ?? [];
     const args = [
       '-p',
       '--model',
@@ -118,8 +119,10 @@ export class ClaudeRunner implements AgentRunnerPort {
       // Потолок из запроса: короткий ответ не станет дорогим
       '--max-budget-usd',
       String(request.maxBudgetUsd),
+      // С картинками — только чтение файлов: Claude открывает кадры по путям из промпта
       '--tools',
-      '',
+      images.length > 0 ? 'Read' : '',
+      ...(images.length > 0 ? ['--allowedTools', 'Read'] : []),
       '--strict-mcp-config',
       '--mcp-config',
       '{"mcpServers":{}}',
@@ -127,7 +130,7 @@ export class ClaudeRunner implements AgentRunnerPort {
     ];
     const result = await this.processes.run(this.binary(), args, {
       cwd: request.cwd,
-      input: request.prompt,
+      input: images.length > 0 ? `${request.prompt}\n\n${images.join('\n')}` : request.prompt,
       timeoutMs: request.timeoutMs,
     });
     const parsed = completionSchema.safeParse(parseJson(result.output));

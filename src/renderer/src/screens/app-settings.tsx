@@ -20,6 +20,7 @@ import {
 import { ScreenHeader } from '../components/shell';
 import { TelegramSection } from '../components/telegram-settings';
 import { Banner, Button, Field, IconButton, Input, Kbd, Switch } from '../components/ui';
+import { VideoSecretsSection } from '../components/video-secrets';
 import { call, errorText } from '../lib/api';
 import { t } from '../lib/i18n';
 import { keys, useAction, useEnvironment, useSettings, useUpdate } from '../lib/queries';
@@ -306,6 +307,9 @@ export function AppSettingsScreen() {
               </section>
               <div id={appSectionAnchor('telegram')}>
                 <TelegramSection draft={draft} setDraft={setDraft} />
+              </div>
+              <div id={appSectionAnchor('video')}>
+                <VideoSecretsSection />
               </div>
               <div id={appSectionAnchor('digest')}>
                 <DigestSection draft={draft} setDraft={setDraft} />

@@ -109,6 +109,7 @@ export class CodexRunner implements AgentRunnerPort {
       '--skip-git-repo-check',
       '--output-last-message',
       answerPath,
+      ...(request.images ?? []).flatMap(image => ['--image', image]),
       '-',
     ];
     try {

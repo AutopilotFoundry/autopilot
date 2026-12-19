@@ -42,10 +42,22 @@ export const wizard = {
     'The backlog can stay empty: on the first run the agent drafts tasks by the idea and goals itself. After creating the project press “Run the loop”.',
   firstTasksAbout:
     'Can stay empty: on the first run the agent plans tasks by the idea and goals itself.',
+  placeTitle: 'Where to put the project',
+  placeHere: 'This folder',
+  placeHereAbout: 'The project lives right in {{path}}',
+  placeInside: 'A new folder inside',
+  placeInsideAbout: 'Autopilot creates a folder in {{path}} and puts the project there',
+  newFolderName: 'Folder name',
+  newFolderCreate: 'Create and pick',
+  initRepo: 'Make it a git repository',
+  initRepoAbout:
+    'Autopilot runs git init here with an empty first commit; your files stay uncommitted.',
+  initCommit: 'chore: start of the project',
   steps: {
     folder: 'Folder',
     idea: 'Idea',
     repos: 'Repositories',
+    video: 'Video',
     agent: 'Agent',
     prompts: 'Prompts',
   },

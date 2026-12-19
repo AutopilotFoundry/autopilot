@@ -25,7 +25,13 @@ export class AgentCompletionService {
   public async complete(
     config: ProjectConfig,
     profile: ModelProfileKey,
-    request: { prompt: string; cwd: string; timeoutMs?: number; maxBudgetUsd?: number },
+    request: {
+      prompt: string;
+      cwd: string;
+      timeoutMs?: number;
+      maxBudgetUsd?: number;
+      images?: string[];
+    },
   ): Promise<AgentCompletion> {
     const failures: string[] = [];
     for (const setup of agentChain(config)) {
@@ -37,6 +43,7 @@ export class AgentCompletionService {
           cwd: request.cwd,
           timeoutMs: request.timeoutMs ?? COMPLETION_TIMEOUT_MS,
           maxBudgetUsd: request.maxBudgetUsd ?? COMPLETION_BUDGET_USD,
+          images: request.images,
           model,
           effort,
         });

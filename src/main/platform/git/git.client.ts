@@ -302,6 +302,19 @@ export class GitClient {
     if (paths.length > 0) await this.git(dir, ['reset', '-q', '--', ...paths]);
   }
 
+  // Новый репозиторий с пустым первым коммитом: у цикла есть HEAD для веток, а файлы человека не коммитятся за него
+  public async initEmpty(dir: string, message: string): Promise<void> {
+    await this.git(dir, ['init', '-q']);
+    await this.git(dir, ['commit', '-q', '--no-verify', '--allow-empty', '-m', message]);
+  }
+
+  // Новый репозиторий с первым коммитом всего содержимого папки
+  public async initWithCommit(dir: string, message: string): Promise<void> {
+    await this.git(dir, ['init', '-q']);
+    await this.git(dir, ['add', '-A']);
+    await this.git(dir, ['commit', '-q', '--no-verify', '-m', message]);
+  }
+
   // Коммит только этих путей: остальные правки индекса и дерева не попадают
   public async commitPaths(dir: string, message: string, paths: string[]): Promise<void> {
     if (paths.length > 0)

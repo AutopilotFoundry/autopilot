@@ -157,6 +157,12 @@ export const settings = {
       about: 'Bot that controls the loop and sends notifications.',
       keywords: 'telegram bot token chat remote phone',
     },
+    video: {
+      title: 'Video: generators and platforms',
+      about:
+        'Keys of image, video and voice generators and access to YouTube, TikTok and Instagram.',
+      keywords: 'video fal openai elevenlabs key youtube tiktok instagram account token publish',
+    },
     digest: {
       title: 'Daily digest',
       about: 'Summary of the day across projects to Telegram or a webhook.',

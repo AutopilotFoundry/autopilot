@@ -39,6 +39,17 @@ import {
 } from '../components/config-editors';
 import { ConfirmDialog } from '../components/confirm';
 import {
+  ContentPresetPicker,
+  FormatEditor,
+  GeneratorsEditor,
+  MediaBudgetEditor,
+  PlaybookEditor,
+  PublishEditor,
+  QualityEditor,
+  SeriesEditor,
+} from '../components/content-editors';
+import { LibraryEditor } from '../components/library-editor';
+import {
   ParallelAppEditor,
   ParallelCopiesEditor,
   ParallelExclusiveEditor,
@@ -81,6 +92,37 @@ interface SectionView {
 
 // Содержимое разделов; названия, вкладки и слова для поиска — в lib/settings-index
 const VIEWS: Record<string, SectionView> = {
+  'video-style': {
+    render: ({ config, patch }) => (
+      <div className="flex flex-col gap-5">
+        <ContentPresetPicker config={config} patch={patch} />
+        <FormatEditor config={config} patch={patch} />
+        <PlaybookEditor config={config} patch={patch} />
+      </div>
+    ),
+  },
+  'video-library': {
+    render: ({ config, patch, projectId }) => (
+      <LibraryEditor projectId={projectId} config={config} patch={patch} />
+    ),
+  },
+  'video-series': {
+    render: ({ config, patch, projectId }) => (
+      <SeriesEditor projectId={projectId} config={config} patch={patch} />
+    ),
+  },
+  'video-generators': {
+    render: ({ config, patch }) => <GeneratorsEditor config={config} patch={patch} />,
+  },
+  'video-quality': {
+    render: ({ config, patch }) => <QualityEditor config={config} patch={patch} />,
+  },
+  'video-publish': {
+    render: ({ config, patch }) => <PublishEditor config={config} patch={patch} />,
+  },
+  'video-budget': {
+    render: ({ config, patch }) => <MediaBudgetEditor config={config} patch={patch} />,
+  },
   mode: {
     render: ({ config, patch }) => (
       <div className="flex flex-col gap-5">
@@ -267,9 +309,10 @@ export function ProjectSettingsScreen() {
   const searching = query.trim().length > 0;
   // Разделы вкладки видны все, но свёрнутыми карточками: раскрыт тот, что открыли (из меню, поиска или по адресу),
   // остальные раскрываются нажатием. Нет ни длинной ленты, ни страниц. Найденное поиском раскрыто целиком
-  const tabSections = projectSettingsSections().filter(section => section.tab === tab);
+  const kind = config?.kind ?? 'code';
+  const tabSections = projectSettingsSections(kind).filter(section => section.tab === tab);
   const sections = searching
-    ? projectSettingsSections().filter(section => matchesSettings(section, query))
+    ? projectSettingsSections(kind).filter(section => matchesSettings(section, query))
     : tabSections;
   const [opened, setOpened] = useState<string[]>([]);
   const firstSection = tabSections[0]?.id ?? null;
@@ -359,7 +402,7 @@ export function ProjectSettingsScreen() {
           role="tablist"
           aria-label={t('editors:screen.groups')}
           className="flex gap-1 overflow-x-auto [scrollbar-width:none]">
-          {projectSettingsTabs().map(item => (
+          {projectSettingsTabs(kind).map(item => (
             <button
               key={item.id}
               type="button"
