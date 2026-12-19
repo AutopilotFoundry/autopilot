@@ -26,6 +26,7 @@ import { ConfirmDialog } from '../components/confirm';
 import { FirstRunChecklist } from '../components/first-run';
 import { JournalDock } from '../components/journal-dock';
 import { OutcomeMark, PhaseDot } from '../components/marks';
+import { ShareOfferToast } from '../components/share-offer-toast';
 import { SearchButton } from '../components/shell';
 import { AbortDialog, CheckDialog, isCheck, SteerDialog } from '../components/slot-actions';
 import { TaskLink } from '../components/task-link';
@@ -117,6 +118,7 @@ export function ProjectLayout() {
         <Outlet />
       </div>
       <JournalDock projectId={projectId} />
+      <ShareOfferToast projectId={projectId} />
       <OpenedTaskWindow projectId={projectId} />
     </div>
   );
