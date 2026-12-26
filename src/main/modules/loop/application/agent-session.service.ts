@@ -2,11 +2,13 @@ import { clipAgentEvent } from '@shared/loop';
 import type { AgentEvent, LoopEvent } from '@shared/loop';
 import {
   agentChain,
-  agentKey,
+  limitKey,
+  primaryAgent,
   protectedGlob,
   sessionModel,
   sessionSubagents,
   taskAuthor,
+  withAccounts,
 } from '@shared/project-config';
 import type { AgentSetup, LoopSettings } from '@shared/project-config';
 
@@ -15,6 +17,7 @@ import type { EventBus } from '../../../shared/event-bus';
 import { currentLocale, formatDate, t } from '../../../shared/i18n';
 import type { Iteration } from '../../iteration';
 import { CONFIG_FILE_NAME, LOOP_FILE_NAMES, NOTES_FILE_NAME } from '../../project';
+import { accountEnv, accountLabel } from '../domain/polices/account.policy';
 import type { AgentProfile } from '../domain/polices/agent-profile.policy';
 import type { CommandBanPolicy } from '../domain/polices/command-ban.policy';
 import type { GitGuardPolicy } from '../domain/polices/git-guard.policy';
@@ -123,8 +126,8 @@ export class AgentSessionService {
   private async runChain(context: RunContext, request: SessionRequest): Promise<SessionOutcome> {
     for (;;) {
       const config = context.project.config;
-      const chain = request.chain ?? agentChain(config);
-      const index = chain.findIndex(item => !context.agentLimited(agentKey(item)));
+      const chain = withAccounts(request.chain ?? agentChain(config), config.agent.accounts);
+      const index = chain.findIndex(item => !context.agentLimited(limitKey(item)));
       const setup = chain[index];
       if (setup === undefined) {
         if (!(await this.waitOrStop(context, request, t('journal:session.allAgents'))))
@@ -133,21 +136,22 @@ export class AgentSessionService {
       }
       // Каждый агент очереди берёт модель того же профиля или свою модель метки задачи
       const runner = this.agents.runnerFor(setup);
-      request.iteration.workedBy(runner.label);
+      const label = accountLabel(runner.label, setup);
+      request.iteration.workedBy(label);
       const hit = await this.runOnce(context, request, runner, setup);
       if (!hit) return 'done';
       const limit = hit.resetsAt
         ? t('journal:session.limitReset', { text: hit.text, at: formatReset(hit.resetsAt) })
         : hit.text;
-      context.markAgentLimited(agentKey(setup), this.limitedFor(config.loop, hit));
-      const next = chain.slice(index + 1).find(item => !context.agentLimited(agentKey(item)));
+      context.markAgentLimited(limitKey(setup), this.limitedFor(config.loop, hit));
+      const next = chain.slice(index + 1).find(item => !context.agentLimited(limitKey(item)));
       const nextLabel = next
-        ? `${this.agents.runnerFor(next).label}, ${sessionModel(next, request.profile.profile, request.profile.tagModels).model}`
+        ? `${accountLabel(this.agents.runnerFor(next).label, next)}, ${sessionModel(next, request.profile.profile, request.profile.tagModels).model}`
         : null;
       this.bus.publish({
         type: 'limit',
         projectId: context.project.id,
-        agent: runner.label,
+        agent: label,
         limit,
         next: nextLabel,
       });
@@ -160,16 +164,16 @@ export class AgentSessionService {
         await context.log(
           'warn',
           t('journal:session.fallback', {
-            agent: runner.label,
+            agent: label,
             limit,
-            provider: next.provider,
+            provider: accountLabel(next.provider, next),
             model,
             effort,
           }),
         );
         continue;
       }
-      if (!(await this.waitOrStop(context, request, `${runner.label}: ${limit}`, hit.resetsAt)))
+      if (!(await this.waitOrStop(context, request, `${label}: ${limit}`, hit.resetsAt)))
         return 'stopped';
     }
   }
@@ -413,10 +417,11 @@ export class AgentSessionService {
     config: RunContext['project']['config'],
     setup: AgentSetup,
   ): Record<string, string> {
-    if (setup.provider !== 'claude') return { ...config.agent.env };
+    if (setup.provider !== 'claude') return { ...config.agent.env, ...accountEnv(setup) };
     return {
       CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(config.loop.autoCompactTokens),
       ...config.agent.env,
+      ...accountEnv(setup),
     };
   }
 
@@ -528,8 +533,13 @@ export class AgentSessionService {
     while (!context.run.stopRequested) {
       await context.wait('waiting-limit', first ?? interval);
       if (context.run.stopRequested) return false;
-      const agent = this.agents.runnerFor(context.project.config.agent);
-      const output = await agent.probe(model, context.project.workDir);
+      // Проверяется первое звено очереди: основной агент под своим активным аккаунтом
+      const { agent: settings } = context.project.config;
+      const [primary] = withAccounts([primaryAgent(context.project.config)], settings.accounts);
+      const output = await this.agents.runnerFor(settings).probe(model, context.project.workDir, {
+        ...settings.env,
+        ...(primary ? accountEnv(primary) : {}),
+      });
       const probe =
         this.limits.hit(output, new Date()) ??
         this.limits.custom(output, null, context.project.config.agent.custom, new Date());

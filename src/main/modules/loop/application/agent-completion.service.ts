@@ -1,8 +1,9 @@
-import { agentChain } from '@shared/project-config';
+import { agentChain, withAccounts } from '@shared/project-config';
 import type { ModelProfileKey, ProjectConfig } from '@shared/project-config';
 
 import { DomainError } from '../../../shared/domain-error';
 import { t } from '../../../shared/i18n';
+import { accountEnv } from '../domain/polices/account.policy';
 import type { LimitPolicy } from '../domain/polices/limit.policy';
 
 import { COMPLETION_BUDGET_USD, COMPLETION_TIMEOUT_MS } from './ports/agent-runner.port';
@@ -34,7 +35,7 @@ export class AgentCompletionService {
     },
   ): Promise<AgentCompletion> {
     const failures: string[] = [];
-    for (const setup of agentChain(config)) {
+    for (const setup of withAccounts(agentChain(config), config.agent.accounts)) {
       const runner = this.agents.runnerFor(setup);
       const { model, effort } = setup.models[profile];
       try {
@@ -44,6 +45,7 @@ export class AgentCompletionService {
           timeoutMs: request.timeoutMs ?? COMPLETION_TIMEOUT_MS,
           maxBudgetUsd: request.maxBudgetUsd ?? COMPLETION_BUDGET_USD,
           images: request.images,
+          env: { ...config.agent.env, ...accountEnv(setup) },
           model,
           effort,
         });

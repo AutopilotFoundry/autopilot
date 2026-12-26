@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { ChatArchiveEntry, ChatMessage, ChatProposal, ChatState } from '@shared/chat';
 import { attachmentsText } from '@shared/loop';
 import type { AgentEvent } from '@shared/loop';
-import { agentChain, agentKey } from '@shared/project-config';
+import { agentChain, limitKey, withAccounts } from '@shared/project-config';
 
 import type { Clock } from '../../../shared/clock';
 import { DomainError } from '../../../shared/domain-error';
@@ -227,8 +227,10 @@ export class ChatService {
     const chat = await this.deps.store.read(project);
     const context = await this.context(project);
     const failures: string[] = [];
-    for (const setup of agentChain(project.config)) {
-      const key = agentKey(setup);
+    const chain = withAccounts(agentChain(project.config), project.config.agent.accounts);
+    for (const setup of chain) {
+      // Сессия принадлежит аккаунту: в чужой папке входа её не продолжить
+      const key = limitKey(setup);
       // Продолжить можно только сессию того же агента; агенты без продолжения не сообщают её id
       const resumeSessionId = chat.sessionAgent === key ? chat.sessionId : null;
       const { model, effort } = setup.models.plan;

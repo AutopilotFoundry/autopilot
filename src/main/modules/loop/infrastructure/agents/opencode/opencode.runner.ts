@@ -50,11 +50,11 @@ export class OpenCodeRunner implements AgentRunnerPort {
     );
   }
 
-  public async probe(model: string, cwd: string): Promise<string> {
+  public async probe(model: string, cwd: string, env?: Record<string, string>): Promise<string> {
     const result = await this.processes.run(
       this.binary(),
       ['run', '--model', model, '--agent', 'plan', '--archived'],
-      { cwd, input: t('agent:probe'), timeoutMs: 120_000 },
+      { cwd, ...(env ? { env } : {}), input: t('agent:probe'), timeoutMs: 120_000 },
     );
     return result.output;
   }
@@ -67,6 +67,7 @@ export class OpenCodeRunner implements AgentRunnerPort {
       ['run', '--format', 'json', '--model', request.model, '--agent', 'plan', '--archived'],
       {
         cwd: request.cwd,
+        ...(request.env ? { env: request.env } : {}),
         input: request.prompt,
         timeoutMs: request.timeoutMs,
         onStdout: chunk => parser.push(chunk),

@@ -588,6 +588,19 @@ export const editors = {
       about: 'Every backlog task in its own branch named by meaning: feat/…, fix/…',
     },
   },
+  accounts: {
+    title: 'Accounts (subscriptions)',
+    about:
+      'Several accounts of one agent. The first one is active; sign in to each with the CLI itself in its own folder. Use only your own accounts, within the provider terms.',
+    name: 'Name',
+    home: 'Login folder, e.g. ~/.claude-work',
+    env: 'Variables, one KEY=value per line',
+    active: 'active',
+    makeActive: 'Make active',
+    remove: 'Remove account',
+    add: 'Add account',
+    autoSwitch: 'Switch to the next account on a limit',
+  },
   ce: {
     checking: 'Checking…',
     foundHere: 'Found on this computer',

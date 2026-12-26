@@ -81,12 +81,13 @@ export class CodexRunner implements AgentRunnerPort {
     );
   }
 
-  public async probe(model: string, cwd: string): Promise<string> {
+  public async probe(model: string, cwd: string, env?: Record<string, string>): Promise<string> {
     const result = await this.processes.run(
       this.binary(),
       ['exec', '--model', model, '--skip-git-repo-check', '-'],
       {
         cwd,
+        ...(env ? { env } : {}),
         input: t('agent:probe'),
         timeoutMs: 120_000,
       },
@@ -115,6 +116,7 @@ export class CodexRunner implements AgentRunnerPort {
     try {
       const result = await this.processes.run(this.binary(), args, {
         cwd: request.cwd,
+        ...(request.env ? { env: request.env } : {}),
         input: request.prompt,
         timeoutMs: request.timeoutMs,
       });

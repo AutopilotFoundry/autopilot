@@ -84,7 +84,14 @@ export class ChatPromptPolicy {
   private safeConfig(config: ProjectConfig): unknown {
     return {
       ...config,
-      agent: { ...config.agent, env: Object.keys(config.agent.env) },
+      agent: {
+        ...config.agent,
+        env: Object.keys(config.agent.env),
+        accounts: config.agent.accounts.map(item => ({
+          ...item,
+          list: item.list.map(account => ({ ...account, env: Object.keys(account.env) })),
+        })),
+      },
     };
   }
 

@@ -632,8 +632,27 @@ export const fallbackAgentSchema = z.preprocess(value => {
 }, fallbackAgentObject);
 export type FallbackAgent = z.infer<typeof fallbackAgentObject>;
 
+// Аккаунт (подписка) одного агента: своя папка входа CLI и свои переменные окружения. Паролей и токенов
+// Autopilot не заводит — вход выполняется самим CLI в этой папке
+const agentAccountSchema = z.object({
+  name: z.string().max(40).default(''),
+  home: z.string().max(500).default(''),
+  env: z.record(z.string()).default({}),
+});
+export type AgentAccount = z.infer<typeof agentAccountSchema>;
+
+// Аккаунты одного агента очереди (по ключу agentKey): первый — активный, остальные подменяют его при лимите
+const agentAccountsSchema = z.object({
+  agent: z.string(),
+  autoSwitch: z.boolean().default(true),
+  list: z.array(agentAccountSchema).default([]),
+});
+export type AgentAccounts = z.infer<typeof agentAccountsSchema>;
+
 // Агент, который ведёт сессию: основной из корня конфигурации или запасной
 export interface AgentSetup {
+  // Нет — вход CLI по умолчанию
+  account?: AgentAccount;
   provider: AgentProvider;
   custom: CustomAgent | null;
   models: ModelProfiles;
@@ -652,6 +671,24 @@ export function primaryAgent(config: ProjectConfig): AgentSetup {
 // Ключ агента для моделей меток: встроенный — по имени, свой — по команде, она переживает перестановку очереди
 export function agentKey(agent: Pick<AgentSetup, 'provider' | 'custom'>): string {
   return agent.provider === 'custom' ? `custom:${agent.custom?.command ?? ''}` : agent.provider;
+}
+
+// Очередь с аккаунтами: сначала все аккаунты агента, потом следующий агент. Без автопереключения — только первый
+export function withAccounts(chain: AgentSetup[], accounts: AgentAccounts[]): AgentSetup[] {
+  return chain.flatMap(setup => {
+    const own = accounts.find(item => item.agent === agentKey(setup));
+    if (!own || own.list.length === 0) return [setup];
+    const used = own.autoSwitch ? own.list : own.list.slice(0, 1);
+    return used.map(account => ({ ...setup, account }));
+  });
+}
+
+// Ключ лимита: у каждого аккаунта он свой, иначе лимит одной подписки выключил бы все
+export function limitKey(setup: AgentSetup): string {
+  const { account } = setup;
+  return account
+    ? JSON.stringify([agentKey(setup), account.name, account.home, account.env])
+    : agentKey(setup);
 }
 
 // Модель сессии у агента: своя модель метки задачи, иначе модель профиля этого агента
@@ -983,6 +1020,8 @@ export const projectConfigSchema = z.object({
       fallbacks: z.array(fallbackAgentSchema).default([]),
       env: z.record(z.string()),
       extraArgs: z.array(z.string()),
+      // Несколько подписок одного агента; у проектов без них список пуст
+      accounts: z.array(agentAccountsSchema).default([]),
     }),
   ),
 });

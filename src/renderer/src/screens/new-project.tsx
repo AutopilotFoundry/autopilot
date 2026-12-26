@@ -105,6 +105,7 @@ function configFor(inspection: FolderInspection, kind: ProjectKind): ProjectConf
       provider: 'claude',
       custom: null,
       fallbacks: [],
+      accounts: [],
       env: {
         CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
         CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet',

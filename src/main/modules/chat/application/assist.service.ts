@@ -10,7 +10,7 @@ import type {
   AssistSetupAnswer,
   AssistTarget,
 } from '@shared/assist';
-import { agentChain, agentKey, projectConfigSchema } from '@shared/project-config';
+import { agentChain, agentKey, projectConfigSchema, withAccounts } from '@shared/project-config';
 import type { WorkStyle } from '@shared/work-style';
 
 import type { Clock } from '../../../shared/clock';
@@ -113,7 +113,9 @@ export class AssistService {
     prefix: string,
     prompt: (repos: { name: string; dir: string }[]) => string,
   ): Promise<ReadOnlyAnswer> {
-    const setup = agentChain(project.config).find(item => agentKey(item) === choice.agent);
+    const setup = withAccounts(agentChain(project.config), project.config.agent.accounts).find(
+      item => agentKey(item) === choice.agent,
+    );
     if (!setup) throw new DomainError('assist-agent', t('errors:assistAgent'));
     const repos = project.config.repos.map(repo => ({
       name: repo.name,

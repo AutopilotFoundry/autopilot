@@ -88,7 +88,7 @@ export interface AgentRunnerPort {
   // Агент получает браузер на задачу с браузером; свой агент (custom) — нет
   readonly browser: boolean;
   run(request: AgentSessionRequest): Promise<AgentSessionResult>;
-  probe(model: string, cwd: string): Promise<string>;
+  probe(model: string, cwd: string, env?: Record<string, string>): Promise<string>;
   // Короткий ответ на вопрос без инструментов и без доступа к файлам: пересказ отчёта
   complete(request: CompletionRequest): Promise<CompletionResult>;
   version(): Promise<string | null>;
@@ -104,6 +104,8 @@ export interface CompletionRequest {
   maxBudgetUsd: number;
   // Картинки, которые модель смотрит (кадры ролика): абсолютные пути; агент без зрения их не получает
   images?: string[];
+  // Окружение проекта и аккаунта, под которым идёт запрос
+  env?: Record<string, string>;
 }
 
 // Срок и потолок короткого ответа по умолчанию: пересказ и проверка бэклога стоят центы

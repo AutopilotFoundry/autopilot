@@ -8,4 +8,5 @@ export type { AgentTaskGateway } from './application/agent-task.gateway';
 export { readAgentLog } from './infrastructure/agents/agent-log';
 export { LoopRunOrmEntity } from './infrastructure/persistence/loop-run-orm.entity';
 export { LimitPolicy } from './domain/polices/limit.policy';
+export { accountEnv, accountLabel } from './domain/polices/account.policy';
 export type { AgentSessionResult } from './application/ports/agent-runner.port';

@@ -46,10 +46,11 @@ export class CustomRunner implements AgentRunnerPort {
     );
   }
 
-  public async probe(model: string, cwd: string): Promise<string> {
+  public async probe(model: string, cwd: string, env?: Record<string, string>): Promise<string> {
     const args = this.agent.args.map(arg => this.substitute(arg, model, 'low', cwd));
     const result = await this.processes.run(this.agent.command, args, {
       cwd,
+      ...(env ? { env } : {}),
       input: t('agent:probe'),
       timeoutMs: 120_000,
     });
@@ -62,6 +63,7 @@ export class CustomRunner implements AgentRunnerPort {
     );
     const result = await this.processes.run(this.agent.command, args, {
       cwd: request.cwd,
+      ...(request.env ? { env: request.env } : {}),
       input: request.prompt,
       timeoutMs: request.timeoutMs,
     });

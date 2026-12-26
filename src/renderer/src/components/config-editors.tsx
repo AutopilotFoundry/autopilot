@@ -59,6 +59,7 @@ import { useEnvironment, useSettings } from '../lib/queries';
 import { useDebounced } from '../lib/use-debounced';
 import { severityLabel } from '../lib/vocabulary';
 
+import { AccountsEditor } from './account-editors';
 import { AiFieldButton } from './ai-assist';
 import { Button, ChoiceCards, Field, IconButton, Input, Select, Switch, Textarea } from './ui';
 
@@ -601,6 +602,7 @@ export function AgentPicker({ config, patch }: { config: ProjectConfig; patch: P
         />
       ) : null}
       <FallbackQueue config={config} patch={patch} />
+      <AccountsEditor config={config} patch={patch} title={agentTitle} />
     </div>
   );
 }

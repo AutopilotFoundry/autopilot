@@ -92,12 +92,13 @@ export class ClaudeRunner implements AgentRunnerPort {
     );
   }
 
-  public async probe(model: string, cwd: string): Promise<string> {
+  public async probe(model: string, cwd: string, env?: Record<string, string>): Promise<string> {
     const result = await this.processes.run(
       this.binary(),
       ['-p', '--model', model, '--effort', 'low'],
       {
         cwd,
+        ...(env ? { env } : {}),
         input: t('agent:probe'),
         timeoutMs: 120_000,
       },
@@ -130,6 +131,7 @@ export class ClaudeRunner implements AgentRunnerPort {
     ];
     const result = await this.processes.run(this.binary(), args, {
       cwd: request.cwd,
+      ...(request.env ? { env: request.env } : {}),
       input: images.length > 0 ? `${request.prompt}\n\n${images.join('\n')}` : request.prompt,
       timeoutMs: request.timeoutMs,
     });

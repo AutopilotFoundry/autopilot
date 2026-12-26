@@ -2,6 +2,7 @@ import type { AgentEvent } from '@shared/loop';
 import type { AgentSetup, Effort } from '@shared/project-config';
 
 import { t } from '../../../shared/i18n';
+import { accountEnv } from '../../loop';
 import type { AgentRegistryPort, LimitPolicy } from '../../loop';
 
 // Где агент читает: рабочая папка, остальные папки проекта и окружение; лог сессии — для разбора
@@ -68,7 +69,7 @@ export class ReadOnlyAgent {
       deniedCommands: [],
       addDirs: workspace.dirs.filter(dir => dir !== workspace.workDir),
       readOnly: true,
-      env: { ...workspace.env },
+      env: { ...workspace.env, ...accountEnv(request.setup) },
       pathPrefix: null,
       extraArgs: request.setup.extraArgs,
       maxBudgetUsd: null,
