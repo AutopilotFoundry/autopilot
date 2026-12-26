@@ -348,6 +348,13 @@ const NEW_CUSTOM_AGENT: CustomAgent = {
   limitExitCodes: [],
 };
 
+// Аккаунты своего CLI узнаются по его команде: при её правке список переезжает на новую
+function withAccountsMoved(config: ProjectConfig, before: CustomAgent | null, next: CustomAgent) {
+  const from = agentKey({ provider: 'custom', custom: before });
+  const to = agentKey({ provider: 'custom', custom: next });
+  return config.agent.accounts.map(item => (item.agent === from ? { ...item, agent: to } : item));
+}
+
 // Запасной агент на месте основного и наоборот: каждый уносит свои модели, команду и аргументы
 function swapWithPrimary(config: ProjectConfig, index: number): ProjectConfig {
   const fallback = config.agent.fallbacks[index];
@@ -492,7 +499,18 @@ function FallbackQueue({ config, patch }: { config: ProjectConfig; patch: Patch 
           {fallback.provider === 'custom' ? (
             <CustomAgentFields
               custom={fallback.custom ?? NEW_CUSTOM_AGENT}
-              onChange={custom => update(index, { ...fallback, custom })}
+              onChange={custom =>
+                patch(current => ({
+                  ...current,
+                  agent: {
+                    ...current.agent,
+                    accounts: withAccountsMoved(current, fallback.custom, custom),
+                    fallbacks: current.agent.fallbacks.map((item, position) =>
+                      position === index ? { ...fallback, custom } : item,
+                    ),
+                  },
+                }))
+              }
             />
           ) : null}
           <ModelRows
@@ -597,7 +615,14 @@ export function AgentPicker({ config, patch }: { config: ProjectConfig; patch: P
         <CustomAgentFields
           custom={config.agent.custom ?? NEW_CUSTOM_AGENT}
           onChange={custom =>
-            patch(current => ({ ...current, agent: { ...current.agent, custom } }))
+            patch(current => ({
+              ...current,
+              agent: {
+                ...current.agent,
+                custom,
+                accounts: withAccountsMoved(current, current.agent.custom, custom),
+              },
+            }))
           }
         />
       ) : null}
